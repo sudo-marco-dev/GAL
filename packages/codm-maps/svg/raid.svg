@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000" data-map-id="270139414" data-slug="raid">
+  <defs>
+    <pattern id="tac-grid-raid" width="50" height="50" patternUnits="userSpaceOnUse">
+      <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#131820" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="1000" height="1000" fill="#0b0e13"/>
+  <rect x="0" y="0" width="1000" height="1000" fill="url(#tac-grid-raid)"/>
+  <rect x="72" y="177.35" width="856" height="645.3" rx="8" fill="#10141c" stroke="#222a38" stroke-width="2"/>
+  <g id="tactical-lanes">
+    <rect x="164.18" y="164.18" width="632.13" height="144.87" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="111.51" y="295.88" width="223.87" height="513.6" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="335.38" y="295.88" width="289.73" height="539.94" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="625.11" y="295.88" width="223.87" height="539.94" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="164.18" y="796.31" width="632.13" height="131.69" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+  </g>
+  <g id="world-grid" opacity="0.45">
+    <line x1="85.17" y1="822.65" x2="85.17" y2="177.35" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="216.86" y1="822.65" x2="216.86" y2="177.35" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="348.55" y1="822.65" x2="348.55" y2="177.35" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="480.25" y1="822.65" x2="480.25" y2="177.35" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="611.94" y1="822.65" x2="611.94" y2="177.35" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="743.63" y1="822.65" x2="743.63" y2="177.35" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="875.32" y1="822.65" x2="875.32" y2="177.35" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="809.48" x2="928" y2="809.48" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="677.78" x2="928" y2="677.78" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="546.09" x2="928" y2="546.09" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="414.4" x2="928" y2="414.4" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="282.71" x2="928" y2="282.71" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+  </g>
+  <g id="structures">
+    <rect x="137.85" y="361.72" width="171.2" height="158.03" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="223.45" y="443.74" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Pool</text>
+    <rect x="137.85" y="598.77" width="158.03" height="158.03" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="216.87" y="680.79" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Basketball</text>
+    <rect x="414.4" y="480.25" width="131.69" height="131.69" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="480.25" y="549.1" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Center Ring</text>
+    <rect x="638.28" y="309.05" width="171.2" height="144.86" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="723.88" y="384.48" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Kitchen</text>
+    <rect x="638.28" y="572.43" width="184.37" height="158.03" rx="3" fill="#252c38" stroke="#64748b" stroke-width="1.8"/>
+    <text x="730.46" y="654.44" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Laundry</text>
+    <rect x="335.38" y="203.69" width="263.39" height="118.53" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="467.08" y="265.96" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Garage</text>
+  </g>
+  <g id="objectives">
+    <circle cx="108.54" cy="555.24" r="19.75" fill="#14b8a6" fill-opacity="0.12" stroke="#14b8a6" stroke-width="1.5"/>
+    <text x="108.54" y="558.24" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#99f6e4">A</text>
+    <circle cx="425.66" cy="301.54" r="19.75" fill="#14b8a6" fill-opacity="0.12" stroke="#14b8a6" stroke-width="1.5"/>
+    <text x="425.66" y="304.54" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#99f6e4">B</text>
+  </g>
+  <g id="callouts">
+    <text x="536.22" y="519.75" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">RING</text>
+    <text x="425.59" y="301.8" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">BASKETBALL (B)</text>
+    <text x="108.87" y="555.31" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">COURTYARD (A)</text>
+    <text x="704.12" y="401.23" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">KITCHEN</text>
+    <text x="480.25" y="256.37" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#7dd3fc" opacity="0.88">GARAGE</text>
+  </g>
+  <g id="hud-chrome">
+    <text x="24" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#e2e8f0">RAID</text>
+    <text x="24" y="50" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748b">ID 270139414 · CONTROL · CLEAN-ROOM SCHEMATIC</text>
+    <g transform="translate(952, 42)">
+      <circle cx="0" cy="0" r="18" fill="#0f1726" stroke="#334155" stroke-width="1.5"/>
+      <polygon points="0,-12 5,4 0,0 -5,4" fill="#38bdf8"/>
+      <text x="0" y="13" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#94a3b8">N +Z</text>
+    </g>
+    <g transform="translate(24, 968)">
+      <line x1="0" y1="0" x2="65.85" y2="0" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="0" y1="-4" x2="0" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="65.85" y1="-4" x2="65.85" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <text x="73.85" y="4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#94a3b8">10m</text>
+    </g>
+  </g>
+</svg>

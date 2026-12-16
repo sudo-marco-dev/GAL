@@ -1,0 +1,730 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import {
+  GARENA_V1_PLUGIN_ID,
+  GLOBAL_V1_PLUGIN_ID,
+  ReplayDecodeError,
+  getDecoders,
+  lookupMap,
+  lookupMode,
+  lookupWeapon,
+  mergePovReplays,
+  normalizeIgn,
+  parseReplay,
+  resolvePlayerAlias,
+  unpackSubpackets,
+  type MatchReplayV1,
+} from "../src/index.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const SAMPLES_DIR = path.resolve(__dirname, "../../../samples/raw_replays");
+const HAS_SAMPLES = fs.existsSync(SAMPLES_DIR);
+
+interface SampleExpectation {
+  file: string;
+  mapId: number;
+  mode: "snd" | "hardpoint" | "training";
+  score: [number, number];
+  kills: number;
+  humans: number;
+  spectators: number;
+  bots: number;
+  povIgnNormalized: string;
+  footerWord?: number;
+}
+
+const EXPECTED_SAMPLES: SampleExpectation[] = [
+  {
+    file: "268500997__10557760381970539514__2026-12-15_13--56__59.bin",
+    mapId: 268500997,
+    mode: "snd",
+    score: [9, 6],
+    kills: 114,
+    humans: 10,
+    spectators: 2,
+    bots: 0,
+    povIgnNormalized: "EPR Cloud",
+  },
+  {
+    file: "269549592__10557637236754431893__2026-12-15_14--18__59.bin",
+    mapId: 269549592,
+    mode: "hardpoint",
+    score: [250, 153],
+    kills: 386,
+    humans: 10,
+    spectators: 0,
+    bots: 0,
+    povIgnNormalized: "Diór Gosu",
+  },
+  {
+    file: "269549592__10557760381787023912__2026-12-15_13--09__59.bin",
+    mapId: 269549592,
+    mode: "hardpoint",
+    score: [154, 250],
+    kills: 353,
+    humans: 10,
+    spectators: 1,
+    bots: 0,
+    povIgnNormalized: "EPR Cloud",
+  },
+  {
+    file: "269549600__10557637236809944956__2026-12-15_14--32__59.bin",
+    mapId: 269549600,
+    mode: "hardpoint",
+    score: [155, 250],
+    kills: 343,
+    humans: 10,
+    spectators: 0,
+    bots: 0,
+    povIgnNormalized: "Diór Gosu",
+  },
+  {
+    file: "269549600__10557760381839915730__2026-12-15_13--23__59.bin",
+    mapId: 269549600,
+    mode: "hardpoint",
+    score: [250, 173],
+    kills: 374,
+    humans: 10,
+    spectators: 1,
+    bots: 0,
+    povIgnNormalized: "EPR Cloud",
+    footerWord: 4294932685,
+  },
+  {
+    file: "269549652__10557637236859886835__2026-12-15_14--45__59.bin",
+    mapId: 269549652,
+    mode: "hardpoint",
+    score: [250, 246],
+    kills: 425,
+    humans: 10,
+    spectators: 0,
+    bots: 0,
+    povIgnNormalized: "Diór Gosu",
+  },
+  {
+    file: "269549687__10557760381896084742__2026-12-15_13--37__59.bin",
+    mapId: 269549687,
+    mode: "hardpoint",
+    score: [244, 250],
+    kills: 468,
+    humans: 10,
+    spectators: 2,
+    bots: 0,
+    povIgnNormalized: "EPR Cloud",
+  },
+  {
+    file: "271712512__10557769177756945862__2026-12-15_12--38__59.bin",
+    mapId: 271712512,
+    mode: "training",
+    score: [944, 0],
+    kills: 944,
+    humans: 1,
+    spectators: 0,
+    bots: 5,
+    povIgnNormalized: "AE V0ID RV",
+  },
+];
+
+function encodeVarint(value: number | bigint): number[] {
+  let v = BigInt(value);
+  const out: number[] = [];
+  while (v >= 0x80n) {
+    out.push(Number((v & 0x7fn) | 0x80n));
+    v >>= 7n;
+  }
+  out.push(Number(v));
+  return out;
+}
+
+function protoVarint(fieldNum: number, value: number | bigint): number[] {
+  return [...encodeVarint((fieldNum << 3) | 0), ...encodeVarint(value)];
+}
+
+function protoBytes(fieldNum: number, data: number[] | Uint8Array): number[] {
+  return [...encodeVarint((fieldNum << 3) | 2), ...encodeVarint(data.length), ...data];
+}
+
+function buildSyntheticReplay(opts: {
+  formatVersion?: number;
+  voiceUri?: string;
+  mapId?: number;
+  sessionId?: bigint;
+  modeEnum?: number;
+  playlistTag?: number;
+  chunks?: Array<{ idx: number; tsSec: number; payload: Uint8Array }>;
+  footerWord?: number;
+  finalTsSec?: number;
+}): Uint8Array {
+  const f1 = protoVarint(1, opts.formatVersion ?? 5002);
+  const voiceBytes = new TextEncoder().encode(opts.voiceUri ?? "udp://sg.voice.gcloudcs.com:8700");
+  const f2 = [
+    ...protoVarint(7, opts.mapId ?? 269549592),
+    ...protoVarint(12, 10001n),
+    ...protoVarint(19, opts.sessionId ?? 9988776655n),
+    ...protoBytes(23, voiceBytes),
+    ...protoVarint(28, opts.modeEnum ?? 3),
+    ...protoVarint(30, 1765800000000n),
+    ...protoVarint(42, opts.playlistTag ?? 201101),
+  ];
+  const header = new Uint8Array([...protoBytes(1, f1), ...protoBytes(2, f2)]);
+  const chunks = opts.chunks ?? [];
+  let chunkBytesLen = 0;
+  for (const c of chunks) {
+    chunkBytesLen += 12 + c.payload.byteLength;
+  }
+  const totalLen = 4 + header.byteLength + chunkBytesLen + 8;
+  const out = new Uint8Array(totalLen);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, header.byteLength, true);
+  out.set(header, 4);
+  let off = 4 + header.byteLength;
+  for (const c of chunks) {
+    view.setInt32(off, c.idx, true);
+    view.setFloat32(off + 4, c.tsSec, true);
+    view.setUint32(off + 8, c.payload.byteLength, true);
+    out.set(c.payload, off + 12);
+    off += 12 + c.payload.byteLength;
+  }
+  view.setUint32(off, opts.footerWord ?? 0, true);
+  view.setFloat32(off + 4, opts.finalTsSec ?? 0, true);
+  return out;
+}
+
+describe("@codm/replay-parser", () => {
+  describe("real 8 Garena .bin corpus", () => {
+    it.skipIf(!HAS_SAMPLES)("contains all 8 expected .bin files locally", () => {
+      const files = fs.readdirSync(SAMPLES_DIR).filter((f) => f.endsWith(".bin"));
+      expect(files.length).toBe(8);
+    });
+
+    for (const expected of EXPECTED_SAMPLES) {
+      it.skipIf(!HAS_SAMPLES)(`decodes ${expected.file} accurately`, () => {
+        const buf = new Uint8Array(fs.readFileSync(path.join(SAMPLES_DIR, expected.file)));
+        const replay = parseReplay(buf);
+
+        expect(replay.schemaVersion).toBe(1);
+        expect(replay.parserPlugin).toBe(GARENA_V1_PLUGIN_ID);
+        expect(replay.meta.region).toBe("garena");
+        expect(replay.meta.formatVersion).toBe(5002);
+        expect(replay.meta.replayHash).toMatch(/^[0-9a-f]{64}$/);
+        expect(replay.meta.mapId).toBe(expected.mapId);
+        expect(replay.meta.mode).toBe(expected.mode);
+        expect(replay.meta.finalScore).toEqual(expected.score);
+        expect(replay.meta.durationMs).toBeGreaterThan(100_000);
+        if (expected.footerWord !== undefined) {
+          expect(replay.meta.footerWord).toBe(expected.footerWord);
+        }
+
+        const killEvents = replay.events.filter((e) => e.type === "kill");
+        expect(killEvents.length).toBe(expected.kills);
+
+        const humans = replay.players.filter((p) => !p.isSpectator && !p.isBot);
+        const spectators = replay.players.filter((p) => p.isSpectator);
+        const bots = replay.players.filter((p) => p.isBot);
+        expect(humans.length).toBe(expected.humans);
+        expect(spectators.length).toBe(expected.spectators);
+        expect(bots.length).toBe(expected.bots);
+
+        const povPlayers = replay.players.filter((p) => p.isPov);
+        expect(povPlayers.length).toBe(1);
+        expect(normalizeIgn(povPlayers[0].ign)).toBe(expected.povIgnNormalized);
+        expect(replay.meta.povPlayerIds).toEqual([povPlayers[0].id]);
+
+        // Verify every active combat player (including local POV) has non-empty tick positions
+        expect(replay.ticks.length).toBeGreaterThan(50);
+        const seenPlayerTickCounts = new Map<string, number>();
+        for (const tick of replay.ticks) {
+          for (const ent of tick.entities) {
+            seenPlayerTickCounts.set(ent.playerId, (seenPlayerTickCounts.get(ent.playerId) ?? 0) + 1);
+          }
+        }
+        for (const h of humans) {
+          expect(seenPlayerTickCounts.get(h.id) ?? 0).toBeGreaterThan(10);
+        }
+        expect(seenPlayerTickCounts.get(povPlayers[0].id) ?? 0).toBeGreaterThan(100);
+
+        if (expected.mode === "snd") {
+          expect(replay.rounds.length).toBe(15);
+          // Halftime swap after R8 (scoreLimit = 9 -> swapAfter = 8)
+          for (let i = 0; i < 8; i++) {
+            expect(replay.rounds[i].atkTeam).toBe(1);
+          }
+          for (let i = 8; i < 15; i++) {
+            expect(replay.rounds[i].atkTeam).toBe(0);
+          }
+          expect(replay.rounds[3].outcome).toBe("Bomb Defused");
+          expect(replay.events.some((e) => e.type === "round_start")).toBe(true);
+          expect(replay.events.some((e) => e.type === "round_end")).toBe(true);
+          expect(replay.events.some((e) => e.type === "bomb_pickup")).toBe(true);
+          expect(replay.events.some((e) => e.type === "bomb_plant")).toBe(true);
+          expect(replay.events.some((e) => e.type === "utility_use")).toBe(true);
+          expect(replay.utilityProjectiles?.length ?? 0).toBeGreaterThan(20);
+          expect(replay.loadoutPresets?.length ?? 0).toBeGreaterThan(5);
+        }
+
+        if (expected.mode === "hardpoint") {
+          expect(replay.hills).toBeDefined();
+          expect(replay.hills!.length).toBe(4);
+          expect(replay.hills!.map((h) => h.label)).toEqual(["P1", "P2", "P3", "P4"]);
+          expect(replay.rounds.length).toBeGreaterThanOrEqual(4);
+          expect(replay.events.some((e) => e.type === "hill_change")).toBe(true);
+          expect(replay.events.some((e) => e.type === "spawn")).toBe(true);
+
+          // Verify 0x7c hill_change team polarity matches finalScore on decisive Hardpoint matches (e.g. 269549592__14--18)
+          const hillChanges = replay.events.filter((e) => e.type === "hill_change");
+          const heldMs: [number, number] = [0, 0];
+          for (let i = 0; i < hillChanges.length; i++) {
+            const ev = hillChanges[i];
+            const nextT = i + 1 < hillChanges.length ? hillChanges[i + 1].tMs : replay.meta.durationMs;
+            if (ev.team === 0 || ev.team === 1) {
+              heldMs[ev.team] += Math.max(0, nextT - ev.tMs);
+            }
+          }
+          if (expected.score[0] - expected.score[1] > 20) {
+            expect(heldMs[0]).toBeGreaterThan(heldMs[1]);
+          } else if (expected.score[1] - expected.score[0] > 20) {
+            expect(heldMs[1]).toBeGreaterThan(heldMs[0]);
+          }
+        }
+      });
+    }
+  });
+
+  describe("multi-POV mergePovReplays", () => {
+    it("merges secondary POV replay, aligns offset, fills occluded ticks, and deduplicates events", () => {
+      const primary: MatchReplayV1 = {
+        schemaVersion: 1,
+        parserPlugin: GARENA_V1_PLUGIN_ID,
+        meta: {
+          replayHash: "aaa",
+          matchSessionId: "1234567890",
+          region: "garena",
+          recordedAt: 1765800000000,
+          mapId: 269549592,
+          mapName: "Map 269549592 (Hardpoint)",
+          mode: "hardpoint",
+          durationMs: 10000,
+          finalScore: [250, 200],
+          povPlayerIds: ["p1"],
+          formatVersion: 5002,
+          bounds: { minX: -20, maxX: 20, minZ: -20, maxZ: 20 },
+        },
+        players: [
+          {
+            id: "p1",
+            entityId: 10001,
+            ign: "PlayerOne",
+            team: 0,
+            slot: 0,
+            isPov: true,
+            weaponLoadouts: [10141001],
+            stats: { kills: 10, deaths: 5, assists: 2, score: 1500, damage: 1200, objectiveTicks: 4 },
+          },
+          {
+            id: "p2",
+            entityId: 10002,
+            ign: "PlayerTwo",
+            team: 1,
+            slot: 0,
+            weaponLoadouts: [],
+            stats: { kills: 0, deaths: 0, assists: 0, score: 0, damage: 0, objectiveTicks: 0 },
+          },
+        ],
+        ticks: [
+          {
+            tMs: 1000,
+            entities: [{ playerId: "p1", x: 1, y: 0, z: 2, yawDeg: 90, hp: 100, alive: true }],
+          },
+          {
+            tMs: 2000,
+            entities: [{ playerId: "p1", x: 3, y: 0, z: 4, yawDeg: 90, hp: 100, alive: true }],
+          },
+        ],
+        events: [
+          { tMs: 1500, type: "kill", actorId: "p1", targetId: "p2", weaponId: 10141001, team: 0 },
+        ],
+        rounds: [{ index: 1, label: "P1", startMs: 0, endMs: 10000, hillIndex: 0 }],
+      };
+
+      // Secondary replay shifted by -300ms with occluded p2 position & extra kill
+      const secondary: MatchReplayV1 = {
+        ...structuredClone(primary),
+        meta: {
+          ...structuredClone(primary.meta),
+          replayHash: "bbb",
+          povPlayerIds: ["p2"],
+          bounds: { minX: -25, maxX: 25, minZ: -20, maxZ: 30 },
+        },
+        players: [
+          {
+            ...structuredClone(primary.players[0]),
+            isPov: false,
+          },
+          {
+            ...structuredClone(primary.players[1]),
+            isPov: true,
+            weaponLoadouts: [10424006],
+            stats: { kills: 8, deaths: 7, assists: 1, score: 1100, damage: 950, objectiveTicks: 3 },
+          },
+        ],
+        ticks: [
+          {
+            tMs: 700, // +300ms offset => 1000ms
+            entities: [{ playerId: "p2", x: -10, y: 1, z: 12, yawDeg: 180, hp: 100, alive: true }],
+          },
+          {
+            tMs: 1700, // +300ms offset => 2000ms
+            entities: [{ playerId: "p2", x: -8, y: 1, z: 14, yawDeg: 180, hp: 100, alive: true }],
+          },
+        ],
+        events: [
+          { tMs: 1200, type: "kill", actorId: "p1", targetId: "p2", weaponId: 10141001, team: 0 },
+          { tMs: 2200, type: "kill", actorId: "p2", targetId: "p1", weaponId: 10424006, team: 1 },
+        ],
+      };
+
+      const merged = mergePovReplays([primary, secondary]);
+      expect(merged.meta.povPlayerIds).toEqual(["p1", "p2"]);
+      expect(merged.players.find((p) => p.id === "p2")?.isPov).toBe(true);
+      expect(merged.players.find((p) => p.id === "p2")?.stats.kills).toBe(8);
+      expect(merged.ticks[0].entities.map((e) => e.playerId).sort()).toEqual(["p1", "p2"]);
+      expect(merged.ticks[1].entities.find((e) => e.playerId === "p2")?.x).toBe(-8);
+      // Duplicate kill at ~1500ms deduplicated; unique kill at 2500ms kept
+      const kills = merged.events.filter((e) => e.type === "kill");
+      expect(kills.length).toBe(2);
+      expect(kills[1].tMs).toBe(2500);
+      expect(merged.meta.bounds.minX).toBe(-25);
+      expect(merged.meta.bounds.maxZ).toBe(30);
+    });
+
+    it("throws ReplayDecodeError when merging unrelated matches", () => {
+      const base = parseReplay(buildSyntheticReplay({ sessionId: 111n, mapId: 269549592 }));
+      const other = parseReplay(buildSyntheticReplay({ sessionId: 222n, mapId: 268500997, modeEnum: 5, playlistTag: 200101 }));
+      expect(() => mergePovReplays([base, other])).toThrow(ReplayDecodeError);
+    });
+  });
+
+  describe("error handling, regions, unpacker & registries", () => {
+    it("rejects truncated, invalid headerLen, unknown version, and corrupt chunk streams", () => {
+      expect(() => parseReplay(new Uint8Array(10))).toThrow(ReplayDecodeError);
+
+      const badHlen = buildSyntheticReplay({});
+      new DataView(badHlen.buffer).setUint32(0, 4, true);
+      expect(() => parseReplay(badHlen)).toThrow(ReplayDecodeError);
+
+      const badVersion = buildSyntheticReplay({ formatVersion: 9999 });
+      expect(() => parseReplay(badVersion)).toThrow(ReplayDecodeError);
+      // Can decode when custom formatVersions option explicitly allows 9999
+      const customAllowed = parseReplay(badVersion, { formatVersions: [9999] });
+      expect(customAllowed.meta.formatVersion).toBe(9999);
+
+      const badFooterTs = buildSyntheticReplay({
+        chunks: [{ idx: 0, tsSec: 10.0, payload: new Uint8Array([0x04, 0, 0, 0, 0, 1, 0]) }],
+        finalTsSec: 5.0,
+      });
+      expect(() => parseReplay(badFooterTs)).toThrow(ReplayDecodeError);
+
+      const truncatedChunk = buildSyntheticReplay({
+        chunks: [{ idx: 0, tsSec: 1.0, payload: new Uint8Array(10) }],
+        finalTsSec: 1.0,
+      });
+      // Corrupt payloadLen to exceed streamEnd
+      const hlen = new DataView(truncatedChunk.buffer).getUint32(0, true);
+      new DataView(truncatedChunk.buffer).setUint32(4 + hlen + 8, 9999, true);
+      expect(() => parseReplay(truncatedChunk)).toThrow(ReplayDecodeError);
+
+      // Reject NaN / negative chunk timestamp so NaN cannot bypass trailer check
+      const nanChunk = buildSyntheticReplay({
+        chunks: [{ idx: 0, tsSec: Number.NaN, payload: new Uint8Array([0x04, 0, 0, 0, 0, 1, 0]) }],
+        finalTsSec: 1.0,
+      });
+      expect(() => parseReplay(nanChunk)).toThrow(ReplayDecodeError);
+    });
+
+    it("infers S&D firstHalfAtkTeam across rounds when a round lacks 0x0104 carrier telemetry", () => {
+      const make0x10 = (pairs: Array<[number, number]>): Uint8Array => {
+        const out = new Uint8Array(3 + pairs.length * 6);
+        const dv = new DataView(out.buffer);
+        out[0] = 0x10;
+        dv.setUint16(1, pairs.length, true);
+        pairs.forEach(([pid, val], i) => {
+          dv.setUint16(3 + i * 6, pid, true);
+          dv.setUint32(3 + i * 6 + 2, val, true);
+        });
+        return out;
+      };
+      const make0x04 = (eid: number, rawTeam: number, ign: string): Uint8Array => {
+        const ignBytes = new TextEncoder().encode(ign);
+        const out = new Uint8Array(7 + ignBytes.length);
+        const dv = new DataView(out.buffer);
+        out[0] = 0x04;
+        dv.setUint32(1, eid, true);
+        out[5] = rawTeam;
+        out.set(ignBytes, 6);
+        return out;
+      };
+
+      const rosterEntry1 = [
+        ...protoVarint(1, 1001n),
+        ...protoVarint(2, 1),
+        ...protoVarint(3, 0),
+        ...protoBytes(6, protoBytes(2, new TextEncoder().encode("Alpha1"))),
+      ];
+      const rosterEntry2 = [
+        ...protoVarint(1, 1002n),
+        ...protoVarint(2, 2),
+        ...protoVarint(3, 0),
+        ...protoBytes(6, protoBytes(2, new TextEncoder().encode("Bravo1"))),
+      ];
+      const f1 = protoVarint(1, 5002);
+      const rules = [...protoVarint(1, 120), ...protoVarint(2, 3)]; // scoreLimit=3 => swapAfter=2
+      const f2 = [
+        ...protoBytes(6, rosterEntry1),
+        ...protoBytes(6, rosterEntry2),
+        ...protoVarint(7, 268500997),
+        ...protoVarint(12, 1001n),
+        ...protoVarint(19, 55555n),
+        ...protoBytes(23, new TextEncoder().encode("udp://sg.voice.gcloudcs.com:8700")),
+        ...protoVarint(28, 5),
+        ...protoVarint(30, 1765800000000n),
+        ...protoBytes(32, rules),
+        ...protoVarint(42, 200101),
+      ];
+      const header = new Uint8Array([...protoBytes(1, f1), ...protoBytes(2, f2)]);
+
+      const chunks: Array<{ idx: number; tsSec: number; payload: Uint8Array }> = [
+        { idx: -1, tsSec: 0, payload: make0x04(10001, 1, "Alpha1") },
+        { idx: 0, tsSec: 0.1, payload: make0x04(10002, 2, "Bravo1") },
+        // R1: NO 0x0104 carrier packet, ends with Team 1 scoring
+        { idx: 1, tsSec: 1.0, payload: make0x10([[0x010d, 3], [0x0101, 120]]) },
+        { idx: 2, tsSec: 5.0, payload: make0x10([[0x0101, 0], [0x010e, 1]]) },
+        // R2: Team 2 (eid 10002, team=1) carries bomb via 0x0104
+        { idx: 3, tsSec: 6.0, payload: make0x10([[0x0101, 120], [0x0104, 10002]]) },
+        { idx: 4, tsSec: 10.0, payload: make0x10([[0x0101, 0], [0x0104, 0], [0x010f, 1]]) },
+        // R3 (post-halftime after R2): NO 0x0104 carrier packet -> should flip to Team 0
+        { idx: 5, tsSec: 11.0, payload: make0x10([[0x0101, 120]]) },
+        { idx: 6, tsSec: 15.0, payload: make0x10([[0x0101, 0], [0x010e, 2]]) },
+      ];
+
+      let chunkLen = 0;
+      for (const c of chunks) chunkLen += 12 + c.payload.byteLength;
+      const out = new Uint8Array(4 + header.byteLength + chunkLen + 8);
+      const dv = new DataView(out.buffer);
+      dv.setUint32(0, header.byteLength, true);
+      out.set(header, 4);
+      let off = 4 + header.byteLength;
+      for (const c of chunks) {
+        dv.setInt32(off, c.idx, true);
+        dv.setFloat32(off + 4, c.tsSec, true);
+        dv.setUint32(off + 8, c.payload.byteLength, true);
+        out.set(c.payload, off + 12);
+        off += 12 + c.payload.byteLength;
+      }
+      dv.setUint32(off, 0, true);
+      dv.setFloat32(off + 4, 15.0, true);
+
+      const parsed = parseReplay(out);
+      expect(parsed.rounds.length).toBe(3);
+      expect(parsed.rounds[0].atkTeam).toBe(1); // Inferred from R2!
+      expect(parsed.rounds[1].atkTeam).toBe(1); // Observed via 0x0104
+      expect(parsed.rounds[2].atkTeam).toBe(0); // Halftime swap after R2 (scoreLimit=3)
+    });
+
+    it("detects global vs garena region and respects options.region", () => {
+      expect(getDecoders().length).toBeGreaterThanOrEqual(2);
+
+      const globalBuf = buildSyntheticReplay({ voiceUri: "udp://us.voice.activision.com:8700" });
+      const parsedGlobal = parseReplay(globalBuf);
+      expect(parsedGlobal.parserPlugin).toBe(GLOBAL_V1_PLUGIN_ID);
+      expect(parsedGlobal.meta.region).toBe("global");
+
+      const garenaBuf = buildSyntheticReplay({ voiceUri: "udp://sg.voice.gcloudcs.com:8700" });
+      const forcedGlobal = parseReplay(garenaBuf, { region: "global" });
+      expect(forcedGlobal.parserPlugin).toBe(GLOBAL_V1_PLUGIN_ID);
+      expect(forcedGlobal.meta.region).toBe("global");
+    });
+
+    it("enforces unpackSubpackets boundary invariant for 0x2a, 0xc5, and 0xad", () => {
+      const innerA = new Uint8Array([0x08, 1, 2, 3]);
+      const innerB = new Uint8Array([0x9b, 4, 5]);
+      const wrappedAd = new Uint8Array([0xad, innerB.length, 0, ...innerB]);
+      const batch = new Uint8Array([
+        0x2a,
+        2,
+        innerA.length,
+        0,
+        ...innerA,
+        wrappedAd.length,
+        0,
+        ...wrappedAd,
+      ]);
+      const unpacked = unpackSubpackets(batch);
+      expect(unpacked.length).toBe(2);
+      expect(Array.from(unpacked[0])).toEqual(Array.from(innerA));
+      expect(Array.from(unpacked[1])).toEqual(Array.from(innerB));
+
+      // Failing boundary invariant (trailing extra byte) must keep atomic
+      const badBatch = new Uint8Array([...batch, 0xff]);
+      const atomic = unpackSubpackets(badBatch);
+      expect(atomic.length).toBe(1);
+      expect(atomic[0]).toBe(badBatch);
+    });
+
+    it("looks up maps, modes, weapons, and player aliases cleanly", () => {
+      expect(lookupMap(271712512).slug).toBe("training-range");
+      expect(lookupMap(999999999).displayName).toBe("Map #999999999");
+      expect(lookupMode(200101, 5).mode).toBe("snd");
+      expect(lookupMode(202101, 4).mode).toBe("control");
+      expect(lookupWeapon(10141001)).toEqual({ id: 10141001, name: "BAL-27", category: "AR" });
+      expect(lookupWeapon(10424006)).toEqual({
+        id: 10424006,
+        name: "Switchblade X9",
+        category: "SMG",
+      });
+      expect(lookupWeapon(11202051)).toEqual({ id: 11202051, name: "SKS", category: "Marksman" });
+      expect(lookupWeapon(10720009)).toEqual({ id: 10720009, name: "Spear", category: "Melee" });
+      expect(lookupWeapon(10608001).category).toBe("Pistol");
+      expect(lookupWeapon(99999999)).toEqual({
+        id: 99999999,
+        name: "Weapon #99999999",
+        category: "Unknown",
+      });
+      expect(lookupWeapon(40101119).category).toBe("Lethal");
+      expect(lookupWeapon(40107998).category).toBe("Lethal");
+      expect(lookupWeapon(40202002).category).toBe("Smoke");
+      expect(lookupWeapon(40203002).category).toBe("Tactical");
+      expect(lookupWeapon(40207098).category).toBe("Trophy");
+      expect(lookupWeapon(40208085)).toEqual({ id: 40208085, name: "Stim Shot", category: "Tactical" });
+      expect(lookupWeapon(10801001).category).toBe("Launcher");
+      expect(lookupWeapon(10903001).category).toBe("Launcher");
+      expect(lookupWeapon(60000006).category).toBe("Scorestreak");
+      expect(lookupMap(270139493).slug).toBe("crossroads-strike");
+      expect(lookupMode(210001, 3).mode).toBe("control");
+      expect(lookupMode(400002, 3).mode).toBe("snd");
+      expect(lookupMode(400008, 3).mode).toBe("hardpoint");
+      expect(resolvePlayerAlias("AE\u00a0V0ID\u00a0RV", { "AE V0ID RV": ["void", "AE V0ID RV"] })).toBe(
+        "AE V0ID RV",
+      );
+      expect(resolvePlayerAlias("void", { "AE V0ID RV": ["void"] })).toBe("AE V0ID RV");
+    });
+
+    it("decodes roomType, 0x06 damage/headshot events, 0x7c unlockMs, liveStartMs, and Control 0xb5/lives", () => {
+      const wrapBatch = (subs: Uint8Array[]) => {
+        const len = 2 + subs.reduce((s, b) => s + 2 + b.length, 0);
+        const out = new Uint8Array(len);
+        const dv = new DataView(out.buffer);
+        out[0] = 0x2a;
+        out[1] = subs.length;
+        let o = 2;
+        for (const s of subs) {
+          dv.setUint16(o, s.length, true);
+          out.set(s, o + 2);
+          o += 2 + s.length;
+        }
+        return out;
+      };
+
+      const makeSub04 = (eid: number, rawTeam: number, ign: string) => {
+        const enc = new TextEncoder().encode(ign);
+        const buf = new Uint8Array(7 + enc.length);
+        const dv = new DataView(buf.buffer);
+        buf[0] = 0x04;
+        dv.setUint32(1, eid, true);
+        buf[5] = rawTeam;
+        buf.set(enc, 6);
+        return buf;
+      };
+
+      const makeSub06 = (attacker: number, target: number, dmgX100: number, hb: number, wid: number) => {
+        const buf = new Uint8Array(45);
+        const dv = new DataView(buf.buffer);
+        buf[0] = 0x06;
+        dv.setUint32(1, attacker, true);
+        dv.setUint32(5, target, true);
+        dv.setUint32(35, dmgX100, true);
+        buf[39] = 1;
+        buf[40] = hb;
+        dv.setUint32(41, wid, true);
+        return buf;
+      };
+
+      const makeSub7c = (hillIdx: number, ctrl: number, lockMs: number) => {
+        const buf = new Uint8Array(15);
+        const dv = new DataView(buf.buffer);
+        buf[0] = 0x7c;
+        buf[1] = hillIdx;
+        buf[6] = ctrl;
+        dv.setUint32(11, lockMs, true);
+        return buf;
+      };
+
+      const hpCustomBuf = buildSyntheticReplay({
+        mapId: 269549600,
+        playlistTag: 201101,
+        chunks: [
+          { idx: 0, tsSec: 2, payload: wrapBatch([makeSub04(101, 1, "Alpha"), makeSub04(102, 2, "Bravo")]) },
+          { idx: 1, tsSec: 24, payload: wrapBatch([makeSub7c(0, 255, 8000), makeSub06(101, 102, 4050, 1, 10141002)]) },
+        ],
+        finalTsSec: 30,
+      });
+      const hpParsed = parseReplay(hpCustomBuf);
+      expect(hpParsed.meta.roomType).toBe("custom");
+      expect(hpParsed.meta.liveStartMs).toBe(24000);
+      expect(hpParsed.rounds[0]?.unlockMs).toBe(32000);
+      const dmgEv = hpParsed.events.find((e) => e.type === "damage");
+      expect(dmgEv).toBeDefined();
+      expect(dmgEv?.data?.damage).toBe(40.5);
+      expect(dmgEv?.data?.headshot).toBe(true);
+      expect(dmgEv?.weaponId).toBe(10141002);
+
+      // Verify Ranked classification via playlistTag 400008 + no rules
+      const rankedBuf = buildSyntheticReplay({ playlistTag: 400008 });
+      const rankedParsed = parseReplay(rankedBuf);
+      expect(rankedParsed.meta.roomType).toBe("ranked");
+
+      // Verify Control 0xb5 + 0x10 round/lives decoding
+      const makeSub10 = (pairs: Array<[number, number]>) => {
+        const buf = new Uint8Array(3 + pairs.length * 6);
+        const dv = new DataView(buf.buffer);
+        buf[0] = 0x10;
+        dv.setUint16(1, pairs.length, true);
+        pairs.forEach(([pid, val], i) => {
+          dv.setUint16(3 + i * 6, pid, true);
+          dv.setUint32(3 + i * 6 + 2, val, true);
+        });
+        return buf;
+      };
+      const makeSubB5 = (zoneIdx: number, state: number, progress: number, rate: number) => {
+        const buf = new Uint8Array(7);
+        const dv = new DataView(buf.buffer);
+        buf[0] = 0xb5;
+        buf[1] = zoneIdx;
+        buf[2] = state;
+        dv.setUint16(3, progress, true);
+        dv.setInt16(5, rate, true);
+        return buf;
+      };
+      const ctrlBuf = buildSyntheticReplay({
+        mapId: 270139493,
+        playlistTag: 210001,
+        chunks: [
+          { idx: 0, tsSec: 25, payload: wrapBatch([makeSub10([[0x0101, 90], [0x0127, 30], [0x0128, 30]])]) },
+          { idx: 1, tsSec: 40, payload: wrapBatch([makeSubB5(0, 4, 3000, 100), makeSub10([[0x0127, 24], [0x0128, 22]])]) },
+          { idx: 2, tsSec: 80, payload: wrapBatch([makeSubB5(1, 4, 3000, 133), makeSub10([[0x010e, 1]])]) },
+        ],
+        finalTsSec: 90,
+      });
+      const ctrlParsed = parseReplay(ctrlBuf);
+      expect(ctrlParsed.meta.mode).toBe("control");
+      expect(ctrlParsed.meta.mapName).toBe("Crossroads Strike");
+      expect(ctrlParsed.meta.liveStartMs).toBe(25000);
+      expect(ctrlParsed.controlCaptures?.length).toBe(2);
+      expect(ctrlParsed.controlLives?.some((l) => l.lives[0] === 24 && l.lives[1] === 22)).toBe(true);
+      expect(ctrlParsed.rounds[0]?.outcome).toBe("Zones Captured");
+      expect(ctrlParsed.events.filter((e) => e.type === "zone_capture").length).toBe(2);
+    });
+  });
+});

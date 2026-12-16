@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000" data-map-id="269549589" data-slug="firing-range">
+  <defs>
+    <pattern id="tac-grid-firing-range" width="50" height="50" patternUnits="userSpaceOnUse">
+      <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#131820" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="1000" height="1000" fill="#0b0e13"/>
+  <rect x="0" y="0" width="1000" height="1000" fill="url(#tac-grid-firing-range)"/>
+  <rect x="72" y="109.76" width="856" height="780.48" rx="8" fill="#10141c" stroke="#222a38" stroke-width="2"/>
+  <g id="tactical-lanes">
+    <rect x="223.06" y="-142" width="805.65" height="167.84" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="189.49" y="-7.73" width="234.98" height="654.59" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="424.47" y="9.06" width="386.04" height="621.02" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="810.51" y="-7.73" width="251.76" height="671.38" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="239.84" y="596.51" width="772.08" height="167.84" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+  </g>
+  <g id="world-grid" opacity="0.45">
+    <line x1="122.35" y1="890.24" x2="122.35" y2="109.76" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="290.2" y1="890.24" x2="290.2" y2="109.76" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="458.04" y1="890.24" x2="458.04" y2="109.76" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="625.88" y1="890.24" x2="625.88" y2="109.76" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="793.73" y1="890.24" x2="793.73" y2="109.76" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="814.71" x2="928" y2="814.71" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="646.86" x2="928" y2="646.86" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="479.02" x2="928" y2="479.02" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="311.18" x2="928" y2="311.18" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="143.33" x2="928" y2="143.33" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+  </g>
+  <g id="structures">
+    <rect x="239.84" y="92.98" width="167.85" height="167.84" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="323.77" y="179.9" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Trailer</text>
+    <rect x="541.96" y="210.47" width="134.28" height="151.06" rx="3" fill="#252c38" stroke="#64748b" stroke-width="1.8"/>
+    <text x="609.1" y="289" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Tower</text>
+    <rect x="844.08" y="59.41" width="151.06" height="167.84" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="919.61" y="146.33" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Tin Building</text>
+    <rect x="860.86" y="361.53" width="151.06" height="167.84" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="936.39" y="448.45" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Wood Building</text>
+    <rect x="256.63" y="395.1" width="151.06" height="167.84" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="332.16" y="482.02" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Garage</text>
+    <rect x="491.61" y="479.02" width="251.76" height="117.49" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="617.49" y="540.77" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Bunker</text>
+    <rect x="709.8" y="-7.73" width="134.28" height="100.71" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="776.94" y="45.63" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Sandbags</text>
+  </g>
+  <g id="objectives">
+    <rect x="561.89" y="515.73" width="87.7" height="87.7" rx="2" fill="#eab308" fill-opacity="0.10" stroke="#eab308" stroke-width="1.6" stroke-dasharray="5 3"/>
+    <text x="605.74" y="563.58" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#fde047">P1</text>
+    <rect x="562.06" y="515.99" width="87.7" height="87.7" rx="2" fill="#eab308" fill-opacity="0.10" stroke="#eab308" stroke-width="1.6" stroke-dasharray="5 3"/>
+    <text x="605.91" y="563.84" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#fde047">P2</text>
+    <rect x="727.72" y="557.86" width="87.7" height="87.7" rx="2" fill="#eab308" fill-opacity="0.10" stroke="#eab308" stroke-width="1.6" stroke-dasharray="5 3"/>
+    <text x="771.57" y="605.71" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#fde047">P3</text>
+    <rect x="559.96" y="688.61" width="87.7" height="87.7" rx="2" fill="#eab308" fill-opacity="0.10" stroke="#eab308" stroke-width="1.6" stroke-dasharray="5 3"/>
+    <text x="603.81" y="736.46" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#fde047">P4</text>
+    <rect x="371.64" y="544.77" width="87.7" height="87.7" rx="2" fill="#eab308" fill-opacity="0.10" stroke="#eab308" stroke-width="1.6" stroke-dasharray="5 3"/>
+    <text x="415.49" y="592.62" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#fde047">P5</text>
+    <circle cx="771.91" cy="601.55" r="41.96" fill="#ef4444" fill-opacity="0.12" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="4 3"/>
+    <rect x="761.91" y="591.55" width="20" height="20" rx="4" fill="#0d1118" stroke="#f87171" stroke-width="1.5"/>
+    <text x="771.91" y="605.05" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#fecaca">A</text>
+    <circle cx="415.24" cy="588.96" r="41.96" fill="#ef4444" fill-opacity="0.12" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="4 3"/>
+    <rect x="405.24" y="578.96" width="20" height="20" rx="4" fill="#0d1118" stroke="#f87171" stroke-width="1.5"/>
+    <text x="415.24" y="592.46" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#fecaca">B</text>
+  </g>
+  <g id="callouts">
+    <text x="415.24" y="588.96" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">TRAILER</text>
+    <text x="605.74" y="559.58" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#fcd34d" opacity="0.88">CENTER</text>
+    <text x="771.91" y="601.55" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">TIN</text>
+    <text x="604.06" y="732.46" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">BUNKER</text>
+    <text x="340.55" y="462.24" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">GARAGE</text>
+  </g>
+  <g id="hud-chrome">
+    <text x="24" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#e2e8f0">FIRING RANGE</text>
+    <text x="24" y="50" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748b">ID 269549589 · SND · CLEAN-ROOM SCHEMATIC</text>
+    <g transform="translate(952, 42)">
+      <circle cx="0" cy="0" r="18" fill="#0f1726" stroke="#334155" stroke-width="1.5"/>
+      <polygon points="0,-12 5,4 0,0 -5,4" fill="#38bdf8"/>
+      <text x="0" y="13" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#94a3b8">N +Z</text>
+    </g>
+    <g transform="translate(24, 968)">
+      <line x1="0" y1="0" x2="83.92" y2="0" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="0" y1="-4" x2="0" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="83.92" y1="-4" x2="83.92" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <text x="91.92" y="4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#94a3b8">10m</text>
+    </g>
+  </g>
+</svg>

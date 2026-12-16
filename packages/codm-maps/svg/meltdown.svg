@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000" data-map-id="268501015" data-slug="meltdown">
+  <defs>
+    <pattern id="tac-grid-meltdown" width="50" height="50" patternUnits="userSpaceOnUse">
+      <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#131820" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="1000" height="1000" fill="#0b0e13"/>
+  <rect x="0" y="0" width="1000" height="1000" fill="url(#tac-grid-meltdown)"/>
+  <rect x="72" y="186.13" width="856" height="627.74" rx="8" fill="#10141c" stroke="#222a38" stroke-width="2"/>
+  <g id="tactical-lanes">
+    <rect x="134.77" y="226.08" width="730.46" height="102.72" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="317.39" y="340.21" width="365.22" height="102.72" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="408.69" y="420.11" width="182.62" height="136.96" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="134.77" y="340.21" width="228.27" height="365.23" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="636.96" y="340.21" width="228.27" height="365.23" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+  </g>
+  <g id="world-grid" opacity="0.45">
+    <line x1="157.6" y1="813.87" x2="157.6" y2="186.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="271.73" y1="813.87" x2="271.73" y2="186.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="385.87" y1="813.87" x2="385.87" y2="186.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="500" y1="813.87" x2="500" y2="186.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="614.13" y1="813.87" x2="614.13" y2="186.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="728.27" y1="813.87" x2="728.27" y2="186.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="842.4" y1="813.87" x2="842.4" y2="186.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="728.27" x2="928" y2="728.27" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="614.13" x2="928" y2="614.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="500" x2="928" y2="500" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="385.87" x2="928" y2="385.87" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="271.73" x2="928" y2="271.73" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+  </g>
+  <g id="structures">
+    <rect x="169.01" y="408.69" width="159.79" height="159.79" rx="3" fill="#252c38" stroke="#64748b" stroke-width="1.8"/>
+    <text x="248.9" y="491.59" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">West Control</text>
+    <rect x="671.2" y="408.69" width="159.79" height="159.79" rx="3" fill="#252c38" stroke="#64748b" stroke-width="1.8"/>
+    <text x="751.1" y="491.59" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">East Control</text>
+    <rect x="351.63" y="374.45" width="91.3" height="79.9" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="397.28" y="417.4" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">West Side Room</text>
+    <rect x="557.07" y="374.45" width="91.3" height="79.9" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="602.72" y="417.4" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">East Side Room</text>
+    <rect x="397.28" y="579.89" width="205.44" height="159.79" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="500" y="662.79" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Cooling Tower</text>
+  </g>
+  <g id="objectives">
+    <circle cx="525.62" cy="749.89" r="28.53" fill="#ef4444" fill-opacity="0.12" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="4 3"/>
+    <rect x="515.62" y="739.89" width="20" height="20" rx="4" fill="#0d1118" stroke="#f87171" stroke-width="1.5"/>
+    <text x="525.62" y="753.39" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#fecaca">A</text>
+    <circle cx="154.92" cy="748.35" r="28.53" fill="#ef4444" fill-opacity="0.12" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="4 3"/>
+    <rect x="144.92" y="738.35" width="20" height="20" rx="4" fill="#0d1118" stroke="#f87171" stroke-width="1.5"/>
+    <text x="154.92" y="751.85" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#fecaca">B</text>
+  </g>
+  <g id="callouts">
+    <text x="500" y="271.73" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">WATERFRONT</text>
+    <text x="500" y="374.45" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#fcd34d" opacity="0.88">TURBINE</text>
+    <text x="500" y="488.59" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">MIDDLE HILL</text>
+    <text x="500" y="659.79" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">COOLING TOWER</text>
+    <text x="248.91" y="488.59" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#fcd34d" opacity="0.88">CONTROL BLDG W</text>
+    <text x="751.09" y="488.59" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#fcd34d" opacity="0.88">CONTROL BLDG E</text>
+  </g>
+  <g id="hud-chrome">
+    <text x="24" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#e2e8f0">MELTDOWN</text>
+    <text x="24" y="50" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748b">ID 268501015 · SND · CLEAN-ROOM SCHEMATIC</text>
+    <g transform="translate(952, 42)">
+      <circle cx="0" cy="0" r="18" fill="#0f1726" stroke="#334155" stroke-width="1.5"/>
+      <polygon points="0,-12 5,4 0,0 -5,4" fill="#38bdf8"/>
+      <text x="0" y="13" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#94a3b8">N +Z</text>
+    </g>
+    <g transform="translate(24, 968)">
+      <line x1="0" y1="0" x2="57.07" y2="0" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="0" y1="-4" x2="0" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="57.07" y1="-4" x2="57.07" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <text x="65.07" y="4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#94a3b8">10m</text>
+    </g>
+  </g>
+</svg>

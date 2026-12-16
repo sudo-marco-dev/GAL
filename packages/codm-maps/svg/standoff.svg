@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000" data-map-id="270139394" data-slug="standoff">
+  <defs>
+    <pattern id="tac-grid-standoff" width="50" height="50" patternUnits="userSpaceOnUse">
+      <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#131820" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="1000" height="1000" fill="#0b0e13"/>
+  <rect x="0" y="0" width="1000" height="1000" fill="url(#tac-grid-standoff)"/>
+  <rect x="89.47" y="72" width="821.06" height="856" rx="8" fill="#10141c" stroke="#222a38" stroke-width="2"/>
+  <g id="tactical-lanes">
+    <rect x="89.47" y="72" width="768.65" height="174.69" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="19.59" y="229.22" width="279.51" height="698.78" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="316.57" y="211.76" width="314.45" height="698.77" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="631.02" y="229.22" width="296.98" height="698.78" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="72" y="840.65" width="803.59" height="174.7" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+  </g>
+  <g id="world-grid" opacity="0.45">
+    <line x1="124.41" y1="928" x2="124.41" y2="72" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="299.1" y1="928" x2="299.1" y2="72" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="473.8" y1="928" x2="473.8" y2="72" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="648.49" y1="928" x2="648.49" y2="72" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="823.18" y1="928" x2="823.18" y2="72" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="89.47" y1="893.06" x2="910.53" y2="893.06" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="89.47" y1="718.37" x2="910.53" y2="718.37" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="89.47" y1="543.67" x2="910.53" y2="543.67" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="89.47" y1="368.98" x2="910.53" y2="368.98" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="89.47" y1="194.29" x2="910.53" y2="194.29" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+  </g>
+  <g id="structures">
+    <rect x="54.53" y="159.35" width="192.16" height="192.16" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="150.61" y="258.43" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Gas Station</text>
+    <rect x="72" y="508.73" width="192.16" height="244.58" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="168.08" y="634.02" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Warehouse</text>
+    <rect x="386.45" y="473.8" width="174.69" height="139.75" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="473.79" y="546.67" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Statue</text>
+    <rect x="665.96" y="176.82" width="227.1" height="209.63" rx="3" fill="#252c38" stroke="#64748b" stroke-width="1.8"/>
+    <text x="779.51" y="284.64" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Granny&apos;s</text>
+    <rect x="683.43" y="526.2" width="192.16" height="244.58" rx="3" fill="#252c38" stroke="#64748b" stroke-width="1.8"/>
+    <text x="779.51" y="651.49" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Brown Brick</text>
+    <rect x="334.04" y="770.78" width="279.51" height="139.75" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="473.8" y="843.66" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Mid Tractor</text>
+  </g>
+  <g id="objectives">
+    <circle cx="520.79" cy="472.66" r="26.2" fill="#14b8a6" fill-opacity="0.12" stroke="#14b8a6" stroke-width="1.5"/>
+    <text x="520.79" y="475.66" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#99f6e4">A</text>
+    <circle cx="635.39" cy="829.73" r="26.2" fill="#14b8a6" fill-opacity="0.12" stroke="#14b8a6" stroke-width="1.5"/>
+    <text x="635.39" y="832.73" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#99f6e4">B</text>
+    <rect x="452.61" y="454.36" width="91.28" height="91.28" rx="2" fill="#eab308" fill-opacity="0.10" stroke="#eab308" stroke-width="1.6" stroke-dasharray="5 3"/>
+    <text x="498.25" y="504" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#fde047">P1</text>
+  </g>
+  <g id="callouts">
+    <text x="498.25" y="500" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">STATUE</text>
+    <text x="520.79" y="472.66" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">ZONE A</text>
+    <text x="635.39" y="829.73" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">ZONE B</text>
+    <text x="194.29" y="631.02" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">WAREHOUSE</text>
+    <text x="770.78" y="299.1" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#fcd34d" opacity="0.88">GRANNYS</text>
+  </g>
+  <g id="hud-chrome">
+    <text x="24" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#e2e8f0">STANDOFF</text>
+    <text x="24" y="50" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748b">ID 270139394 · CONTROL · CLEAN-ROOM SCHEMATIC</text>
+    <g transform="translate(952, 42)">
+      <circle cx="0" cy="0" r="18" fill="#0f1726" stroke="#334155" stroke-width="1.5"/>
+      <polygon points="0,-12 5,4 0,0 -5,4" fill="#38bdf8"/>
+      <text x="0" y="13" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#94a3b8">N +Z</text>
+    </g>
+    <g transform="translate(24, 968)">
+      <line x1="0" y1="0" x2="87.35" y2="0" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="0" y1="-4" x2="0" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="87.35" y1="-4" x2="87.35" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <text x="95.35" y="4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#94a3b8">10m</text>
+    </g>
+  </g>
+</svg>

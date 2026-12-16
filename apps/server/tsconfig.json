@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "composite": true
+  },
+  "references": [
+    { "path": "../../packages/codm-replay-parser" },
+    { "path": "../../packages/codm-analytics" },
+    { "path": "../../packages/codm-maps" }
+  ],
+  "include": ["src/**/*.ts"]
+}

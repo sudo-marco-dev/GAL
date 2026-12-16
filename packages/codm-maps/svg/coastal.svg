@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000" data-map-id="268501045" data-slug="coastal">
+  <defs>
+    <pattern id="tac-grid-coastal" width="50" height="50" patternUnits="userSpaceOnUse">
+      <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#131820" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="1000" height="1000" fill="#0b0e13"/>
+  <rect x="0" y="0" width="1000" height="1000" fill="url(#tac-grid-coastal)"/>
+  <rect x="72" y="80.08" width="856" height="839.84" rx="8" fill="#10141c" stroke="#222a38" stroke-width="2"/>
+  <g id="tactical-lanes">
+    <rect x="136.6" y="790.72" width="839.85" height="209.96" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="104.3" y="112.38" width="306.87" height="662.19" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="411.17" y="144.68" width="290.72" height="646.04" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="701.89" y="112.38" width="306.86" height="662.19" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="168.91" y="-0.68" width="775.24" height="209.96" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+  </g>
+  <g id="world-grid" opacity="0.45">
+    <line x1="72" y1="919.92" x2="72" y2="80.08" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="233.51" y1="919.92" x2="233.51" y2="80.08" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="395.02" y1="919.92" x2="395.02" y2="80.08" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="556.53" y1="919.92" x2="556.53" y2="80.08" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="718.04" y1="919.92" x2="718.04" y2="80.08" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="879.55" y1="919.92" x2="879.55" y2="80.08" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="823.02" x2="928" y2="823.02" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="661.51" x2="928" y2="661.51" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="500" x2="928" y2="500" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="338.49" x2="928" y2="338.49" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="176.98" x2="928" y2="176.98" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+  </g>
+  <g id="structures">
+    <rect x="152.75" y="693.81" width="258.42" height="226.11" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="281.96" y="809.87" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">SW Building Block</text>
+    <rect x="475.77" y="419.25" width="161.51" height="145.35" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="556.53" y="494.93" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Center Planter</text>
+    <rect x="718.04" y="354.64" width="193.81" height="274.57" rx="3" fill="#252c38" stroke="#64748b" stroke-width="1.8"/>
+    <text x="814.95" y="494.92" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">East Multi-Level</text>
+    <rect x="185.06" y="160.83" width="177.66" height="209.96" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="273.89" y="268.81" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">NW Cellar</text>
+    <rect x="750.34" y="112.38" width="226.11" height="193.81" rx="3" fill="#252c38" stroke="#64748b" stroke-width="1.8"/>
+    <text x="863.4" y="212.29" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">NE Terrace</text>
+  </g>
+  <g id="objectives">
+    <circle cx="734.03" cy="325.49" r="44.42" fill="#ef4444" fill-opacity="0.12" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="4 3"/>
+    <rect x="724.03" y="315.49" width="20" height="20" rx="4" fill="#0d1118" stroke="#f87171" stroke-width="1.5"/>
+    <text x="734.03" y="328.99" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#fecaca">A</text>
+    <circle cx="190.31" cy="328.23" r="44.42" fill="#ef4444" fill-opacity="0.12" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="4 3"/>
+    <rect x="180.31" y="318.23" width="20" height="20" rx="4" fill="#0d1118" stroke="#f87171" stroke-width="1.5"/>
+    <text x="190.31" y="331.73" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#fecaca">B</text>
+  </g>
+  <g id="callouts">
+    <text x="428.94" y="398.25" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">MID ARCH</text>
+    <text x="734.03" y="325.49" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#fcd34d" opacity="0.88">SITE A</text>
+    <text x="190.31" y="328.23" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">SITE B</text>
+    <text x="298.11" y="273.89" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">CELLAR</text>
+  </g>
+  <g id="hud-chrome">
+    <text x="24" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#e2e8f0">COASTAL</text>
+    <text x="24" y="50" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748b">ID 268501045 · SND · CLEAN-ROOM SCHEMATIC</text>
+    <g transform="translate(952, 42)">
+      <circle cx="0" cy="0" r="18" fill="#0f1726" stroke="#334155" stroke-width="1.5"/>
+      <polygon points="0,-12 5,4 0,0 -5,4" fill="#38bdf8"/>
+      <text x="0" y="13" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#94a3b8">N +Z</text>
+    </g>
+    <g transform="translate(24, 968)">
+      <line x1="0" y1="0" x2="80.75" y2="0" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="0" y1="-4" x2="0" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="80.75" y1="-4" x2="80.75" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <text x="88.75" y="4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#94a3b8">10m</text>
+    </g>
+  </g>
+</svg>

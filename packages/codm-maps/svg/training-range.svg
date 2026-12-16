@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000" data-map-id="271712512" data-slug="training-range">
+  <defs>
+    <pattern id="tac-grid-training-range" width="50" height="50" patternUnits="userSpaceOnUse">
+      <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#131820" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="1000" height="1000" fill="#0b0e13"/>
+  <rect x="0" y="0" width="1000" height="1000" fill="url(#tac-grid-training-range)"/>
+  <rect x="72" y="97.18" width="856" height="805.64" rx="8" fill="#10141c" stroke="#222a38" stroke-width="2"/>
+  <g id="tactical-lanes">
+    <rect x="172.71" y="248.24" width="654.58" height="503.52" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="625.88" y="298.59" width="176.24" height="402.82" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+  </g>
+  <g id="world-grid" opacity="0.45">
+    <line x1="122.35" y1="902.82" x2="122.35" y2="97.18" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="248.24" y1="902.82" x2="248.24" y2="97.18" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="374.12" y1="902.82" x2="374.12" y2="97.18" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="500" y1="902.82" x2="500" y2="97.18" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="625.88" y1="902.82" x2="625.88" y2="97.18" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="751.76" y1="902.82" x2="751.76" y2="97.18" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="877.65" y1="902.82" x2="877.65" y2="97.18" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="877.65" x2="928" y2="877.65" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="751.76" x2="928" y2="751.76" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="625.88" x2="928" y2="625.88" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="500" x2="928" y2="500" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="374.12" x2="928" y2="374.12" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="248.24" x2="928" y2="248.24" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="122.35" x2="928" y2="122.35" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+  </g>
+  <g id="structures">
+    <rect x="802.12" y="248.24" width="75.53" height="503.52" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="839.89" y="503" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Rear Armory Wall</text>
+    <rect x="122.35" y="751.76" width="704.94" height="50.36" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="474.82" y="779.94" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">South Range Wall</text>
+    <rect x="122.35" y="197.88" width="704.94" height="50.36" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="474.82" y="226.06" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">North Range Wall</text>
+    <rect x="588.12" y="575.53" width="25.17" height="75.53" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <rect x="588.12" y="374.12" width="25.17" height="75.53" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <rect x="348.94" y="600.71" width="37.77" height="75.53" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="367.83" y="641.48" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">10m Target</text>
+    <rect x="348.94" y="348.94" width="37.77" height="75.53" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="367.83" y="389.71" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">10m Target</text>
+    <rect x="197.88" y="449.65" width="37.77" height="125.88" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="216.77" y="515.59" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">20m Target</text>
+  </g>
+  <g id="objectives">
+    <polygon points="726.59,492 734.59,506 718.59,506" fill="#14b8a6" fill-opacity="0.20" stroke="#14b8a6" stroke-width="1.5"/>
+    <text x="726.59" y="518" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="600" fill="#5eead4">LINE</text>
+    <circle cx="474.82" cy="500" r="62.94" fill="#14b8a6" fill-opacity="0.12" stroke="#14b8a6" stroke-width="1.5"/>
+    <text x="474.82" y="503" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#99f6e4">10M</text>
+    <circle cx="248.24" cy="500" r="62.94" fill="#14b8a6" fill-opacity="0.12" stroke="#14b8a6" stroke-width="1.5"/>
+    <text x="248.24" y="503" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#99f6e4">20M</text>
+  </g>
+  <g id="callouts">
+    <text x="726.59" y="500" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#7dd3fc" opacity="0.88">FIRING BOOTH</text>
+    <text x="474.82" y="500" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">10M LANE</text>
+    <text x="248.24" y="500" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">20M TARGETS</text>
+  </g>
+  <g id="hud-chrome">
+    <text x="24" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#e2e8f0">TRAINING RANGE</text>
+    <text x="24" y="50" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748b">ID 271712512 · TRAINING · CLEAN-ROOM SCHEMATIC</text>
+    <g transform="translate(952, 42)">
+      <circle cx="0" cy="0" r="18" fill="#0f1726" stroke="#334155" stroke-width="1.5"/>
+      <polygon points="0,-12 5,4 0,0 -5,4" fill="#38bdf8"/>
+      <text x="0" y="13" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#94a3b8">N +Z</text>
+    </g>
+    <g transform="translate(24, 968)">
+      <line x1="0" y1="0" x2="125.88" y2="0" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="0" y1="-4" x2="0" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="125.88" y1="-4" x2="125.88" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <text x="133.88" y="4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#94a3b8">5m</text>
+    </g>
+  </g>
+</svg>

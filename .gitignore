@@ -1,0 +1,29 @@
+# Local replay samples, databases, and user-supplied map images (strictly excluded)
+samples/
+data/
+data/user-maps/
+data/replays/
+*.bin
+*.db
+*.db-wal
+*.db-shm
+
+# Dependencies and build outputs
+node_modules/
+dist/
+dist-types/
+.vite/
+coverage/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+
+# Environment and logs
+.env*
+*.log
+tools/watchdog/logs/
+tools/watchdog/state/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

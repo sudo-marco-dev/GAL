@@ -1,0 +1,2763 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  applyAffine,
+  buildHeatmap,
+  inverseAffine,
+  type AffineMatrix,
+  type HardpointRotationAnalysis,
+  type HeatmapKind,
+  type WorldPoint2D,
+} from "@codm/analytics";
+import {
+  generateSchematicSvg,
+  getTacticalMapById,
+  listTacticalMaps,
+  resolveTacticalMapForReplay,
+} from "@codm/maps";
+import { lookupWeapon, type MatchReplayV1, type TeamId } from "@codm/replay-parser";
+import {
+  Crosshair,
+  Flame,
+  HelpCircle,
+  Layers,
+  Map as MapIcon,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Target,
+  Users,
+} from "lucide-react";
+import {
+  saveMapCalibration,
+  uploadMapImage,
+  type AnnotationGeometry,
+  type AnnotationRecord,
+  type MapCalibrationRecord,
+  type ZoneOverride,
+} from "../lib/api";
+import {
+  drawElevationTriangle,
+  drawKnifeBadge,
+  drawSpawnMarker,
+  drawUtilityEffect,
+  type UtilityImpactBadge,
+} from "../lib/canvasIcons";
+import {
+  adjustAffineMatrix,
+  buildSmoothMotionTracks,
+  evaluateSmoothFrame,
+  extractSmoothTrails,
+  formatClockMs,
+  resolveBombStateAtTime,
+  resolveLiveMatchHudAtTime,
+} from "../lib/telemetry";
+import {
+  buildChamferedZonePolygon,
+  extractZonePolygonFromImage,
+  pointInZoneShape,
+  type ZonePoint2D,
+} from "../lib/zoneShapes";
+import { MapAlignOverlay } from "./MapAlignOverlay";
+import { ReplayLegendPopover } from "./ReplayLegendPopover";
+import { TelestratorToolbar, TELESTRATOR_COLORS, type DrawToolMode } from "./TelestratorToolbar";
+import { TimelineScrubber } from "./TimelineScrubber";
+
+export type MapLayerMode = "tactical" | "ingame" | "blueprint" | "local_image" | "svg" | "schematic";
+
+export interface LocalDraftStroke {
+  id: string;
+  color: string;
+  geometry: AnnotationGeometry;
+  persistedId?: string;
+}
+
+export interface ReplayCanvasProps {
+  replay: MatchReplayV1;
+  ghostReplay?: MatchReplayV1 | null;
+  calibration?: MapCalibrationRecord | null;
+  userImageUrl?: string | null;
+  annotations?: AnnotationRecord[];
+  rotations?: HardpointRotationAnalysis[];
+  utilityEvents?: UtilityImpactBadge[];
+  timeMs: number;
+  onTimeChange: (nextMs: number) => void;
+  focusedPlayerId?: string | null;
+  onFocusPlayerChange?: (playerId: string | null) => void;
+  onCreateAnnotation?: (payload: {
+    roundLabel: string | null;
+    tMs: number;
+    kind: "stroke" | "arrow" | "circle" | "pin";
+    geometry: AnnotationGeometry;
+    label?: string | null;
+    color: string;
+  }) => Promise<AnnotationRecord | void> | void;
+  onDeleteAnnotation?: (annotationId: string) => Promise<void> | void;
+  onCalibrationSaved?: (cal: MapCalibrationRecord, newImageUrl: string | null) => void;
+  onOpenMergePov?: () => void;
+  onOpenCalibrator?: () => void;
+  onShareTimestamp?: (tMs: number) => void;
+}
+
+interface CameraState {
+  zoom: number;
+  panX: number;
+  panY: number;
+}
+
+const DEFAULT_TEAM_PALETTE: Record<
+  TeamId,
+  { fill: string; stroke: string; trail: string; cone: string; hex: string }
+> = {
+  0: {
+    fill: "#14b8a6",
+    stroke: "#ccfbf1",
+    trail: "rgba(20, 184, 166, 0.45)",
+    cone: "rgba(20, 184, 166, 0.19)",
+    hex: "#14b8a6",
+  },
+  1: {
+    fill: "#ef4444",
+    stroke: "#fee2e2",
+    trail: "rgba(239, 68, 68, 0.45)",
+    cone: "rgba(239, 68, 68, 0.19)",
+    hex: "#ef4444",
+  },
+};
+
+function drawArrowHead(
+  ctx: CanvasRenderingContext2D,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  headLen = 10,
+): void {
+  const angle = Math.atan2(toY - fromY, toX - fromX);
+  ctx.beginPath();
+  ctx.moveTo(toX, toY);
+  ctx.lineTo(
+    toX - headLen * Math.cos(angle - Math.PI / 6),
+    toY - headLen * Math.sin(angle - Math.PI / 6),
+  );
+  ctx.moveTo(toX, toY);
+  ctx.lineTo(
+    toX - headLen * Math.cos(angle + Math.PI / 6),
+    toY - headLen * Math.sin(angle + Math.PI / 6),
+  );
+  ctx.stroke();
+}
+
+function pointToSegmentDist(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
+  replay,
+  ghostReplay = null,
+  calibration = null,
+  userImageUrl = null,
+  annotations = [],
+  rotations,
+  utilityEvents,
+  timeMs,
+  onTimeChange,
+  focusedPlayerId,
+  onFocusPlayerChange,
+  onCreateAnnotation,
+  onDeleteAnnotation,
+  onCalibrationSaved,
+  onOpenMergePov,
+  onOpenCalibrator,
+  onShareTimestamp,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState<number>(1);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Top-right Popover Toggles
+  const [showMapMenu, setShowMapMenu] = useState(false);
+  const [showLayersMenu, setShowLayersMenu] = useState(false);
+  const [showDrawMenu, setShowDrawMenu] = useState(false);
+  const [showLegend, setShowLegend] = useState(false);
+
+  const staticMaps = useMemo(() => listTacticalMaps(), []);
+  const catalogOrFallbackMap = useMemo(() => resolveTacticalMapForReplay(replay), [replay]);
+  const schematicMap = useMemo(() => generateSchematicSvg(replay), [replay]);
+
+  const initialPresetSlug = calibration?.transform?.presetSlug ?? catalogOrFallbackMap.slug;
+  const [presetSlug, setPresetSlug] = useState<string>(initialPresetSlug);
+  useEffect(() => {
+    setPresetSlug(calibration?.transform?.presetSlug ?? catalogOrFallbackMap.slug);
+  }, [calibration?.transform?.presetSlug, catalogOrFallbackMap.slug]);
+
+  const activeBlueprintMap = useMemo(
+    () => getTacticalMapById(presetSlug) ?? catalogOrFallbackMap,
+    [presetSlug, catalogOrFallbackMap],
+  );
+
+  // Layer Mode: default to Gamecoach dark tactical floorplan when available, then in-game minimap, then blueprint
+  const detectInitialLayerMode = useCallback((): MapLayerMode => {
+    if (calibration?.mode === "local_image" && userImageUrl) return "local_image";
+    if (calibration?.mode === "ingame" && activeBlueprintMap.ingameMapUrl) return "ingame";
+    if (calibration?.mode === "blueprint" && activeBlueprintMap.blueprintUrl) return "blueprint";
+    if (calibration?.mode === "tactical" && activeBlueprintMap.tacticalMapUrl) return "tactical";
+    if (activeBlueprintMap.tacticalMapUrl) return "tactical";
+    if (activeBlueprintMap.ingameMapUrl) return "ingame";
+    if (activeBlueprintMap.blueprintUrl) return "blueprint";
+    return "svg";
+  }, [
+    calibration?.mode,
+    userImageUrl,
+    activeBlueprintMap.tacticalMapUrl,
+    activeBlueprintMap.ingameMapUrl,
+    activeBlueprintMap.blueprintUrl,
+  ]);
+
+  const [layerMode, setLayerMode] = useState<MapLayerMode>(detectInitialLayerMode);
+  useEffect(() => {
+    setLayerMode(detectInitialLayerMode());
+    setCustomMatrixOverride(null);
+  }, [replay.meta.mapId, detectInitialLayerMode]);
+  useEffect(() => {
+    if (calibration?.mode === "local_image" && userImageUrl) {
+      setLayerMode("local_image");
+    } else if (calibration?.mode === "ingame" && activeBlueprintMap.ingameMapUrl) {
+      setLayerMode("ingame");
+    } else if (calibration?.mode === "blueprint" && activeBlueprintMap.blueprintUrl) {
+      setLayerMode("blueprint");
+    } else if (calibration?.mode === "tactical" && activeBlueprintMap.tacticalMapUrl) {
+      setLayerMode("tactical");
+    }
+  }, [
+    calibration?.mode,
+    userImageUrl,
+    activeBlueprintMap.tacticalMapUrl,
+    activeBlueprintMap.ingameMapUrl,
+    activeBlueprintMap.blueprintUrl,
+  ]);
+
+  // Alignment & Map Visual Controls
+  const [alignOpen, setAlignOpen] = useState(false);
+  const [editZonesMode, setEditZonesMode] = useState(false);
+  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
+  const [zoneOverrides, setZoneOverrides] = useState<ZoneOverride[]>(
+    () => calibration?.transform?.zoneOverrides ?? [],
+  );
+  useEffect(() => {
+    setZoneOverrides(calibration?.transform?.zoneOverrides ?? []);
+  }, [calibration?.transform?.zoneOverrides]);
+  const [alignOpacity, setAlignOpacity] = useState<number>(
+    calibration?.transform?.opacity ?? 0.92,
+  );
+  const [alignContrast, setAlignContrast] = useState<number>(
+    calibration?.transform?.contrast ?? 1.08,
+  );
+  const [alignMirrorX, setAlignMirrorX] = useState<boolean>(
+    Boolean(calibration?.transform?.mirrorX),
+  );
+  const [customMatrixOverride, setCustomMatrixOverride] = useState<AffineMatrix | null>(null);
+  const [savingAlign, setSavingAlign] = useState(false);
+  const [mapRotationSteps, setMapRotationSteps] = useState(0);
+  const [swapTeams, setSwapTeams] = useState(false);
+  const [showPreMatch, setShowPreMatch] = useState(false);
+
+  // Camera Pan, Zoom & Focus Follow / Auto-Focus
+  const [camera, setCamera] = useState<CameraState>({ zoom: 1, panX: 0, panY: 0 });
+  const cameraRef = useRef<CameraState>(camera);
+  cameraRef.current = camera;
+  const [autoFocus, setAutoFocus] = useState(false);
+  const autoFocusRef = useRef(autoFocus);
+  autoFocusRef.current = autoFocus;
+
+  // Layer Toggles
+  const [showMapBg, setShowMapBg] = useState(true);
+  const [showTrails, setShowTrails] = useState(true);
+  const [showCones, setShowCones] = useState(true);
+  const [showNames, setShowNames] = useState(true);
+  const [showKillLines, setShowKillLines] = useState(true);
+  const [showDeathMarks, setShowDeathMarks] = useState(true);
+  const [showAllMatchDeaths, setShowAllMatchDeaths] = useState(false);
+  const [showTeamShape, setShowTeamShape] = useState(true);
+  const [showRotationLines, setShowRotationLines] = useState(true);
+  const [showUtility, setShowUtility] = useState(true);
+  const [showCallouts, setShowCallouts] = useState(true);
+  const [showSpawns, setShowSpawns] = useState(true);
+  const [showHeatmap, setShowHeatmap] = useState(false);
+  const [heatmapKind, setHeatmapKind] = useState<HeatmapKind>("deaths");
+  const [showGhost, setShowGhost] = useState(true);
+  const [internalFollowedId, setInternalFollowedId] = useState<string | null>(null);
+  const followedPlayerId = focusedPlayerId !== undefined ? focusedPlayerId : internalFollowedId;
+  const followedPlayerIdRef = useRef<string | null>(followedPlayerId);
+  followedPlayerIdRef.current = followedPlayerId;
+
+  const updateFollowedPlayer = useCallback(
+    (next: string | null) => {
+      if (focusedPlayerId === undefined) {
+        setInternalFollowedId(next);
+      }
+      if (next !== null) setAutoFocus(false);
+      onFocusPlayerChange?.(next);
+    },
+    [focusedPlayerId, onFocusPlayerChange],
+  );
+
+  const resetCamera = useCallback(() => {
+    setAutoFocus(false);
+    updateFollowedPlayer(null);
+    const resetState = { zoom: 1, panX: 0, panY: 0 };
+    cameraRef.current = resetState;
+    setCamera(resetState);
+  }, [updateFollowedPlayer]);
+
+  // Telestrator State with Local Undo/Redo/Eraser History
+  const [drawTool, setDrawTool] = useState<DrawToolMode>("select");
+  const [drawColor, setDrawColor] = useState<string>(TELESTRATOR_COLORS[0]);
+  const [localStrokes, setLocalStrokes] = useState<LocalDraftStroke[]>([]);
+  const localStrokesRef = useRef<LocalDraftStroke[]>([]);
+  localStrokesRef.current = localStrokes;
+  const [undoStack, setUndoStack] = useState<LocalDraftStroke[][]>([]);
+  const undoStackRef = useRef<LocalDraftStroke[][]>([]);
+  undoStackRef.current = undoStack;
+  const [redoStack, setRedoStack] = useState<LocalDraftStroke[][]>([]);
+  const redoStackRef = useRef<LocalDraftStroke[][]>([]);
+  redoStackRef.current = redoStack;
+  const [noteText, setNoteText] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
+  const [draftPointsPx, setDraftPointsPx] = useState<Array<{ x: number; y: number }>>([]);
+
+  // Pointer interaction refs
+  const interactionRef = useRef<
+    | { kind: "none" }
+    | { kind: "draw" }
+    | { kind: "pan"; startX: number; startY: number; basePanX: number; basePanY: number; moved: boolean }
+    | { kind: "align_drag"; lastPxX: number; lastPxY: number }
+    | { kind: "zone_drag"; zoneId: string; zoneLabel: string }
+    | { kind: "erase" }
+  >({ kind: "none" });
+
+  // Active background image element
+  const [bgImg, setBgImg] = useState<HTMLImageElement | null>(null);
+  const [bgDims, setBgDims] = useState<{ w: number; h: number }>({ w: 2000, h: 2000 });
+
+  const activeVectorMeta = layerMode === "schematic" ? schematicMap : activeBlueprintMap;
+  const baseWorldMatrix: AffineMatrix = useMemo(() => {
+    if (customMatrixOverride) return customMatrixOverride;
+    if (calibration?.worldToPixel && calibration.mode === layerMode) {
+      return calibration.worldToPixel;
+    }
+    if (layerMode === "local_image" && calibration) {
+      return calibration.worldToPixel;
+    }
+    if (layerMode === "tactical") {
+      return (
+        activeVectorMeta.tacticalMapMatrix ??
+        activeVectorMeta.blueprintMatrix ?? [
+          activeVectorMeta.worldToSvgMatrix[0] * 2,
+          activeVectorMeta.worldToSvgMatrix[1] * 2,
+          activeVectorMeta.worldToSvgMatrix[2] * 2,
+          activeVectorMeta.worldToSvgMatrix[3] * 2,
+          activeVectorMeta.worldToSvgMatrix[4] * 2,
+          activeVectorMeta.worldToSvgMatrix[5] * 2,
+        ]
+      );
+    }
+    if (layerMode === "ingame" || layerMode === "blueprint") {
+      return (
+        activeVectorMeta.blueprintMatrix ?? [
+          activeVectorMeta.worldToSvgMatrix[0] * 2,
+          activeVectorMeta.worldToSvgMatrix[1] * 2,
+          activeVectorMeta.worldToSvgMatrix[2] * 2,
+          activeVectorMeta.worldToSvgMatrix[3] * 2,
+          activeVectorMeta.worldToSvgMatrix[4] * 2,
+          activeVectorMeta.worldToSvgMatrix[5] * 2,
+        ]
+      );
+    }
+    return activeVectorMeta.worldToSvgMatrix;
+  }, [customMatrixOverride, layerMode, calibration, activeVectorMeta]);
+
+  const activeMatrix: AffineMatrix = useMemo(() => {
+    if (mapRotationSteps === 0) return baseWorldMatrix;
+    const pivot = layerMode === "svg" || layerMode === "schematic" ? 500 : 1000;
+    return adjustAffineMatrix(baseWorldMatrix, {
+      rotationDeg: mapRotationSteps * 90,
+      pivotPx: pivot,
+      pivotPy: pivot,
+    });
+  }, [baseWorldMatrix, mapRotationSteps, layerMode]);
+
+  // Smooth Motion Caches (memoized per replay & ghostReplay)
+  const smoothCache = useMemo(() => buildSmoothMotionTracks(replay), [replay]);
+  const ghostSmoothCache = useMemo(
+    () => (ghostReplay ? buildSmoothMotionTracks(ghostReplay) : null),
+    [ghostReplay],
+  );
+  const playerMap = useMemo(
+    () => new Map(replay.players.map((p) => [p.id, p])),
+    [replay.players],
+  );
+  const ghostPlayerMap = useMemo(
+    () => new Map((ghostReplay?.players ?? []).map((p) => [p.id, p])),
+    [ghostReplay],
+  );
+  const utilityImpactMap = useMemo(() => {
+    const map = new Map<number, UtilityImpactBadge>();
+    for (const u of utilityEvents ?? []) {
+      map.set(u.objectId, u);
+    }
+    return map;
+  }, [utilityEvents]);
+
+  // Sampled match footprints shown subtly when Line Up overlay is open
+  const alignFootprints = useMemo(() => {
+    const out: Array<{ x: number; z: number }> = [];
+    const stride = Math.max(1, Math.floor(replay.ticks.length / 260));
+    for (let i = 0; i < replay.ticks.length; i += stride) {
+      for (const e of replay.ticks[i].entities) {
+        if (e.alive && Number.isFinite(e.x) && Number.isFinite(e.z)) {
+          out.push({ x: e.x, z: e.z });
+        }
+      }
+    }
+    return out;
+  }, [replay.ticks]);
+
+  // Reactive image-wall polygons for Hardpoint hills when curated shapes are absent
+  const extractedHillPolygons = useMemo(() => {
+    const out = new Map<string, ZonePoint2D[]>();
+    if (!bgImg || !bgImg.complete || bgImg.naturalWidth <= 0) return out;
+    if (layerMode !== "tactical" && layerMode !== "ingame" && layerMode !== "blueprint" && layerMode !== "local_image") {
+      return out;
+    }
+    const curatedByLabel = new Map<string, (typeof activeVectorMeta.objectives)[number]>();
+    for (const o of activeVectorMeta.objectives) {
+      curatedByLabel.set(o.label, o);
+    }
+    for (const h of replay.hills ?? []) {
+      const curated = curatedByLabel.get(h.label);
+      if (
+        curated?.shape === "circle" ||
+        curated?.shape === "rect" ||
+        (curated?.polygon && curated.polygon.length >= 3)
+      ) {
+        continue;
+      }
+      const poly = extractZonePolygonFromImage(bgImg, activeMatrix, h, layerMode);
+      if (poly && poly.length >= 4) {
+        out.set(h.label, poly);
+      }
+    }
+    return out;
+  }, [bgImg, activeMatrix, layerMode, replay.hills, activeVectorMeta.objectives]);
+
+  // Merged Hardpoint hills with curated geometry, reactive wall-hugging polygons, or user overrides
+  const effectiveHills = useMemo(() => {
+    const ovMap = new Map(zoneOverrides.map((z) => [z.id, z]));
+    const curatedByLabel = new Map(activeVectorMeta.objectives.map((o) => [o.label, o]));
+    return (replay.hills ?? []).map((h) => {
+      const ov = ovMap.get(`hp-${h.index}`) ?? ovMap.get(h.label);
+      const curated = curatedByLabel.get(h.label);
+      const extractedPoly = extractedHillPolygons.get(h.label);
+      if (ov) {
+        return {
+          ...h,
+          x: ov.x,
+          z: ov.z,
+          widthM: ov.widthM,
+          depthM: ov.depthM,
+          shape: ov.shape ?? ("rect" as const),
+          polygon: ov.polygon,
+        };
+      }
+      if (curated?.shape === "circle") {
+        const rad = curated.radiusM ?? h.radiusM ?? 5.8;
+        return {
+          ...h,
+          x: curated.x,
+          z: curated.z,
+          radiusM: rad,
+          widthM: rad * 2,
+          depthM: rad * 2,
+          shape: "circle" as const,
+          polygon: undefined,
+          rotationDeg: curated.rotationDeg,
+        };
+      }
+      if (curated?.polygon && curated.polygon.length >= 3) {
+        return {
+          ...h,
+          x: curated.x,
+          z: curated.z,
+          widthM: (h.radiusM ?? 5.8) * 1.9,
+          depthM: (h.radiusM ?? 5.8) * 1.9,
+          shape: "polygon" as const,
+          polygon: curated.polygon,
+          rotationDeg: curated.rotationDeg,
+        };
+      }
+      if (curated?.shape === "rect" && curated.widthM && curated.depthM) {
+        return {
+          ...h,
+          x: curated.x,
+          z: curated.z,
+          widthM: curated.widthM,
+          depthM: curated.depthM,
+          shape: "rect" as const,
+          polygon: undefined,
+          rotationDeg: curated.rotationDeg,
+        };
+      }
+      if (extractedPoly && extractedPoly.length >= 4) {
+        return {
+          ...h,
+          widthM: (h.radiusM ?? 5.5) * 1.9,
+          depthM: (h.radiusM ?? 5.5) * 1.9,
+          shape: "polygon" as const,
+          polygon: extractedPoly,
+        };
+      }
+      const rM = h.radiusM ?? 5.5;
+      return {
+        ...h,
+        widthM: rM * 1.9,
+        depthM: rM * 1.9,
+        shape: "polygon" as const,
+        polygon: buildChamferedZonePolygon(h.x, h.z, rM * 0.98, rM * 0.98),
+      };
+    });
+  }, [replay.hills, zoneOverrides, activeVectorMeta.objectives, extractedHillPolygons]);
+
+  const heatmapResult = useMemo(() => {
+    if (!showHeatmap) return null;
+    return buildHeatmap([replay], {
+      kind: heatmapKind,
+      excludeTraining: false,
+      minPoints: 1,
+      epsM: 5,
+    });
+  }, [replay, showHeatmap, heatmapKind]);
+
+  // Load image / Gamecoach tactical / In-Game minimap / blueprint / vector SVG into bgImg
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl: string | null = null;
+
+    const loadPngUrl = (url: string) => {
+      const img = new Image();
+      img.onload = () => {
+        if (cancelled) return;
+        setBgImg(img);
+        setBgDims({ w: img.naturalWidth || 2000, h: img.naturalHeight || 2000 });
+      };
+      img.onerror = () => {
+        if (!cancelled) {
+          setBgImg(null);
+          setBgDims({ w: 2000, h: 2000 });
+        }
+      };
+      img.src = url;
+    };
+
+    if (layerMode === "local_image" && userImageUrl) {
+      loadPngUrl(userImageUrl);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (layerMode === "tactical" && activeVectorMeta.tacticalMapUrl) {
+      loadPngUrl(activeVectorMeta.tacticalMapUrl);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (layerMode === "ingame" && activeVectorMeta.ingameMapUrl) {
+      loadPngUrl(activeVectorMeta.ingameMapUrl);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (layerMode === "blueprint" && activeVectorMeta.blueprintUrl) {
+      loadPngUrl(activeVectorMeta.blueprintUrl);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const svgText = activeVectorMeta.svg;
+    if (!svgText || typeof Blob === "undefined") {
+      setBgImg(null);
+      setBgDims({ w: activeVectorMeta.width || 1000, h: activeVectorMeta.height || 1000 });
+      return;
+    }
+
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled) return;
+      setBgImg(img);
+      setBgDims({
+        w: activeVectorMeta.width || img.naturalWidth || 1000,
+        h: activeVectorMeta.height || img.naturalHeight || 1000,
+      });
+    };
+    img.onerror = () => {
+      if (!cancelled) setBgImg(null);
+    };
+
+    try {
+      if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        const blob = new Blob([svgText], { type: "image/svg+xml;charset=utf-8" });
+        objectUrl = URL.createObjectURL(blob);
+        img.src = objectUrl;
+      } else {
+        img.src = `data:image/svg+xml;utf8,${encodeURIComponent(svgText)}`;
+      }
+    } catch {
+      setBgImg(null);
+    }
+
+    return () => {
+      cancelled = true;
+      if (objectUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [layerMode, userImageUrl, activeVectorMeta]);
+
+  const durationMs = Math.max(1000, replay.meta.durationMs);
+  const timeRef = useRef(timeMs);
+  if (!playing) {
+    timeRef.current = timeMs;
+  }
+  const onTimeChangeRef = useRef(onTimeChange);
+  onTimeChangeRef.current = onTimeChange;
+
+  const activeRound = useMemo(() => {
+    return (
+      replay.rounds.find((r) => timeMs >= r.startMs && timeMs <= r.endMs) ??
+      replay.rounds[0] ??
+      null
+    );
+  }, [replay.rounds, timeMs]);
+
+  const jumpToRoundIndex = useCallback(
+    (delta: number) => {
+      if (replay.rounds.length === 0) return;
+      const idx = activeRound ? replay.rounds.findIndex((r) => r.index === activeRound.index) : 0;
+      const targetIdx = Math.min(replay.rounds.length - 1, Math.max(0, idx + delta));
+      const target = replay.rounds[targetIdx].startMs;
+      timeRef.current = target;
+      onTimeChange(target);
+    },
+    [replay.rounds, activeRound, onTimeChange],
+  );
+
+  const killEventsSorted = useMemo(
+    () => replay.events.filter((e) => e.type === "kill").sort((a, b) => a.tMs - b.tMs),
+    [replay.events],
+  );
+
+  const jumpToKillDelta = useCallback(
+    (delta: number) => {
+      if (killEventsSorted.length === 0) return;
+      const curT = timeRef.current;
+      let targetMs = curT;
+      if (delta > 0) {
+        const next = killEventsSorted.find((k) => k.tMs > curT + 250);
+        targetMs = next ? Math.max(0, next.tMs - 800) : killEventsSorted[killEventsSorted.length - 1].tMs;
+      } else {
+        const prev = [...killEventsSorted].reverse().find((k) => k.tMs < curT - 800);
+        targetMs = prev ? Math.max(0, prev.tMs - 800) : killEventsSorted[0].tMs;
+      }
+      timeRef.current = targetMs;
+      onTimeChange(targetMs);
+    },
+    [killEventsSorted, onTimeChange],
+  );
+
+  // Telestrator Undo / Redo / Clear helpers (using refs to keep React updaters pure)
+  const pushLocalStroke = useCallback((nextStroke: LocalDraftStroke) => {
+    const prev = localStrokesRef.current;
+    const next = [...prev, nextStroke];
+    localStrokesRef.current = next;
+    setUndoStack((u) => [...u.slice(-24), prev]);
+    setRedoStack([]);
+    setLocalStrokes(next);
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    const u = undoStackRef.current;
+    if (u.length === 0) return;
+    const prevState = u[u.length - 1];
+    const curr = localStrokesRef.current;
+    if (onDeleteAnnotation) {
+      const prevIds = new Set(prevState.map((s) => s.id));
+      for (const s of curr) {
+        if (!prevIds.has(s.id) && s.persistedId) {
+          Promise.resolve(onDeleteAnnotation(s.persistedId)).catch(() => {});
+        }
+      }
+    }
+    localStrokesRef.current = prevState;
+    setUndoStack(u.slice(0, -1));
+    setRedoStack((r) => [...r, curr]);
+    setLocalStrokes(prevState);
+  }, [onDeleteAnnotation]);
+
+  const handleRedo = useCallback(() => {
+    const r = redoStackRef.current;
+    if (r.length === 0) return;
+    const nextState = r[r.length - 1];
+    const curr = localStrokesRef.current;
+    localStrokesRef.current = nextState;
+    setRedoStack(r.slice(0, -1));
+    setUndoStack((u) => [...u.slice(-24), curr]);
+    setLocalStrokes(nextState);
+  }, []);
+
+  const handleClearStrokes = useCallback(() => {
+    const curr = localStrokesRef.current;
+    if (onDeleteAnnotation) {
+      for (const s of curr) {
+        if (s.persistedId) Promise.resolve(onDeleteAnnotation(s.persistedId)).catch(() => {});
+      }
+      for (const ann of annotations) {
+        Promise.resolve(onDeleteAnnotation(ann.id)).catch(() => {});
+      }
+    }
+    if (curr.length === 0) return;
+    localStrokesRef.current = [];
+    setUndoStack((u) => [...u.slice(-24), curr]);
+    setRedoStack([]);
+    setLocalStrokes([]);
+  }, [annotations, onDeleteAnnotation]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (e.code === "Space") {
+        e.preventDefault();
+        setPlaying((p) => !p);
+      } else if (e.code === "ArrowLeft") {
+        e.preventDefault();
+        const t = Math.max(0, timeRef.current - 1000);
+        timeRef.current = t;
+        onTimeChange(t);
+      } else if (e.code === "ArrowRight") {
+        e.preventDefault();
+        const t = Math.min(durationMs, timeRef.current + 1000);
+        timeRef.current = t;
+        onTimeChange(t);
+      } else if (e.key === "]" || e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        jumpToRoundIndex(1);
+      } else if (e.key === "[" || e.key === "p" || e.key === "P") {
+        e.preventDefault();
+        jumpToRoundIndex(-1);
+      } else if (e.key === ".") {
+        e.preventDefault();
+        jumpToKillDelta(1);
+      } else if (e.key === ",") {
+        e.preventDefault();
+        jumpToKillDelta(-1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [durationMs, jumpToRoundIndex, jumpToKillDelta, onTimeChange, handleUndo, handleRedo]);
+
+  const getViewportTransform = useCallback(
+    (logicalW: number, logicalH: number) => {
+      const mapW = Math.max(1, bgDims.w);
+      const mapH = Math.max(1, bgDims.h);
+      const baseScale = Math.min(logicalW / mapW, logicalH / mapH);
+      const cam = cameraRef.current;
+      const scale = baseScale * cam.zoom;
+      const cx0 = (logicalW - mapW * baseScale) / 2;
+      const cy0 = (logicalH - mapH * baseScale) / 2;
+      return {
+        baseScale,
+        scale,
+        offsetX: logicalW / 2 + (cx0 - logicalW / 2) * cam.zoom + cam.panX,
+        offsetY: logicalH / 2 + (cy0 - logicalH / 2) * cam.zoom + cam.panY,
+        mapW,
+        mapH,
+      };
+    },
+    [bgDims],
+  );
+
+  // Core imperative frame renderer (callable from both rAF loop AND React state updates)
+  const renderFrame = useCallback(
+    (frameMs: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const logicalW = 960;
+      const logicalH = 660;
+      const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
+      if (canvas.width !== logicalW * dpr || canvas.height !== logicalH * dpr) {
+        canvas.width = logicalW * dpr;
+        canvas.height = logicalH * dpr;
+      }
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      const { scale, offsetX, offsetY, mapW, mapH } = getViewportTransform(logicalW, logicalH);
+
+      const toCanvas = (wx: number, wz: number) => {
+        const p = applyAffine(activeMatrix, wx, wz);
+        return { cx: p.x * scale + offsetX, cy: p.y * scale + offsetY };
+      };
+
+      const roundObj =
+        replay.rounds.find((r) => frameMs >= r.startMs && frameMs <= r.endMs) ??
+        replay.rounds[0] ??
+        null;
+      const hudState = resolveLiveMatchHudAtTime(replay, frameMs, rotations);
+
+      const tColors = swapTeams
+        ? { 0: DEFAULT_TEAM_PALETTE[1], 1: DEFAULT_TEAM_PALETTE[0] }
+        : DEFAULT_TEAM_PALETTE;
+
+      // 1. Background Clear
+      ctx.fillStyle = "#0b0d11";
+      ctx.fillRect(0, 0, logicalW, logicalH);
+
+      // 2. Map Image / Blueprint / Vector Floorplan Layer
+      if (showMapBg && bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
+        ctx.save();
+        ctx.globalAlpha = alignOpacity;
+        ctx.filter = `contrast(${alignContrast})`;
+        if (alignMirrorX) {
+          ctx.translate(offsetX + mapW * scale, offsetY);
+          ctx.scale(-1, 1);
+          ctx.drawImage(bgImg, 0, 0, mapW * scale, mapH * scale);
+        } else {
+          ctx.drawImage(bgImg, offsetX, offsetY, mapW * scale, mapH * scale);
+        }
+        ctx.restore();
+      } else {
+        ctx.strokeStyle = "rgba(255,255,255,0.04)";
+        ctx.lineWidth = 1;
+        for (let gx = 0; gx <= logicalW; gx += 48) {
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, logicalH);
+          ctx.stroke();
+        }
+        for (let gy = 0; gy <= logicalH; gy += 48) {
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(logicalW, gy);
+          ctx.stroke();
+        }
+      }
+
+      const mapScalePx = Math.hypot(activeMatrix[0], activeMatrix[3]) * scale;
+
+      // Subtle walked-path footprint guide while aligning map image under P1-P4
+      if (alignOpen && alignFootprints.length > 0) {
+        ctx.save();
+        ctx.fillStyle = "rgba(20, 184, 166, 0.35)";
+        for (const fp of alignFootprints) {
+          const p = toCanvas(fp.x, fp.z);
+          ctx.fillRect(p.cx - 1, p.cy - 1, 2.2, 2.2);
+        }
+        ctx.restore();
+      }
+
+      // 3. Callouts
+      if (
+        showCallouts &&
+        activeVectorMeta.callouts.length > 0 &&
+        layerMode !== "blueprint" &&
+        layerMode !== "tactical" &&
+        layerMode !== "ingame"
+      ) {
+        ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.textAlign = "center";
+        for (const co of activeVectorMeta.callouts) {
+          const pt = toCanvas(co.x, co.z);
+          ctx.fillStyle = "rgba(11, 13, 17, 0.72)";
+          const w = ctx.measureText(co.label).width + 8;
+          ctx.fillRect(pt.cx - w / 2, pt.cy - 8, w, 14);
+          ctx.fillStyle = "#94a3b8";
+          ctx.fillText(co.label, pt.cx, pt.cy + 3);
+        }
+      }
+
+      // 4. Optional Heatmap Overlay
+      if (showHeatmap && heatmapResult && heatmapResult.clusters.length > 0) {
+        const maxCnt = Math.max(1, ...heatmapResult.clusters.map((c) => c.count));
+        for (const cl of heatmapResult.clusters) {
+          const pt = toCanvas(cl.cx, cl.cz);
+          const rad = Math.max(14, Math.min(48, 12 + (cl.count / maxCnt) * 34));
+          ctx.beginPath();
+          ctx.arc(pt.cx, pt.cy, rad, 0, Math.PI * 2);
+          ctx.fillStyle =
+            heatmapKind === "kills"
+              ? "rgba(20, 184, 166, 0.24)"
+              : heatmapKind === "positions"
+                ? "rgba(16, 185, 129, 0.22)"
+                : "rgba(239, 68, 68, 0.28)";
+          ctx.fill();
+          ctx.strokeStyle = heatmapKind === "kills" ? "#14b8a6" : "#ef4444";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+
+      // 5. Reactive Hardpoint Zones (Circle / Room Polygon / Active vs Yellow dashed next-hill preview) & S&D Bomb Sites
+      let rotTargetHill: (typeof effectiveHills)[number] | null = null;
+      let activeHillObj: (typeof effectiveHills)[number] | null = null;
+      if (replay.meta.mode === "hardpoint" && effectiveHills.length > 0) {
+        const activeHillIdx = roundObj?.hillIndex;
+        const roundIdx = roundObj ? replay.rounds.findIndex((r) => r.index === roundObj.index) : -1;
+        const nextRound = roundIdx >= 0 ? replay.rounds[roundIdx + 1] : undefined;
+        const activeRemMs = roundObj ? roundObj.endMs - frameMs : Infinity;
+        const previewNextIdx =
+          hudState.isRotating
+            ? activeHillIdx
+            : activeRemMs <= 12_000 && nextRound?.hillIndex !== undefined
+              ? nextRound.hillIndex
+              : undefined;
+
+        for (const hill of effectiveHills) {
+          const pt = toCanvas(hill.x, hill.z);
+          const isCurrent = activeHillIdx === hill.index;
+          const isNextPreview = !isCurrent && previewNextIdx === hill.index;
+          const isSelectedForEdit = editZonesMode && selectedZoneId === `hp-${hill.index}`;
+
+          if (isCurrent) activeHillObj = hill;
+          if (isCurrent && hudState.isRotating) rotTargetHill = hill;
+          if (isNextPreview) rotTargetHill = hill;
+
+          let strokeCol = alignOpen ? "rgba(250, 204, 21, 0.72)" : "rgba(148, 163, 184, 0.35)";
+          let fillCol = alignOpen ? "rgba(250, 204, 21, 0.12)" : "rgba(148, 163, 184, 0.04)";
+          let dashed = true;
+
+          if (isCurrent && !alignOpen) {
+            if (hudState.isRotating || hudState.isContested || hudState.holderTeam === null) {
+              strokeCol = "#eab308";
+              fillCol = "rgba(234, 179, 8, 0.16)";
+              dashed = hudState.isRotating;
+            } else {
+              const hc = tColors[hudState.holderTeam];
+              strokeCol = hc.fill;
+              fillCol =
+                hudState.holderTeam === 0
+                  ? "rgba(20, 184, 166, 0.21)"
+                  : "rgba(239, 68, 68, 0.21)";
+              dashed = false;
+            }
+          } else if (isNextPreview && !alignOpen) {
+            strokeCol = "#facc15";
+            fillCol = "rgba(250, 204, 21, 0.10)";
+            dashed = true;
+          }
+
+          if (isSelectedForEdit) {
+            strokeCol = "#f43f5e";
+            fillCol = "rgba(244, 63, 94, 0.2)";
+            dashed = false;
+          }
+
+          ctx.save();
+          if (dashed) ctx.setLineDash([6, 4]);
+          ctx.fillStyle = fillCol;
+          ctx.strokeStyle = strokeCol;
+          ctx.lineWidth = isCurrent || isSelectedForEdit || alignOpen ? 2 : 1.3;
+          ctx.lineJoin = "round";
+
+          if (hill.shape === "circle") {
+            const rPx = Math.max(14, (hill.radiusM ?? 5.8) * mapScalePx);
+            ctx.beginPath();
+            ctx.arc(pt.cx, pt.cy, rPx, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          } else if (hill.polygon && hill.polygon.length >= 3) {
+            ctx.beginPath();
+            hill.polygon.forEach((v, i) => {
+              const cp = toCanvas(v.x, v.z);
+              if (i === 0) ctx.moveTo(cp.cx, cp.cy);
+              else ctx.lineTo(cp.cx, cp.cy);
+            });
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          } else {
+            const boxW = Math.max(20, (hill.widthM ?? 10.5) * mapScalePx);
+            const boxH = Math.max(20, (hill.depthM ?? 10.5) * mapScalePx);
+            const rot = (("rotationDeg" in hill && typeof hill.rotationDeg === "number" ? hill.rotationDeg : 0) * Math.PI) / 180;
+            if (rot !== 0) {
+              ctx.save();
+              ctx.translate(pt.cx, pt.cy);
+              ctx.rotate(rot);
+              ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+              ctx.strokeRect(-boxW / 2, -boxH / 2, boxW, boxH);
+              ctx.restore();
+            } else {
+              ctx.fillRect(pt.cx - boxW / 2, pt.cy - boxH / 2, boxW, boxH);
+              ctx.strokeRect(pt.cx - boxW / 2, pt.cy - boxH / 2, boxW, boxH);
+            }
+          }
+          ctx.restore();
+
+          // Compute clean label anchor (inside polygon bbox or center)
+          let labelX = pt.cx;
+          let labelY = pt.cy;
+          if (hill.polygon && hill.polygon.length >= 3) {
+            let sx = 0;
+            let sy = 0;
+            for (const v of hill.polygon) {
+              const cp = toCanvas(v.x, v.z);
+              sx += cp.cx;
+              sy += cp.cy;
+            }
+            labelX = sx / hill.polygon.length;
+            labelY = sy / hill.polygon.length;
+          }
+          ctx.fillStyle = isCurrent || alignOpen ? "#f8fafc" : "rgba(148, 163, 184, 0.78)";
+          ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(hill.label, labelX, labelY + 4);
+        }
+      }
+
+      // S&D Bomb State + Objectives
+      const bombState = resolveBombStateAtTime(
+        replay.events,
+        frameMs,
+        roundObj?.startMs ?? 0,
+        roundObj?.endMs ?? durationMs,
+      );
+      if (replay.meta.mode === "snd") {
+        for (const obj of activeVectorMeta.objectives) {
+          if (obj.kind !== "bomb_site") continue;
+          const pt = toCanvas(obj.x, obj.z);
+          ctx.save();
+          ctx.setLineDash([5, 4]);
+          ctx.strokeStyle = "rgba(239, 68, 68, 0.55)";
+          ctx.fillStyle = "rgba(239, 68, 68, 0.08)";
+          const rPx = Math.max(14, (obj.radiusM ?? 5) * mapScalePx);
+          ctx.beginPath();
+          ctx.arc(pt.cx, pt.cy, rPx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = "#fca5a5";
+          ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(obj.label, pt.cx, pt.cy + 4);
+        }
+        if (bombState.planted) {
+          const bp = toCanvas(bombState.planted.x, bombState.planted.z);
+          ctx.beginPath();
+          ctx.arc(bp.cx, bp.cy, 15, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(bp.cx, bp.cy, 7, 0, Math.PI * 2);
+          ctx.fillStyle = "#ef4444";
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "700 8px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.textAlign = "center";
+          ctx.fillText("C4", bp.cx, bp.cy + 3);
+        }
+      }
+
+      // 5b. Control Mode Objectives (Zone A & Zone B with 0xb5 progress bar)
+      if (replay.meta.mode === "control") {
+        for (const obj of activeVectorMeta.objectives) {
+          if (obj.kind !== "control_zone") continue;
+          const pt = toCanvas(obj.x, obj.z);
+          const pct =
+            obj.label === "A"
+              ? (hudState.zoneAProgressPct ?? 0)
+              : obj.label === "B"
+                ? (hudState.zoneBProgressPct ?? 0)
+                : 0;
+          const cap = obj.label === "A" ? hudState.zoneACaptured : hudState.zoneBCaptured;
+
+          ctx.save();
+          ctx.strokeStyle = cap ? "#14b8a6" : pct > 0 ? "#f59e0b" : "rgba(148, 163, 184, 0.72)";
+          ctx.fillStyle = cap
+            ? "rgba(20, 184, 166, 0.22)"
+            : pct > 0
+              ? "rgba(245, 158, 11, 0.16)"
+              : "rgba(148, 163, 184, 0.08)";
+          ctx.lineWidth = cap || pct > 0 ? 2 : 1.4;
+
+          if (obj.shape === "polygon" && obj.polygon && obj.polygon.length >= 3) {
+            ctx.beginPath();
+            obj.polygon.forEach((v, i) => {
+              const cp = toCanvas(v.x, v.z);
+              if (i === 0) ctx.moveTo(cp.cx, cp.cy);
+              else ctx.lineTo(cp.cx, cp.cy);
+            });
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          } else {
+            const boxW = Math.max(22, (obj.widthM ?? 11.5) * mapScalePx);
+            const boxH = Math.max(22, (obj.depthM ?? 11.5) * mapScalePx);
+            ctx.fillRect(pt.cx - boxW / 2, pt.cy - boxH / 2, boxW, boxH);
+            ctx.strokeRect(pt.cx - boxW / 2, pt.cy - boxH / 2, boxW, boxH);
+          }
+          ctx.restore();
+
+          ctx.fillStyle = cap ? "#5eead4" : "#f8fafc";
+          ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(cap ? `${obj.label} ✓` : pct > 0 ? `${obj.label} ${pct}%` : obj.label, pt.cx, pt.cy + 4);
+        }
+      }
+
+      // 6. Spawns (◆ spawns this rotation + ○ recent individual respawns)
+      if (showSpawns) {
+        const spawnWindowStart =
+          replay.meta.mode === "hardpoint" && roundObj
+            ? roundObj.startMs
+            : Math.max(0, frameMs - 15_000);
+        for (const ev of replay.events) {
+          if (ev.type !== "spawn" || ev.x === undefined || ev.z === undefined) continue;
+          if (ev.tMs > frameMs || ev.tMs < spawnWindowStart) continue;
+          const sp = toCanvas(ev.x, ev.z);
+          const col = ev.team === 1 ? tColors[1].fill : tColors[0].fill;
+          const isFreshRespawn = frameMs - ev.tMs <= 4500;
+          drawSpawnMarker(ctx, sp.cx, sp.cy, col, isFreshRespawn ? "respawn_ring" : "rotation_diamond");
+        }
+      }
+
+      // 7. Ghost Replay Overlay
+      if (ghostSmoothCache && showGhost) {
+        const gEntities = evaluateSmoothFrame(ghostSmoothCache, frameMs, ghostPlayerMap);
+        for (const ge of gEntities) {
+          if (!ge.alive) continue;
+          const c = toCanvas(ge.x, ge.z);
+          ctx.save();
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.arc(c.cx, c.cy, 6, 0, Math.PI * 2);
+          ctx.strokeStyle = tColors[ge.player.team].fill;
+          ctx.globalAlpha = 0.5;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // 8. Smoothed Movement Trails (solid for real updates, dashed for estimated smooth glide, never crossing deaths)
+      if (showTrails) {
+        const trails = extractSmoothTrails(smoothCache, frameMs, 5500);
+        for (const [pid, pts] of trails) {
+          if (pts.length < 2) continue;
+          const p = playerMap.get(pid);
+          if (!p || p.isSpectator) continue;
+          ctx.save();
+          ctx.strokeStyle = tColors[p.team].trail;
+          ctx.lineWidth = followedPlayerId === pid ? 2.4 : 1.6;
+          for (let i = 1; i < pts.length; i++) {
+            const a = toCanvas(pts[i - 1].x, pts[i - 1].z);
+            const b = toCanvas(pts[i].x, pts[i].z);
+            ctx.beginPath();
+            ctx.setLineDash(pts[i].estimated ? [4, 3] : []);
+            ctx.moveTo(a.cx, a.cy);
+            ctx.lineTo(b.cx, b.cy);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // 9. Persistent Death ✕ Spots
+      if (showDeathMarks) {
+        const killWindowStart = showAllMatchDeaths
+          ? 0
+          : replay.meta.mode === "snd" && roundObj
+            ? roundObj.startMs
+            : Math.max(0, frameMs - 12_000);
+
+        for (const kev of replay.events) {
+          if (kev.type !== "kill" || kev.tMs > frameMs || kev.tMs < killWindowStart) continue;
+          const vPlayer = kev.targetId ? playerMap.get(kev.targetId) : undefined;
+          const kx = kev.x;
+          const kz = kev.z;
+          if (kx === undefined || kz === undefined) continue;
+
+          const dp = toCanvas(kx, kz);
+          const ageMs = frameMs - kev.tMs;
+          const alpha =
+            showAllMatchDeaths || replay.meta.mode === "snd"
+              ? 0.92
+              : ageMs > 9000
+                ? Math.max(0.25, 1 - (ageMs - 9000) / 3000)
+                : 0.92;
+
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.beginPath();
+          ctx.arc(dp.cx, dp.cy, 7, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(10, 12, 16, 0.92)";
+          ctx.fill();
+          ctx.strokeStyle = vPlayer ? tColors[vPlayer.team].fill : "#94a3b8";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.strokeStyle = "#f8fafc";
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(dp.cx - 3.2, dp.cy - 3.2);
+          ctx.lineTo(dp.cx + 3.2, dp.cy + 3.2);
+          ctx.moveTo(dp.cx + 3.2, dp.cy - 3.2);
+          ctx.lineTo(dp.cx - 3.2, dp.cy + 3.2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // 10. Smoothed 60fps Player Entities + Support Lines + Aim Cones + Knife Badges
+      const entities = evaluateSmoothFrame(smoothCache, frameMs, playerMap);
+
+      if (showKillLines) {
+        for (const kev of replay.events) {
+          if (kev.type !== "kill" || kev.tMs > frameMs || kev.tMs < frameMs - 3000) continue;
+          const kEnt = kev.actorId ? entities.find((e) => e.playerId === kev.actorId) : undefined;
+          if (kEnt && kev.x !== undefined && kev.z !== undefined) {
+            const from = toCanvas(kEnt.x, kEnt.z);
+            const to = toCanvas(kev.x, kev.z);
+            ctx.save();
+            ctx.setLineDash([4, 3]);
+            ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(from.cx, from.cy);
+            ctx.lineTo(to.cx, to.cy);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+
+      if (showTeamShape) {
+        const focusTeamId: TeamId = replay.players.find((p) => p.isPov)?.team ?? 0;
+        const focusAlive = entities.filter((e) => e.alive && e.player.team === focusTeamId);
+        ctx.font = "600 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.textAlign = "center";
+        for (let i = 0; i < focusAlive.length; i++) {
+          let bestNbr: (typeof focusAlive)[number] | null = null;
+          let bestDist = Infinity;
+          for (let j = 0; j < focusAlive.length; j++) {
+            if (i === j) continue;
+            const d = Math.hypot(focusAlive[i].x - focusAlive[j].x, focusAlive[i].z - focusAlive[j].z);
+            if (d < bestDist) {
+              bestDist = d;
+              bestNbr = focusAlive[j];
+            }
+          }
+          if (bestNbr && bestDist <= 28 && focusAlive[i].playerId < bestNbr.playerId) {
+            const aPt = toCanvas(focusAlive[i].x, focusAlive[i].z);
+            const bPt = toCanvas(bestNbr.x, bestNbr.z);
+            const isClose = bestDist <= 12;
+            ctx.save();
+            if (!isClose) ctx.setLineDash([4, 3]);
+            ctx.strokeStyle = isClose ? "rgba(34, 197, 94, 0.72)" : "rgba(234, 179, 8, 0.68)";
+            ctx.lineWidth = 1.35;
+            ctx.beginPath();
+            ctx.moveTo(aPt.cx, aPt.cy);
+            ctx.lineTo(bPt.cx, bPt.cy);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = isClose ? "#86efac" : "#fde047";
+            ctx.fillText(`${Math.round(bestDist)}m`, (aPt.cx + bPt.cx) / 2, (aPt.cy + bPt.cy) / 2 - 3);
+            ctx.restore();
+          }
+        }
+      }
+
+      // ↝ Rotation distance lines toward next / rotating Hardpoint
+      if (showRotationLines && rotTargetHill) {
+        const hPt = toCanvas(rotTargetHill.x, rotTargetHill.z);
+        ctx.save();
+        ctx.font = "600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.textAlign = "center";
+        for (const ent of entities) {
+          if (!ent.alive) continue;
+          const distM = Math.hypot(rotTargetHill.x - ent.x, rotTargetHill.z - ent.z);
+          if (distM < 12) continue;
+          const pPt = toCanvas(ent.x, ent.z);
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle =
+            ent.player.team === 0 ? "rgba(20, 184, 166, 0.55)" : "rgba(239, 68, 68, 0.5)";
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.moveTo(pPt.cx, pPt.cy);
+          ctx.lineTo(hPt.cx, hPt.cy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const lx = pPt.cx + (hPt.cx - pPt.cx) * 0.35;
+          const ly = pPt.cy + (hPt.cy - pPt.cy) * 0.35;
+          ctx.fillStyle = "rgba(11, 13, 17, 0.85)";
+          ctx.fillRect(lx - 14, ly - 7, 28, 11);
+          ctx.fillStyle = ent.player.team === 0 ? "#5eead4" : "#fca5a5";
+          ctx.fillText(`${Math.round(distM)}m`, lx, ly + 1);
+        }
+        ctx.restore();
+      }
+
+      // Utility Projectiles (Trophy, Smoke cloud + timer, Frag trajectories + blast rings + ✓/✕ badges)
+      if (showUtility && replay.utilityProjectiles) {
+        for (const proj of replay.utilityProjectiles) {
+          const teamCol = proj.team === 1 ? tColors[1].fill : tColors[0].fill;
+          drawUtilityEffect(
+            ctx,
+            proj,
+            frameMs,
+            toCanvas,
+            mapScalePx,
+            teamCol,
+            utilityImpactMap.get(proj.objectId),
+          );
+        }
+      }
+
+      // Living Players
+      for (const ent of entities) {
+        if (!ent.alive) continue;
+        const pt = toCanvas(ent.x, ent.z);
+        const colors = tColors[ent.player.team];
+        const isFollowed = followedPlayerId === ent.playerId;
+        const isOnPoint = Boolean(activeHillObj && pointInZoneShape(ent.x, ent.z, activeHillObj));
+
+        if (showCones) {
+          const rad = (ent.yawDeg * Math.PI) / 180;
+          const fwdWx = Math.sin(rad);
+          const fwdWz = Math.cos(rad);
+          const sx = activeMatrix[0] * fwdWx + activeMatrix[1] * fwdWz;
+          const sy = activeMatrix[3] * fwdWx + activeMatrix[4] * fwdWz;
+          const canvasYaw = Math.atan2(sy, sx);
+          const coneLen = 28;
+          const spread = Math.PI / 6;
+
+          ctx.beginPath();
+          ctx.moveTo(pt.cx, pt.cy);
+          ctx.arc(pt.cx, pt.cy, coneLen, canvasYaw - spread, canvasYaw + spread);
+          ctx.closePath();
+          ctx.fillStyle = colors.cone;
+          ctx.fill();
+
+          ctx.strokeStyle = colors.stroke;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(pt.cx, pt.cy);
+          ctx.lineTo(pt.cx + Math.cos(canvasYaw) * 11, pt.cy + Math.sin(canvasYaw) * 11);
+          ctx.stroke();
+        }
+
+        if (isOnPoint && !isFollowed) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(pt.cx, pt.cy, 9.2, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(250, 204, 21, 0.92)";
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (ent.isEstimated || isFollowed) {
+          ctx.save();
+          if (ent.isEstimated) ctx.setLineDash([3, 2]);
+          ctx.beginPath();
+          ctx.arc(pt.cx, pt.cy, isFollowed ? 11.5 : 9.5, 0, Math.PI * 2);
+          ctx.strokeStyle = isFollowed ? "#facc15" : "#e2e8f0";
+          ctx.lineWidth = isFollowed ? 2 : 1.25;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.beginPath();
+        ctx.arc(pt.cx, pt.cy, 6.5, 0, Math.PI * 2);
+        ctx.fillStyle = colors.fill;
+        ctx.fill();
+        ctx.strokeStyle = "#0b0d11";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Prominent 2F (▲) / Underground (▼) marker on shoulder
+        drawElevationTriangle(ctx, pt.cx, pt.cy, ent.elevation);
+
+        if (bombState.carrierId === ent.playerId) {
+          ctx.fillStyle = "#ef4444";
+          ctx.fillRect(pt.cx + 5, pt.cy - 11, 10, 10);
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "700 8px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.textAlign = "center";
+          ctx.fillText("B", pt.cx + 10, pt.cy - 3);
+        }
+
+        if (showNames) {
+          ctx.font = "500 10px ui-sans-serif, system-ui, sans-serif";
+          ctx.textAlign = "center";
+          const labelW = ctx.measureText(ent.player.ign).width + 6;
+          ctx.fillStyle = "rgba(11, 13, 17, 0.78)";
+          ctx.fillRect(pt.cx - labelW / 2, pt.cy - 22, labelW, 13);
+          ctx.fillStyle = "#f1f5f9";
+          ctx.fillText(ent.player.ign, pt.cx, pt.cy - 12);
+        }
+
+        if (ent.isMeleeOut) {
+          drawKnifeBadge(ctx, pt.cx, pt.cy);
+        }
+      }
+
+      // 11. Draw Saved Annotations + Local Telestrator Strokes
+      const drawGeom = (geom: AnnotationGeometry, color: string) => {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        if (
+          (geom.type === "stroke" || geom.type === "polyline" || geom.type === "polygon") &&
+          Array.isArray(geom.points) &&
+          geom.points.length > 0
+        ) {
+          ctx.beginPath();
+          geom.points.forEach((wp, i) => {
+            const c = toCanvas(wp.x, wp.z);
+            if (i === 0) ctx.moveTo(c.cx, c.cy);
+            else ctx.lineTo(c.cx, c.cy);
+          });
+          if (geom.type === "polygon") ctx.closePath();
+          ctx.stroke();
+        } else if ((geom.type === "arrow" || geom.type === "line") && geom.from && geom.to) {
+          const f = toCanvas(geom.from.x, geom.from.z);
+          const t = toCanvas(geom.to.x, geom.to.z);
+          ctx.beginPath();
+          ctx.moveTo(f.cx, f.cy);
+          ctx.lineTo(t.cx, t.cy);
+          ctx.stroke();
+          if (geom.type === "arrow") drawArrowHead(ctx, f.cx, f.cy, t.cx, t.cy, 11);
+        } else if (geom.type === "circle" && geom.center) {
+          const c = toCanvas(geom.center.x, geom.center.z);
+          const rPx = Math.max(8, geom.radiusM * Math.max(1, mapScalePx));
+          ctx.beginPath();
+          ctx.arc(c.cx, c.cy, rPx, 0, Math.PI * 2);
+          ctx.globalAlpha = 0.16;
+          ctx.fill();
+          ctx.globalAlpha = 0.9;
+          ctx.stroke();
+        }
+        ctx.restore();
+      };
+
+      const persistedAnnotationIds = new Set(annotations.map((a) => a.id));
+      for (const ann of annotations) {
+        const g = ann.geometry as AnnotationGeometry | undefined;
+        if (g && typeof g === "object" && "type" in g) {
+          drawGeom(g, ann.color ?? "#ef4444");
+        }
+      }
+      for (const ls of localStrokes) {
+        if (ls.persistedId && persistedAnnotationIds.has(ls.persistedId)) continue;
+        drawGeom(ls.geometry, ls.color);
+      }
+
+      // 12. In-Progress Drawing Preview
+      if (draftPointsPx.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = drawColor;
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = "round";
+        if (drawTool === "arrow" && draftPointsPx.length >= 2) {
+          const f = draftPointsPx[0];
+          const l = draftPointsPx[draftPointsPx.length - 1];
+          ctx.beginPath();
+          ctx.moveTo(f.x, f.y);
+          ctx.lineTo(l.x, l.y);
+          ctx.stroke();
+          drawArrowHead(ctx, f.x, f.y, l.x, l.y, 11);
+        } else if (drawTool === "circle" && draftPointsPx.length >= 2) {
+          const f = draftPointsPx[0];
+          const l = draftPointsPx[draftPointsPx.length - 1];
+          const r = Math.max(8, Math.hypot(l.x - f.x, l.y - f.y));
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          draftPointsPx.forEach((p, i) => {
+            if (i === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          });
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      ctx.restore();
+    },
+    [
+      replay,
+      rotations,
+      effectiveHills,
+      durationMs,
+      activeMatrix,
+      activeVectorMeta,
+      layerMode,
+      bgImg,
+      showMapBg,
+      alignOpen,
+      editZonesMode,
+      selectedZoneId,
+      effectiveHills,
+      alignFootprints,
+      alignOpacity,
+      alignContrast,
+      alignMirrorX,
+      showCallouts,
+      showHeatmap,
+      heatmapKind,
+      heatmapResult,
+      showSpawns,
+      ghostSmoothCache,
+      showGhost,
+      ghostPlayerMap,
+      showTrails,
+      playerMap,
+      followedPlayerId,
+      showDeathMarks,
+      showAllMatchDeaths,
+      smoothCache,
+      showKillLines,
+      showTeamShape,
+      showRotationLines,
+      showUtility,
+      utilityImpactMap,
+      showCones,
+      showNames,
+      swapTeams,
+      annotations,
+      localStrokes,
+      draftPointsPx,
+      drawTool,
+      drawColor,
+      getViewportTransform,
+    ],
+  );
+
+  // Compute desired camera state for Followed Player or Auto-Focus Gunfights
+  const computeFocusCameraTarget = useCallback(
+    (frameMs: number): CameraState | null => {
+      const fid = followedPlayerIdRef.current;
+      const isAuto = autoFocusRef.current;
+      if (!fid && !isAuto) return null;
+
+      let wx: number | null = null;
+      let wz: number | null = null;
+      let targetZoom = 1.95;
+
+      const entities = evaluateSmoothFrame(smoothCache, frameMs, playerMap);
+      if (fid) {
+        const ent = entities.find((e) => e.playerId === fid);
+        if (ent) {
+          wx = ent.x;
+          wz = ent.z;
+          targetZoom = Math.max(1.95, cameraRef.current.zoom);
+        }
+      } else if (isAuto) {
+        // Priority 1: Active gunfight kill within ±1.5s
+        let bestKill: (typeof killEventsSorted)[number] | null = null;
+        let bestDt = Infinity;
+        for (const kev of killEventsSorted) {
+          const dt = Math.abs(kev.tMs - frameMs);
+          if (dt <= 1500 && dt < bestDt) {
+            bestDt = dt;
+            bestKill = kev;
+          }
+        }
+        if (bestKill) {
+          const kEnt = bestKill.actorId ? entities.find((e) => e.playerId === bestKill.actorId) : undefined;
+          const vEnt = bestKill.targetId ? entities.find((e) => e.playerId === bestKill.targetId) : undefined;
+          if (kEnt && vEnt) {
+            wx = (kEnt.x + vEnt.x) / 2;
+            wz = (kEnt.z + vEnt.z) / 2;
+          } else if (bestKill.x !== undefined && bestKill.z !== undefined) {
+            wx = bestKill.x;
+            wz = bestKill.z;
+          }
+          targetZoom = 1.85;
+        } else {
+          // Priority 2: Tightest living opposing combat pair within 22m
+          const t0 = entities.filter((e) => e.alive && e.player.team === 0);
+          const t1 = entities.filter((e) => e.alive && e.player.team === 1);
+          let bestPairDist = 22;
+          for (const a of t0) {
+            for (const b of t1) {
+              const d = Math.hypot(a.x - b.x, a.z - b.z);
+              if (d < bestPairDist) {
+                bestPairDist = d;
+                wx = (a.x + b.x) / 2;
+                wz = (a.z + b.z) / 2;
+                targetZoom = 1.75;
+              }
+            }
+          }
+          // Priority 3: Active Hardpoint hill
+          if (wx === null && replay.meta.mode === "hardpoint" && effectiveHills.length > 0) {
+            const rnd = replay.rounds.find((r) => frameMs >= r.startMs && frameMs <= r.endMs) ?? replay.rounds[0];
+            const hill = rnd?.hillIndex !== undefined ? effectiveHills.find((h) => h.index === rnd.hillIndex) : effectiveHills[0];
+            if (hill) {
+              wx = hill.x;
+              wz = hill.z;
+              targetZoom = 1.5;
+            }
+          }
+        }
+      }
+
+      if (wx === null || wz === null) return null;
+      const logicalW = 960;
+      const logicalH = 660;
+      const mapW = Math.max(1, bgDims.w);
+      const mapH = Math.max(1, bgDims.h);
+      const baseScale = Math.min(logicalW / mapW, logicalH / mapH);
+      const cx0 = (logicalW - mapW * baseScale) / 2;
+      const cy0 = (logicalH - mapH * baseScale) / 2;
+      const p = applyAffine(activeMatrix, wx, wz);
+      return {
+        zoom: targetZoom,
+        panX: (logicalW / 2 - cx0) * targetZoom - p.x * baseScale * targetZoom,
+        panY: (logicalH / 2 - cy0) * targetZoom - p.y * baseScale * targetZoom,
+      };
+    },
+    [smoothCache, playerMap, killEventsSorted, replay.meta.mode, replay.rounds, effectiveHills, bgDims, activeMatrix],
+  );
+
+  // Smoothly glide camera onto Followed Player or Auto-Focus target even while paused
+  useEffect(() => {
+    if (playing || (!followedPlayerId && !autoFocus)) return;
+    let rafId = 0;
+    let lastTs = performance.now();
+    const startTs = lastTs;
+
+    const easeStep = (now: number) => {
+      const dt = Math.min(50, Math.max(1, now - lastTs));
+      lastTs = now;
+      const target = computeFocusCameraTarget(timeRef.current);
+      if (!target) return;
+
+      const cur = cameraRef.current;
+      const alpha = 1 - Math.exp(-dt * 0.012);
+      const next: CameraState = {
+        zoom: cur.zoom + (target.zoom - cur.zoom) * alpha,
+        panX: cur.panX + (target.panX - cur.panX) * alpha,
+        panY: cur.panY + (target.panY - cur.panY) * alpha,
+      };
+      cameraRef.current = next;
+      renderFrame(timeRef.current);
+
+      const err = Math.abs(target.zoom - next.zoom) * 100 + Math.hypot(target.panX - next.panX, target.panY - next.panY);
+      if (err > 0.6 && now - startTs < 650) {
+        rafId = requestAnimationFrame(easeStep);
+      } else {
+        cameraRef.current = target;
+        setCamera(target);
+        renderFrame(timeRef.current);
+      }
+    };
+
+    rafId = requestAnimationFrame(easeStep);
+    return () => cancelAnimationFrame(rafId);
+  }, [playing, followedPlayerId, autoFocus, timeMs, computeFocusCameraTarget, renderFrame]);
+
+  useEffect(() => {
+    renderFrame(playing ? timeRef.current : timeMs);
+  }, [renderFrame, playing, timeMs, camera]);
+
+  // 60fps requestAnimationFrame Loop (imperative canvas draws + smooth Focus damping + throttled React HUD sync)
+  useEffect(() => {
+    if (!playing) return;
+    let rafId = 0;
+    let lastTs = performance.now();
+    let lastReactSync = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(80, Math.max(0, now - lastTs));
+      lastTs = now;
+      const next = Math.min(durationMs, timeRef.current + dt * speed);
+      timeRef.current = next;
+
+      const focusTarget = computeFocusCameraTarget(next);
+      if (focusTarget) {
+        const cur = cameraRef.current;
+        const alpha = 1 - Math.exp(-dt * 0.0085);
+        cameraRef.current = {
+          zoom: cur.zoom + (focusTarget.zoom - cur.zoom) * alpha,
+          panX: cur.panX + (focusTarget.panX - cur.panX) * alpha,
+          panY: cur.panY + (focusTarget.panY - cur.panY) * alpha,
+        };
+      }
+
+      renderFrame(next);
+
+      if (now - lastReactSync >= 85 || next >= durationMs) {
+        lastReactSync = now;
+        onTimeChangeRef.current(Math.round(next));
+        if (focusTarget) {
+          setCamera({ ...cameraRef.current });
+        }
+      }
+      if (next >= durationMs) {
+        setPlaying(false);
+        return;
+      }
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [playing, speed, durationMs, renderFrame, computeFocusCameraTarget]);
+
+  const clientToLogical = (clientX: number, clientY: number): { x: number; y: number } => {
+    const c = canvasRef.current!;
+    const rect = c.getBoundingClientRect();
+    return {
+      x: rect.width > 0 ? ((clientX - rect.left) * 960) / rect.width : 0,
+      y: rect.height > 0 ? ((clientY - rect.top) * 660) / rect.height : 0,
+    };
+  };
+
+  const logicalToWorld = useCallback(
+    (lx: number, ly: number): WorldPoint2D => {
+      const { scale, offsetX, offsetY } = getViewportTransform(960, 660);
+      return inverseAffine(activeMatrix, (lx - offsetX) / scale, (ly - offsetY) / scale);
+    },
+    [activeMatrix, getViewportTransform],
+  );
+
+  const eraseAtLogicalPoint = useCallback(
+    (lx: number, ly: number) => {
+      const { scale, offsetX, offsetY } = getViewportTransform(960, 660);
+      const hitStroke = (geom: AnnotationGeometry): boolean => {
+        const toLx = (wp: WorldPoint2D) => {
+          const p = applyAffine(activeMatrix, wp.x, wp.z);
+          return { x: p.x * scale + offsetX, y: p.y * scale + offsetY };
+        };
+        if ((geom.type === "arrow" || geom.type === "line") && geom.from && geom.to) {
+          const a = toLx(geom.from);
+          const b = toLx(geom.to);
+          return pointToSegmentDist(lx, ly, a.x, a.y, b.x, b.y) <= 14;
+        }
+        if ((geom.type === "stroke" || geom.type === "polyline") && geom.points.length > 0) {
+          for (let i = 0; i < geom.points.length - 1; i++) {
+            const a = toLx(geom.points[i]);
+            const b = toLx(geom.points[i + 1]);
+            if (pointToSegmentDist(lx, ly, a.x, a.y, b.x, b.y) <= 14) return true;
+          }
+          const only = toLx(geom.points[0]);
+          return Math.hypot(lx - only.x, ly - only.y) <= 14;
+        }
+        if (geom.type === "circle" && geom.center) {
+          const c = toLx(geom.center);
+          const rPx = Math.max(8, geom.radiusM * Math.abs(activeMatrix[0]) * scale);
+          return Math.abs(Math.hypot(lx - c.x, ly - c.y) - rPx) <= 16;
+        }
+        return false;
+      };
+
+      setLocalStrokes((prev) => {
+        const hitIdx = prev.findIndex((s) => hitStroke(s.geometry));
+        if (hitIdx < 0) return prev;
+        setUndoStack((u) => [...u.slice(-24), prev]);
+        setRedoStack([]);
+        const removed = prev[hitIdx];
+        if (removed.persistedId && onDeleteAnnotation) {
+          Promise.resolve(onDeleteAnnotation(removed.persistedId)).catch(() => {});
+        }
+        return prev.filter((_, idx) => idx !== hitIdx);
+      });
+
+      if (onDeleteAnnotation) {
+        for (const ann of annotations) {
+          const g = ann.geometry as AnnotationGeometry | undefined;
+          if (g && hitStroke(g)) {
+            Promise.resolve(onDeleteAnnotation(ann.id)).catch(() => {});
+          }
+        }
+      }
+    },
+    [activeMatrix, getViewportTransform, annotations, onDeleteAnnotation],
+  );
+
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    if (alignOpen && e.shiftKey) {
+      const pivot = layerMode === "svg" || layerMode === "schematic" ? 500 : 1000;
+      setCustomMatrixOverride((prev) =>
+        adjustAffineMatrix(prev ?? baseWorldMatrix, {
+          scaleMul: factor,
+          pivotPx: pivot,
+          pivotPy: pivot,
+        }),
+      );
+      return;
+    }
+
+    const pt = clientToLogical(e.clientX, e.clientY);
+    setCamera((prev) => {
+      const nextZoom = Math.min(6, Math.max(1, prev.zoom * factor));
+      if (nextZoom === 1) return { zoom: 1, panX: 0, panY: 0 };
+      const ratio = nextZoom / prev.zoom;
+      const cx = 480;
+      const cy = 330;
+      return {
+        zoom: nextZoom,
+        panX: pt.x - cx - (pt.x - cx - prev.panX) * ratio,
+        panY: pt.y - cy - (pt.y - cy - prev.panY) * ratio,
+      };
+    });
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const pt = clientToLogical(e.clientX, e.clientY);
+    if (alignOpen && editZonesMode && drawTool === "select") {
+      const { scale, offsetX, offsetY } = getViewportTransform(960, 660);
+      let hitZone: (typeof effectiveHills)[number] | null = null;
+      let minDist = 28;
+      for (const hill of effectiveHills) {
+        const p = applyAffine(activeMatrix, hill.x, hill.z);
+        const cx = p.x * scale + offsetX;
+        const cy = p.y * scale + offsetY;
+        const d = Math.hypot(pt.x - cx, pt.y - cy);
+        if (d < minDist) {
+          minDist = d;
+          hitZone = hill;
+        }
+      }
+      if (hitZone) {
+        const zid = `hp-${hitZone.index}`;
+        setSelectedZoneId(zid);
+        interactionRef.current = { kind: "zone_drag", zoneId: zid, zoneLabel: hitZone.label };
+        return;
+      }
+    }
+    if (alignOpen && drawTool === "select") {
+      interactionRef.current = { kind: "align_drag", lastPxX: pt.x, lastPxY: pt.y };
+      return;
+    }
+    if (drawTool === "eraser") {
+      interactionRef.current = { kind: "erase" };
+      eraseAtLogicalPoint(pt.x, pt.y);
+      return;
+    }
+    if (drawTool !== "select") {
+      interactionRef.current = { kind: "draw" };
+      setDraftPointsPx([pt]);
+      return;
+    }
+    interactionRef.current = {
+      kind: "pan",
+      startX: pt.x,
+      startY: pt.y,
+      basePanX: cameraRef.current.panX,
+      basePanY: cameraRef.current.panY,
+      moved: false,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const pt = clientToLogical(e.clientX, e.clientY);
+    const inter = interactionRef.current;
+    if (inter.kind === "none") return;
+
+    if (inter.kind === "zone_drag") {
+      const worldPt = logicalToWorld(pt.x, pt.y);
+      setZoneOverrides((prev) => {
+        const baseHill = effectiveHills.find((h) => `hp-${h.index}` === inter.zoneId);
+        const nextEntry: ZoneOverride = {
+          id: inter.zoneId,
+          label: inter.zoneLabel,
+          x: Math.round(worldPt.x * 100) / 100,
+          z: Math.round(worldPt.z * 100) / 100,
+          widthM: baseHill?.widthM ?? 10.5,
+          depthM: baseHill?.depthM ?? 10.5,
+        };
+        return [...prev.filter((z) => z.id !== inter.zoneId), nextEntry];
+      });
+      return;
+    }
+
+    if (inter.kind === "align_drag") {
+      const dx = pt.x - inter.lastPxX;
+      const dy = pt.y - inter.lastPxY;
+      inter.lastPxX = pt.x;
+      inter.lastPxY = pt.y;
+      const { scale } = getViewportTransform(960, 660);
+      setCustomMatrixOverride((prev) =>
+        adjustAffineMatrix(prev ?? baseWorldMatrix, {
+          offsetX: dx / Math.max(0.1, scale),
+          offsetY: dy / Math.max(0.1, scale),
+        }),
+      );
+      return;
+    }
+
+    if (inter.kind === "pan") {
+      const dx = pt.x - inter.startX;
+      const dy = pt.y - inter.startY;
+      if (Math.hypot(dx, dy) > 4) {
+        inter.moved = true;
+      }
+      if (cameraRef.current.zoom > 1 && inter.moved) {
+        if (followedPlayerIdRef.current) updateFollowedPlayer(null);
+        if (autoFocusRef.current) setAutoFocus(false);
+        setCamera((prev) => ({
+          ...prev,
+          panX: inter.basePanX + dx,
+          panY: inter.basePanY + dy,
+        }));
+      }
+      return;
+    }
+
+    if (inter.kind === "erase") {
+      eraseAtLogicalPoint(pt.x, pt.y);
+      return;
+    }
+
+    if (inter.kind === "draw") {
+      setDraftPointsPx((prev) => {
+        if (drawTool === "arrow" || drawTool === "circle") {
+          return prev.length > 0 ? [prev[0], pt] : [pt];
+        }
+        const last = prev[prev.length - 1];
+        if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 3) return prev;
+        return [...prev, pt];
+      });
+    }
+  };
+
+  const handlePointerUp = async (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const inter = interactionRef.current;
+    interactionRef.current = { kind: "none" };
+
+    if (inter.kind === "pan" && !inter.moved) {
+      const pt = clientToLogical(e.clientX, e.clientY);
+      const { scale, offsetX, offsetY } = getViewportTransform(960, 660);
+      const entities = evaluateSmoothFrame(smoothCache, timeRef.current, playerMap);
+      let closestId: string | null = null;
+      let bestDist = 18;
+      for (const ent of entities) {
+        if (!ent.alive) continue;
+        const p = applyAffine(activeMatrix, ent.x, ent.z);
+        const cx = p.x * scale + offsetX;
+        const cy = p.y * scale + offsetY;
+        const d = Math.hypot(pt.x - cx, pt.y - cy);
+        if (d < bestDist) {
+          bestDist = d;
+          closestId = ent.playerId;
+        }
+      }
+      updateFollowedPlayer(followedPlayerIdRef.current === closestId ? null : closestId);
+      return;
+    }
+
+    if (inter.kind !== "draw") return;
+    const pts = draftPointsPx;
+    setDraftPointsPx([]);
+    if (pts.length < 2) return;
+
+    let geometry: AnnotationGeometry;
+    let kind: "stroke" | "arrow" | "circle" = "stroke";
+    if (drawTool === "arrow") {
+      kind = "arrow";
+      geometry = {
+        type: "arrow",
+        from: logicalToWorld(pts[0].x, pts[0].y),
+        to: logicalToWorld(pts[pts.length - 1].x, pts[pts.length - 1].y),
+      };
+    } else if (drawTool === "circle") {
+      kind = "circle";
+      const cWorld = logicalToWorld(pts[0].x, pts[0].y);
+      const edgeWorld = logicalToWorld(pts[pts.length - 1].x, pts[pts.length - 1].y);
+      geometry = {
+        type: "circle",
+        center: cWorld,
+        radiusM: Math.max(1.5, Math.hypot(edgeWorld.x - cWorld.x, edgeWorld.z - cWorld.z)),
+      };
+    } else {
+      geometry = {
+        type: "stroke",
+        points: pts.map((p) => logicalToWorld(p.x, p.y)),
+      };
+    }
+
+    const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    pushLocalStroke({
+      id: localId,
+      color: drawColor,
+      geometry,
+    });
+
+    if (onCreateAnnotation) {
+      try {
+        const res = await onCreateAnnotation({
+          roundLabel: activeRound?.label ?? null,
+          tMs: Math.round(timeRef.current),
+          kind,
+          geometry,
+          color: drawColor,
+        });
+        if (res && typeof res === "object" && "id" in res) {
+          const pid = res.id;
+          setLocalStrokes((prev) => prev.map((s) => (s.id === localId ? { ...s, persistedId: pid } : s)));
+        }
+      } catch {
+        // local stroke still rendered cleanly
+      }
+    }
+  };
+
+  const handleSaveAlign = async () => {
+    setSavingAlign(true);
+    try {
+      const saveMode: MapCalibrationRecord["mode"] =
+        layerMode === "local_image"
+          ? "local_image"
+          : layerMode === "tactical" || layerMode === "ingame" || layerMode === "blueprint"
+            ? layerMode
+            : "tactical";
+      const imageStyle =
+        layerMode === "local_image"
+          ? "custom"
+          : layerMode === "ingame"
+            ? "ingame"
+            : layerMode === "blueprint"
+              ? "blueprint"
+              : "tactical";
+      const res = await saveMapCalibration(replay.meta.mapId, {
+        mode: saveMode,
+        worldToPixel: baseWorldMatrix,
+        reflectZ: true,
+        transform: {
+          presetSlug,
+          imageStyle,
+          opacity: alignOpacity,
+          contrast: alignContrast,
+          mirrorX: alignMirrorX,
+          ...(zoneOverrides.length > 0 ? { zoneOverrides } : {}),
+        },
+      });
+      onCalibrationSaved?.(
+        res.calibration,
+        userImageUrl ?? activeVectorMeta.tacticalMapUrl ?? activeVectorMeta.blueprintUrl ?? null,
+      );
+      setAlignOpen(false);
+      setEditZonesMode(false);
+    } finally {
+      setSavingAlign(false);
+    }
+  };
+
+  const handleUploadCustomMap = async (file: File) => {
+    setSavingAlign(true);
+    try {
+      const up = await uploadMapImage(replay.meta.mapId, file);
+      setLayerMode("local_image");
+      setCustomMatrixOverride(up.calibration.worldToPixel);
+      onCalibrationSaved?.(up.calibration, up.imageUrl);
+    } finally {
+      setSavingAlign(false);
+    }
+  };
+
+  const handleSaveAsNote = async () => {
+    if (!onCreateAnnotation || (localStrokes.length === 0 && !noteText.trim())) return;
+    setSavingNote(true);
+    try {
+      const targetStroke = localStrokes[localStrokes.length - 1];
+      await onCreateAnnotation({
+        roundLabel: activeRound?.label ?? null,
+        tMs: Math.round(timeRef.current),
+        kind:
+          targetStroke?.geometry.type === "arrow"
+            ? "arrow"
+            : targetStroke?.geometry.type === "circle"
+              ? "circle"
+              : targetStroke
+                ? "stroke"
+                : "pin",
+        geometry: targetStroke?.geometry ?? { type: "pin", point: { x: 0, z: 0 } },
+        label: noteText.trim() || null,
+        color: targetStroke?.color ?? drawColor,
+      });
+      setNoteText("");
+      setShowDrawMenu(false);
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const handleShareClick = () => {
+    const rounded = Math.round(timeRef.current);
+    if (onShareTimestamp) {
+      onShareTimestamp(rounded);
+    } else if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("t", String(rounded));
+      window.history.replaceState({}, "", url.toString());
+      navigator.clipboard?.writeText(url.toString()).catch(() => {});
+    }
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 1800);
+  };
+
+  const toggleFullscreen = () => {
+    const el = containerRef.current;
+    if (!el || typeof document === "undefined") return;
+    if (!document.fullscreenElement) {
+      el.requestFullscreen?.().catch(() => {});
+      setIsFullscreen(true);
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+      setIsFullscreen(false);
+    }
+  };
+
+  const liveHud = useMemo(
+    () => resolveLiveMatchHudAtTime(replay, timeMs, rotations),
+    [replay, timeMs, rotations],
+  );
+
+  const recentFeedKills = useMemo(() => {
+    return replay.events
+      .filter((ev) => ev.type === "kill" && ev.tMs <= timeMs && ev.tMs >= timeMs - 5000)
+      .slice(-3)
+      .reverse();
+  }, [replay.events, timeMs]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative flex flex-col rounded-lg border border-white/10 bg-[#0b0d11] overflow-hidden"
+    >
+      {/* Main Interactive Map Stage */}
+      <div className="relative bg-[#0b0d11] flex items-center justify-center overflow-hidden">
+        <canvas
+          ref={canvasRef}
+          width={960}
+          height={660}
+          onWheel={handleWheel}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          className={`w-full h-auto max-h-[680px] block select-none ${
+            drawTool === "eraser"
+              ? "cursor-cell"
+              : drawTool !== "select"
+                ? "cursor-crosshair"
+                : camera.zoom > 1 || alignOpen
+                  ? "cursor-grab active:cursor-grabbing"
+                  : "cursor-default"
+          }`}
+          data-testid="replay-canvas"
+          data-layer-mode={layerMode}
+          data-zoom={camera.zoom.toFixed(2)}
+        />
+
+        {/* Top-Center Live Score + Hill Rotation Countdown / Control Lives Pill */}
+        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-3 rounded-lg border border-white/10 bg-[#12161d]/90 px-3.5 py-1.5 backdrop-blur-md shadow-lg">
+          <span className="text-sm font-semibold font-mono tabular-nums text-teal-400">
+            {liveHud.score0}
+            {liveHud.lives0 !== undefined && (
+              <span className="ml-1.5 text-[10px] text-teal-300/80">({liveHud.lives0}♥)</span>
+            )}
+          </span>
+          <div className="text-center leading-tight">
+            <div className="text-[11px] font-semibold text-slate-100">{liveHud.phaseLabel}</div>
+            <div className="text-[10px] font-mono text-slate-400 tabular-nums">
+              {liveHud.subLabel}
+              {liveHud.lives0 !== undefined && (
+                <span className="ml-1.5 text-amber-300">
+                  · A {liveHud.zoneACaptured ? "✓" : `${liveHud.zoneAProgressPct ?? 0}%`} · B {liveHud.zoneBCaptured ? "✓" : `${liveHud.zoneBProgressPct ?? 0}%`}
+                </span>
+              )}
+            </div>
+          </div>
+          <span className="text-sm font-semibold font-mono tabular-nums text-rose-400">
+            {liveHud.lives1 !== undefined && (
+              <span className="mr-1.5 text-[10px] text-rose-300/80">({liveHud.lives1}♥)</span>
+            )}
+            {liveHud.score1}
+          </span>
+        </div>
+
+        {/* Live Kill Feed Strip (Top-Left quiet) */}
+        {recentFeedKills.length > 0 && !showDrawMenu && (
+          <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1 items-start max-w-[235px]">
+            {recentFeedKills.map((ev, idx) => {
+              const killer = ev.actorId ? playerMap.get(ev.actorId) : undefined;
+              const victim = ev.targetId ? playerMap.get(ev.targetId) : undefined;
+              const weapon = ev.weaponId ? lookupWeapon(ev.weaponId).name : null;
+              return (
+                <div
+                  key={`${ev.tMs}-${idx}`}
+                  className="flex items-center gap-1.5 rounded border border-white/10 bg-[#12161d]/85 px-2 py-0.5 text-[10px] backdrop-blur-sm max-w-full truncate"
+                >
+                  <span className={killer?.team === 1 ? "text-rose-400 font-medium truncate max-w-[75px]" : "text-teal-400 font-medium truncate max-w-[75px]"}>
+                    {killer?.ign ?? ev.actorId ?? "?"}
+                  </span>
+                  <Crosshair className="w-2.5 h-2.5 text-slate-400 shrink-0" />
+                  <span className="text-slate-400 font-mono truncate max-w-[75px]">{weapon ?? "Elim"}</span>
+                  <span className={victim?.team === 1 ? "text-rose-400 font-medium truncate max-w-[75px]" : "text-teal-400 font-medium truncate max-w-[75px]"}>
+                    {victim?.ign ?? ev.targetId ?? "?"}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Top-Right Vertical Rail (keeps center HUD pill and top-left killfeed unobstructed) */}
+        <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-1.5 text-xs">
+          <div className="flex flex-col items-stretch w-[92px] gap-1">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLayersMenu((v) => !v);
+                  setShowMapMenu(false);
+                  setShowLegend(false);
+                }}
+                className={`w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border backdrop-blur-md transition-colors text-[11px] font-medium ${
+                  showLayersMenu
+                    ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
+                    : "border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25"
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                Layers
+              </button>
+              {showLayersMenu && (
+                <div className="absolute right-full mr-2 top-9 w-56 rounded-lg border border-white/10 bg-[#12161d]/95 p-3 shadow-2xl z-30 space-y-1.5 text-xs backdrop-blur-md">
+                  {(
+                    [
+                      ["Names", showNames, setShowNames],
+                      ["Movement Trails", showTrails, setShowTrails],
+                      ["Aim & FOV Cones", showCones, setShowCones],
+                      ["Team Shape (Support)", showTeamShape, setShowTeamShape],
+                      ["↝ Rotation Lines", showRotationLines, setShowRotationLines],
+                      ["Death ✕ Spots", showDeathMarks, setShowDeathMarks],
+                      ["All Match Deaths", showAllMatchDeaths, setShowAllMatchDeaths],
+                      ["◆ Spawns", showSpawns, setShowSpawns],
+                      ["Kill Vectors", showKillLines, setShowKillLines],
+                      ["Utility & Icons", showUtility, setShowUtility],
+                      ["Callout Labels", showCallouts, setShowCallouts],
+                    ] as Array<[string, boolean, React.Dispatch<React.SetStateAction<boolean>>]>
+                  ).map(([label, checked, setter]) => (
+                    <label key={label} className="flex items-center justify-between cursor-pointer text-slate-200">
+                      <span>{label}</span>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => setter(e.target.checked)}
+                        className="accent-teal-400"
+                      />
+                    </label>
+                  ))}
+                  {ghostReplay && (
+                    <label className="flex items-center justify-between cursor-pointer text-slate-200">
+                      <span>Ghost Overlay</span>
+                      <input
+                        type="checkbox"
+                        checked={showGhost}
+                        onChange={(e) => setShowGhost(e.target.checked)}
+                        className="accent-teal-400"
+                      />
+                    </label>
+                  )}
+                  <div className="pt-1.5 border-t border-white/10">
+                    <label className="flex items-center justify-between cursor-pointer text-slate-200">
+                      <span className="inline-flex items-center gap-1">
+                        <Flame className="w-3 h-3 text-rose-400" />
+                        Heatmap Overlay
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={showHeatmap}
+                        onChange={(e) => setShowHeatmap(e.target.checked)}
+                        className="accent-rose-400"
+                      />
+                    </label>
+                    {showHeatmap && (
+                      <select
+                        aria-label="Heatmap overlay kind"
+                        value={heatmapKind}
+                        onChange={(e) => setHeatmapKind(e.target.value as HeatmapKind)}
+                        className="mt-1.5 w-full rounded border border-white/10 bg-[#0b0d11] px-2 py-1 text-xs"
+                      >
+                        <option value="deaths">Deaths</option>
+                        <option value="kills">Kills</option>
+                        <option value="positions">Positions</option>
+                      </select>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMapMenu((v) => !v);
+                  setShowLayersMenu(false);
+                  setShowLegend(false);
+                }}
+                className={`w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border backdrop-blur-md transition-colors text-[11px] font-medium ${
+                  showMapMenu
+                    ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
+                    : "border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25"
+                }`}
+              >
+                <MapIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                Map
+              </button>
+              {showMapMenu && (
+                <div className="absolute right-full mr-2 top-0 w-56 rounded-lg border border-white/10 bg-[#12161d]/95 p-3 shadow-2xl z-30 space-y-2 text-xs backdrop-blur-md">
+                  <div className="text-[11px] font-medium text-slate-400">Map Background Layer</div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {(
+                      [
+                        ...(activeVectorMeta.tacticalMapUrl ? [["tactical", "Gamecoach"]] : []),
+                        ...(activeVectorMeta.ingameMapUrl ? [["ingame", "In-Game"]] : []),
+                        ["blueprint", "Blueprint"],
+                        ["svg", "Vector"],
+                        ["schematic", "Schematic"],
+                        ...(userImageUrl ? [["local_image", "Custom Image"]] : []),
+                      ] as Array<[MapLayerMode, string]>
+                    ).map(([m, lbl]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setLayerMode(m)}
+                        className={`px-2 py-1 rounded border text-[11px] font-medium ${
+                          layerMode === m
+                            ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
+                            : "border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="border-t border-white/10 pt-2 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAlignOpen((v) => !v);
+                        setShowMapMenu(false);
+                      }}
+                      className="w-full text-left px-2 py-1 rounded hover:bg-white/5 text-slate-200"
+                    >
+                      Line up / Assign Map Image...
+                    </button>
+                    {onOpenCalibrator && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMapMenu(false);
+                          onOpenCalibrator();
+                        }}
+                        className="w-full text-left px-2 py-1 rounded hover:bg-white/5 text-slate-200"
+                      >
+                        2-Point Landmark Calibrator
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setMapRotationSteps((r) => (r + 1) % 4)}
+                      className="w-full text-left px-2 py-1 rounded hover:bg-white/5 text-slate-200"
+                    >
+                      Rotate View 90° ({mapRotationSteps * 90}°)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSwapTeams((s) => !s)}
+                      className="w-full text-left px-2 py-1 rounded hover:bg-white/5 text-slate-200"
+                    >
+                      {swapTeams ? "✓ Teams Swapped" : "Swap Team Colors"}
+                    </button>
+                    <label className="flex items-center justify-between px-2 py-1 cursor-pointer text-slate-200">
+                      <span>Show Map Image</span>
+                      <input
+                        type="checkbox"
+                        checked={showMapBg}
+                        onChange={(e) => setShowMapBg(e.target.checked)}
+                        className="accent-teal-400"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetCamera();
+                        setShowMapMenu(false);
+                      }}
+                      className="w-full text-left px-2 py-1 rounded hover:bg-white/5 text-teal-300"
+                    >
+                      Reset Zoom &amp; Fit
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !autoFocus;
+                setAutoFocus(next);
+                if (next) updateFollowedPlayer(null);
+              }}
+              aria-label="Auto Focus"
+              title="Auto Focus camera on active gunfights"
+              className={`w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border backdrop-blur-md transition-colors text-[11px] font-medium ${
+                autoFocus
+                  ? "border-amber-400/60 bg-amber-500/15 text-amber-300"
+                  : "border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25"
+              }`}
+            >
+              <Target className="w-3.5 h-3.5 shrink-0" />
+              Focus
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowDrawMenu((v) => !v);
+                setShowLayersMenu(false);
+                setShowMapMenu(false);
+                setShowLegend(false);
+              }}
+              className={`w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border backdrop-blur-md transition-colors text-[11px] font-medium ${
+                showDrawMenu || drawTool !== "select"
+                  ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
+                  : "border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25"
+              }`}
+            >
+              <Pencil className="w-3.5 h-3.5 shrink-0" />
+              Draw
+            </button>
+
+            {onOpenMergePov && (
+              <button
+                type="button"
+                onClick={onOpenMergePov}
+                className="w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25 backdrop-blur-md text-[11px] font-medium"
+              >
+                <Users className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                + POV
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowLegend((v) => !v);
+                setShowLayersMenu(false);
+                setShowMapMenu(false);
+              }}
+              aria-label="Legend"
+              className={`w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border backdrop-blur-md text-[11px] font-medium ${
+                showLegend
+                  ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
+                  : "border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25"
+              }`}
+            >
+              <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+              Legend
+            </button>
+          </div>
+        </div>
+
+        {/* Floating Telestrator Popover */}
+        <TelestratorToolbar
+          open={showDrawMenu}
+          tool={drawTool}
+          color={drawColor}
+          canUndo={undoStack.length > 0}
+          canRedo={redoStack.length > 0}
+          strokeCount={localStrokes.length}
+          timeLabel={formatClockMs(timeMs)}
+          noteText={noteText}
+          saving={savingNote}
+          onSelectTool={setDrawTool}
+          onSelectColor={setDrawColor}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onClear={handleClearStrokes}
+          onNoteTextChange={setNoteText}
+          onSaveAsNote={handleSaveAsNote}
+          onClose={() => {
+            setShowDrawMenu(false);
+            setDrawTool("select");
+          }}
+        />
+
+        {/* Floating Legend Popover */}
+        <ReplayLegendPopover open={showLegend} onClose={() => setShowLegend(false)} />
+
+        {/* Live Map Image Alignment Overlay */}
+        <MapAlignOverlay
+          open={alignOpen}
+          maps={staticMaps}
+          activePresetSlug={presetSlug}
+          imageStyle={
+            layerMode === "local_image"
+              ? "custom"
+              : layerMode === "ingame"
+                ? "ingame"
+                : layerMode === "blueprint"
+                  ? "blueprint"
+                  : "tactical"
+          }
+          hasTacticalMap={Boolean(activeVectorMeta.tacticalMapUrl)}
+          hasIngameMap={Boolean(activeVectorMeta.ingameMapUrl)}
+          opacity={alignOpacity}
+          contrast={alignContrast}
+          mirrorX={alignMirrorX}
+          editZonesMode={editZonesMode}
+          selectedZoneLabel={
+            effectiveHills.find((h) => `hp-${h.index}` === selectedZoneId)?.label ?? null
+          }
+          saving={savingAlign}
+          onSelectPreset={(slug) => {
+            setPresetSlug(slug);
+            setCustomMatrixOverride(null);
+            const target = getTacticalMapById(slug);
+            setLayerMode(
+              target?.tacticalMapUrl
+                ? "tactical"
+                : target?.ingameMapUrl
+                  ? "ingame"
+                  : "blueprint",
+            );
+          }}
+          onSelectStyle={(style) => {
+            setCustomMatrixOverride(null);
+            setLayerMode(style);
+          }}
+          onUploadFile={handleUploadCustomMap}
+          onRotate={(deg) =>
+            setCustomMatrixOverride((prev) =>
+              adjustAffineMatrix(prev ?? baseWorldMatrix, {
+                rotationDeg: deg,
+                pivotPx: layerMode === "svg" || layerMode === "schematic" ? 500 : 1000,
+                pivotPy: layerMode === "svg" || layerMode === "schematic" ? 500 : 1000,
+              }),
+            )
+          }
+          onScale={(mul) =>
+            setCustomMatrixOverride((prev) =>
+              adjustAffineMatrix(prev ?? baseWorldMatrix, {
+                scaleMul: mul,
+                pivotPx: layerMode === "svg" || layerMode === "schematic" ? 500 : 1000,
+                pivotPy: layerMode === "svg" || layerMode === "schematic" ? 500 : 1000,
+              }),
+            )
+          }
+          onToggleMirror={() => setAlignMirrorX((m) => !m)}
+          onToggleEditZones={() => setEditZonesMode((v) => !v)}
+          onResizeSelectedZone={(deltaM) => {
+            if (!selectedZoneId) return;
+            setZoneOverrides((prev) => {
+              const hill = effectiveHills.find((h) => `hp-${h.index}` === selectedZoneId);
+              if (!hill) return prev;
+              const nextW = Math.max(4, Math.min(30, (hill.widthM ?? 10.5) + deltaM));
+              const nextD = Math.max(4, Math.min(30, (hill.depthM ?? 10.5) + deltaM));
+              return [
+                ...prev.filter((z) => z.id !== selectedZoneId),
+                {
+                  id: selectedZoneId,
+                  label: hill.label,
+                  x: hill.x,
+                  z: hill.z,
+                  widthM: nextW,
+                  depthM: nextD,
+                },
+              ];
+            });
+          }}
+          onOpacityChange={setAlignOpacity}
+          onContrastChange={setAlignContrast}
+          onReset={() => {
+            setCustomMatrixOverride(null);
+            setZoneOverrides([]);
+            setEditZonesMode(false);
+            setAlignOpacity(0.92);
+            setAlignContrast(1.08);
+            setAlignMirrorX(false);
+          }}
+          onSave={handleSaveAlign}
+          onClose={() => {
+            setAlignOpen(false);
+            setEditZonesMode(false);
+          }}
+        />
+
+        {/* Bottom-Left Subtle Map Tag & Focus Pill */}
+        <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 text-[11px] font-mono">
+          <div className="rounded border border-white/10 bg-[#12161d]/85 px-2 py-1 text-slate-300 backdrop-blur-sm">
+            {activeVectorMeta.displayName}
+          </div>
+          {followedPlayerId && (
+            <div className="pointer-events-auto flex items-center gap-1.5 rounded border border-amber-400/40 bg-[#12161d]/90 px-2 py-1 text-amber-300">
+              <span>Following {playerMap.get(followedPlayerId)?.ign}</span>
+              <button
+                type="button"
+                onClick={() => updateFollowedPlayer(null)}
+                aria-label="Stop following player"
+                className="text-slate-400 hover:text-white"
+              >
+                ×
+              </button>
+            </div>
+          )}
+          {!followedPlayerId && autoFocus && (
+            <div className="pointer-events-auto flex items-center gap-1.5 rounded border border-amber-400/40 bg-[#12161d]/90 px-2 py-1 text-amber-300">
+              <span>Auto Focus · Gunfights</span>
+              <button
+                type="button"
+                onClick={() => setAutoFocus(false)}
+                aria-label="Disable auto focus"
+                className="text-slate-400 hover:text-white"
+              >
+                ×
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom-Right Zoom & Fullscreen Controls */}
+        <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 rounded-md border border-white/10 bg-[#12161d]/90 p-1 backdrop-blur-md text-xs">
+          <button
+            type="button"
+            onClick={() =>
+              setCamera((c) => {
+                const nz = Math.max(1, c.zoom / 1.25);
+                return nz <= 1.01 ? { zoom: 1, panX: 0, panY: 0 } : { ...c, zoom: nz };
+              })
+            }
+            aria-label="Zoom out"
+            title="Zoom out"
+            className="p-1 rounded text-slate-300 hover:text-white hover:bg-white/5"
+          >
+            <Minus className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={resetCamera}
+            aria-label="Reset zoom"
+            title="Reset zoom & pan (Fit)"
+            className="px-1.5 py-0.5 rounded font-mono text-[11px] tabular-nums text-slate-200 hover:bg-white/5 inline-flex items-center gap-1"
+          >
+            {camera.zoom > 1.02 && <RotateCcw className="w-3 h-3 text-teal-400" />}
+            {camera.zoom.toFixed(1)}×
+          </button>
+          <button
+            type="button"
+            onClick={() => setCamera((c) => ({ ...c, zoom: Math.min(6, c.zoom * 1.25) }))}
+            aria-label="Zoom in"
+            title="Zoom in"
+            className="p-1 rounded text-slate-300 hover:text-white hover:bg-white/5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+            title="Toggle fullscreen"
+            className="p-1 rounded text-slate-300 hover:text-white hover:bg-white/5 border-l border-white/10 pl-1.5 ml-0.5"
+          >
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Multi-Track Hill / Round / Kill Scrubber & Transport */}
+      <TimelineScrubber
+        durationMs={durationMs}
+        timeMs={timeMs}
+        liveStartMs={replay.meta.liveStartMs ?? 0}
+        showPreMatch={showPreMatch}
+        onTogglePreMatch={() => setShowPreMatch((v) => !v)}
+        playing={playing}
+        speed={speed}
+        rounds={replay.rounds}
+        events={replay.events}
+        onTimeChange={(ms) => {
+          timeRef.current = ms;
+          onTimeChange(ms);
+        }}
+        onTogglePlay={() => setPlaying((p) => !p)}
+        onSpeedChange={setSpeed}
+        onJumpRoundDelta={jumpToRoundIndex}
+        onJumpKillDelta={jumpToKillDelta}
+        onShareTimestamp={handleShareClick}
+        copiedLink={copiedLink}
+      />
+    </div>
+  );
+};

@@ -1,0 +1,416 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { Activity, Brain, CheckCircle2, Plus, Target, Trash2 } from "lucide-react";
+import {
+  createObjective,
+  deleteMentalLog,
+  deleteObjective,
+  fetchMentalDashboard,
+  fetchObjectives,
+  saveMentalLog,
+  updateObjective,
+  type EvaluatedObjective,
+  type MentalDashboardResponse,
+  type ObjectiveMetricKey,
+} from "../lib/api";
+
+const METRIC_LABELS: Record<ObjectiveMetricKey, string> = {
+  untraded_isolated_pct: "Untraded Isolated Deaths (%)",
+  utility_pressure_pct: "Utility Direct+Pressure (%)",
+  no_gun_deaths: "No-Gun Deaths (Count)",
+  hp_3rd_arrival_sec: "HP 3rd-Player Arrival (sec)",
+  snd_first_blood_win_pct: "S&D First-Blood Win (%)",
+  match_rating: "Match Rating (1.00 = Avg)",
+  kd: "Team K/D Ratio",
+};
+
+export const DevelopmentPage: React.FC = () => {
+  const [objectives, setObjectives] = useState<EvaluatedObjective[]>([]);
+  const [mental, setMental] = useState<MentalDashboardResponse | null>(null);
+
+  // Objective creation state
+  const [objTitle, setObjTitle] = useState("");
+  const [metricKey, setMetricKey] = useState<ObjectiveMetricKey>("untraded_isolated_pct");
+  const [comparator, setComparator] = useState<"lte" | "gte">("lte");
+  const [targetValue, setTargetValue] = useState<string>("30");
+  const [scopeMode, setScopeMode] = useState<"all" | "hardpoint" | "snd" | "control">("all");
+
+  // Mental check-in state
+  const [loggedDate, setLoggedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [energy, setEnergy] = useState(7);
+  const [sleep, setSleep] = useState(7);
+  const [stress, setStress] = useState(4);
+  const [mood, setMood] = useState(7);
+  const [mentalNotes, setMentalNotes] = useState("");
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [oRes, mRes] = await Promise.all([fetchObjectives(), fetchMentalDashboard()]);
+      setObjectives(oRes.objectives);
+      setMental(mRes);
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const handleAddObjective = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numTarget = Number(targetValue);
+    if (!objTitle.trim() || !Number.isFinite(numTarget)) return;
+    await createObjective({
+      title: objTitle.trim(),
+      metricKey,
+      comparator,
+      targetValue: numTarget,
+      scopeMode,
+    });
+    setObjTitle("");
+    setStatusMsg("Created personal objective (evaluated automatically against your last 5 maps).");
+    await loadAll();
+  };
+
+  const handleSaveMental = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveMentalLog({
+      loggedDate,
+      energy,
+      sleep,
+      stress,
+      mood,
+      notes: mentalNotes.trim() || null,
+    });
+    setMentalNotes("");
+    setStatusMsg(`Saved Mental Check-in for ${loggedDate}.`);
+    await loadAll();
+  };
+
+  const pairedSeries = (mental?.correlationSeries ?? []).slice(-12);
+
+  return (
+    <div className="space-y-6">
+      {statusMsg && (
+        <div className="rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200 flex justify-between">
+          <span>{statusMsg}</span>
+          <button type="button" onClick={() => setStatusMsg(null)} className="text-slate-400 hover:text-white">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* 1. Personal Objectives Rolling 5-Map Tracker */}
+      <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-base font-semibold text-slate-100 flex items-center gap-2">
+              <Target className="w-4 h-4 text-teal-400" />
+              Personal Objectives (Rolling 5-Map Tracker)
+            </h1>
+            <p className="text-xs text-slate-400">
+              Goals are evaluated automatically from your decoded scrim replays after every import.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleAddObjective} className="grid grid-cols-1 md:grid-cols-6 gap-2 text-xs">
+          <input
+            type="text"
+            placeholder="Objective title (e.g. Stay tradeable)"
+            value={objTitle}
+            onChange={(e) => setObjTitle(e.target.value)}
+            className="md:col-span-2 rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
+          />
+          <select
+            aria-label="Objective metric"
+            value={metricKey}
+            onChange={(e) => {
+              const k = e.target.value as ObjectiveMetricKey;
+              setMetricKey(k);
+              if (k === "untraded_isolated_pct" || k === "no_gun_deaths" || k === "hp_3rd_arrival_sec") {
+                setComparator("lte");
+              } else {
+                setComparator("gte");
+              }
+            }}
+            className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+          >
+            {Object.entries(METRIC_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <div className="flex gap-1">
+            <select
+              aria-label="Comparator"
+              value={comparator}
+              onChange={(e) => setComparator(e.target.value as "lte" | "gte")}
+              className="w-16 rounded border border-white/[0.08] bg-[#0b0d11] px-1.5 py-1.5 text-slate-200 font-mono"
+            >
+              <option value="lte">&lt;=</option>
+              <option value="gte">&gt;=</option>
+            </select>
+            <input
+              type="number"
+              step="0.1"
+              aria-label="Target value"
+              value={targetValue}
+              onChange={(e) => setTargetValue(e.target.value)}
+              className="flex-1 rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200 font-mono"
+            />
+          </div>
+          <select
+            aria-label="Scope mode"
+            value={scopeMode}
+            onChange={(e) => setScopeMode(e.target.value as typeof scopeMode)}
+            className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+          >
+            <option value="all">All Modes</option>
+            <option value="hardpoint">Hardpoint</option>
+            <option value="snd">S&amp;D</option>
+            <option value="control">Control</option>
+          </select>
+          <button
+            type="submit"
+            disabled={!objTitle.trim()}
+            className="inline-flex items-center justify-center gap-1 rounded bg-teal-500 text-slate-950 font-semibold px-3 py-1.5 hover:bg-teal-400 disabled:opacity-50"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Goal
+          </button>
+        </form>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {objectives.length === 0 ? (
+            <div className="md:col-span-2 text-xs text-slate-400 py-4 text-center border border-dashed border-white/[0.08] rounded">
+              No personal objectives yet. Create one above to start tracking your last 5 maps automatically.
+            </div>
+          ) : (
+            objectives.map((obj) => (
+              <div
+                key={obj.id}
+                className="rounded border border-white/[0.08] bg-[#171c25] p-3 space-y-2 text-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-slate-100 flex items-center gap-1.5">
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${obj.active ? "text-teal-400" : "text-slate-500"}`} />
+                      {obj.title}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                      {METRIC_LABELS[obj.metricKey]} {obj.comparator === "lte" ? "<=" : ">="} {obj.targetValue} ·{" "}
+                      {obj.scopeMode.toUpperCase()}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await updateObjective(obj.id, { active: !obj.active });
+                        await loadAll();
+                      }}
+                      className="px-2 py-0.5 rounded border border-white/[0.08] bg-[#0b0d11] text-[10px] text-slate-300"
+                    >
+                      {obj.active ? "Pause" : "Resume"}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete objective ${obj.id}`}
+                      onClick={async () => {
+                        await deleteObjective(obj.id);
+                        await loadAll();
+                      }}
+                      className="text-slate-500 hover:text-rose-400"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Rolling 5-Map Dots */}
+                <div className="flex items-center justify-between pt-1 border-t border-white/[0.08]">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-slate-400">Last {obj.evaluatedMaps} maps:</span>
+                    {obj.points.length === 0 ? (
+                      <span className="text-[11px] text-slate-500">No matching maps yet</span>
+                    ) : (
+                      obj.points.map((pt) => (
+                        <span
+                          key={pt.replayId}
+                          title={`${pt.mapName} (${pt.mode}): ${pt.value}`}
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded font-mono text-[10px] ${
+                            pt.met
+                              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                              : "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                          }`}
+                        >
+                          {pt.value}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                  <span className="font-mono tabular-nums text-slate-200">
+                    {obj.metCount}/{obj.evaluatedMaps} hit
+                    {obj.currentAvg !== null ? ` · avg ${obj.currentAvg}` : ""}
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* 2. Daily Mental Check-in & Readiness x Match Rating */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <form
+          onSubmit={handleSaveMental}
+          className="lg:col-span-5 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 text-xs"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
+              <Brain className="w-4 h-4 text-amber-400" />
+              Daily Mental Check-in
+            </h2>
+            <input
+              type="date"
+              aria-label="Check-in date"
+              value={loggedDate}
+              onChange={(e) => setLoggedDate(e.target.value)}
+              className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200 font-mono"
+            />
+          </div>
+
+          {(
+            [
+              { label: "Energy", val: energy, set: setEnergy, accent: "text-teal-300" },
+              { label: "Sleep Quality", val: sleep, set: setSleep, accent: "text-emerald-300" },
+              { label: "Stress (1=Calm, 10=Tilted)", val: stress, set: setStress, accent: "text-rose-300" },
+              { label: "Mood / Focus", val: mood, set: setMood, accent: "text-amber-300" },
+            ] as const
+          ).map((slider) => (
+            <div key={slider.label} className="space-y-1">
+              <div className="flex justify-between font-mono">
+                <span className="text-slate-300">{slider.label}</span>
+                <span className={slider.accent}>{slider.val}/10</span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={10}
+                value={slider.val}
+                onChange={(e) => slider.set(Number(e.target.value))}
+                className="w-full accent-teal-400"
+              />
+            </div>
+          ))}
+
+          <input
+            type="text"
+            placeholder="Quick note (warmup, tilt trigger, focus cue)..."
+            value={mentalNotes}
+            onChange={(e) => setMentalNotes(e.target.value)}
+            className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
+          />
+
+          <button
+            type="submit"
+            className="w-full py-2 rounded bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400"
+          >
+            Log Daily Check-in
+          </button>
+        </form>
+
+        <div className="lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
+              <Activity className="w-4 h-4 text-emerald-400" />
+              7-Day Rolling Readiness &times; Match Rating
+            </h2>
+            {mental?.correlationR !== null && mental?.correlationR !== undefined && (
+              <span className="px-2 py-0.5 rounded bg-teal-500/15 border border-teal-500/40 font-mono text-teal-300">
+                Pearson r = {mental.correlationR.toFixed(2)}
+              </span>
+            )}
+          </div>
+
+          {mental?.rolling7d ? (
+            <div className="grid grid-cols-5 gap-2 font-mono tabular-nums">
+              <div className="rounded bg-[#171c25] border border-white/[0.08] p-2">
+                <div className="text-[10px] text-slate-400">Readiness</div>
+                <div className="text-base font-bold text-teal-300">{mental.rolling7d.avgReadiness}</div>
+              </div>
+              <div className="rounded bg-[#171c25] border border-white/[0.08] p-2">
+                <div className="text-[10px] text-slate-400">Energy</div>
+                <div className="text-base font-bold text-slate-100">{mental.rolling7d.avgEnergy}</div>
+              </div>
+              <div className="rounded bg-[#171c25] border border-white/[0.08] p-2">
+                <div className="text-[10px] text-slate-400">Sleep</div>
+                <div className="text-base font-bold text-emerald-300">{mental.rolling7d.avgSleep}</div>
+              </div>
+              <div className="rounded bg-[#171c25] border border-white/[0.08] p-2">
+                <div className="text-[10px] text-slate-400">Stress</div>
+                <div className="text-base font-bold text-rose-300">{mental.rolling7d.avgStress}</div>
+              </div>
+              <div className="rounded bg-[#171c25] border border-white/[0.08] p-2">
+                <div className="text-[10px] text-slate-400">Mood</div>
+                <div className="text-base font-bold text-amber-300">{mental.rolling7d.avgMood}</div>
+              </div>
+            </div>
+          ) : (
+            <div className="text-slate-400">Log your first check-in on the left to build your readiness baseline.</div>
+          )}
+
+          {pairedSeries.length > 0 && (
+            <div className="space-y-1.5 max-h-60 overflow-y-auto pt-1">
+              {pairedSeries.map((row) => (
+                <div
+                  key={row.loggedDate}
+                  className="flex items-center justify-between rounded border border-white/[0.08] bg-[#171c25] px-3 py-1.5 font-mono tabular-nums"
+                >
+                  <span className="text-slate-300">{row.loggedDate}</span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-teal-300">Readiness {row.readiness.toFixed(1)}</span>
+                    <span className="text-slate-400">
+                      (E{row.energy}/S{row.sleep}/St{row.stress}/M{row.mood})
+                    </span>
+                    <span className={row.avgMatchRating !== null ? "text-amber-300" : "text-slate-500"}>
+                      {row.avgMatchRating !== null
+                        ? `MR ${row.avgMatchRating.toFixed(2)} (${row.matchCount})`
+                        : "No matches logged"}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(mental?.logs.length ?? 0) > 0 && (
+            <div className="pt-2 border-t border-white/[0.08] flex flex-wrap gap-1.5">
+              {mental!.logs.slice(0, 7).map((l) => (
+                <span
+                  key={l.id}
+                  className="inline-flex items-center gap-1.5 rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-0.5 text-[11px] font-mono text-slate-300"
+                >
+                  {l.loggedDate}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await deleteMentalLog(l.id);
+                      await loadAll();
+                    }}
+                    className="text-slate-500 hover:text-rose-400"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

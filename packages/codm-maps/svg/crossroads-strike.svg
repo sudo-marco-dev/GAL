@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000" data-map-id="270139493" data-slug="crossroads-strike">
+  <defs>
+    <pattern id="tac-grid-crossroads-strike" width="50" height="50" patternUnits="userSpaceOnUse">
+      <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#131820" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="1000" height="1000" fill="#0b0e13"/>
+  <rect x="0" y="0" width="1000" height="1000" fill="url(#tac-grid-crossroads-strike)"/>
+  <rect x="72" y="193.13" width="856" height="613.74" rx="8" fill="#10141c" stroke="#222a38" stroke-width="2"/>
+  <g id="tactical-lanes">
+    <rect x="88.15" y="160.83" width="710.64" height="193.81" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="88.15" y="-356" width="710.64" height="193.81" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="378.87" y="-210.64" width="129.21" height="419.92" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="72" y="-194.49" width="161.51" height="387.62" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+    <rect x="653.43" y="-194.49" width="161.51" height="387.62" rx="4" fill="#202631" stroke="#334155" stroke-width="1.4"/>
+  </g>
+  <g id="world-grid" opacity="0.45">
+    <line x1="120.45" y1="806.87" x2="120.45" y2="193.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="281.96" y1="806.87" x2="281.96" y2="193.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="443.47" y1="806.87" x2="443.47" y2="193.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="604.98" y1="806.87" x2="604.98" y2="193.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="766.49" y1="806.87" x2="766.49" y2="193.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="928" y1="806.87" x2="928" y2="193.13" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="806.87" x2="928" y2="806.87" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="645.36" x2="928" y2="645.36" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="483.85" x2="928" y2="483.85" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="72" y1="322.34" x2="928" y2="322.34" stroke="#1c2330" stroke-width="1" stroke-dasharray="4 6"/>
+  </g>
+  <g id="structures">
+    <rect x="185.06" y="-162.19" width="209.96" height="290.72" rx="3" fill="#252c38" stroke="#64748b" stroke-width="1.8"/>
+    <text x="290.04" y="-13.83" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">West Multi-Level</text>
+    <rect x="508.08" y="-178.34" width="193.81" height="339.17" rx="3" fill="#252c38" stroke="#64748b" stroke-width="1.8"/>
+    <text x="604.99" y="-5.75" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">East Warehouse</text>
+    <rect x="395.02" y="-49.13" width="113.06" height="48.45" rx="3" fill="#252c38" stroke="#64748b" stroke-width="1.8"/>
+    <text x="451.55" y="-21.9" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">Skybridge</text>
+    <rect x="588.83" y="209.28" width="161.51" height="113.06" rx="3" fill="#151922" stroke="#475569" stroke-width="1.8"/>
+    <text x="669.59" y="268.81" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#94a3b8">SE Crates</text>
+  </g>
+  <g id="objectives">
+    <circle cx="586.33" cy="480.86" r="24.23" fill="#14b8a6" fill-opacity="0.12" stroke="#14b8a6" stroke-width="1.5"/>
+    <text x="586.33" y="483.86" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#99f6e4">A</text>
+    <circle cx="512.27" cy="277.76" r="24.23" fill="#14b8a6" fill-opacity="0.12" stroke="#14b8a6" stroke-width="1.5"/>
+    <text x="512.27" y="280.76" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#99f6e4">B</text>
+  </g>
+  <g id="callouts">
+    <text x="586.33" y="480.86" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">ZONE A</text>
+    <text x="512.27" y="277.76" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">ZONE B</text>
+    <text x="604.98" y="403.09" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#fcd34d" opacity="0.88">WAREHOUSE</text>
+    <text x="346.57" y="386.94" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#cbd5e1" opacity="0.88">SNOW YARD</text>
+  </g>
+  <g id="hud-chrome">
+    <text x="24" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#e2e8f0">CROSSROADS STRIKE</text>
+    <text x="24" y="50" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748b">ID 270139493 · CONTROL · CLEAN-ROOM SCHEMATIC</text>
+    <g transform="translate(952, 42)">
+      <circle cx="0" cy="0" r="18" fill="#0f1726" stroke="#334155" stroke-width="1.5"/>
+      <polygon points="0,-12 5,4 0,0 -5,4" fill="#38bdf8"/>
+      <text x="0" y="13" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#94a3b8">N +Z</text>
+    </g>
+    <g transform="translate(24, 968)">
+      <line x1="0" y1="0" x2="80.75" y2="0" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="0" y1="-4" x2="0" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="80.75" y1="-4" x2="80.75" y2="4" stroke="#94a3b8" stroke-width="2"/>
+      <text x="88.75" y="4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#94a3b8">10m</text>
+    </g>
+  </g>
+</svg>

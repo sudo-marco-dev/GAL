@@ -1,0 +1,24 @@
+{
+  "name": "codm-replay-analytics",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=24.22.1"
+  },
+  "scripts": {
+    "test": "node ./node_modules/vitest/vitest.mjs run",
+    "typecheck": "node ./node_modules/typescript/bin/tsc -b",
+    "build": "node ./node_modules/typescript/bin/tsc -b && node -e \"import('node:fs').then(async fs=>{if(fs.existsSync('packages')||fs.existsSync('apps')){const cp=await import('node:child_process');const r=cp.spawnSync('npm',['run','build','--workspaces','--if-present'],{stdio:'inherit',shell:process.platform==='win32'});process.exit(r.status??1);}})\"",
+    "dev": "node tools/dev.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

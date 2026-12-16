@@ -1,0 +1,17 @@
+{
+  "playlistTags": {
+    "200101": { "mode": "snd", "displayName": "Search & Destroy" },
+    "201101": { "mode": "hardpoint", "displayName": "Hardpoint" },
+    "202101": { "mode": "control", "displayName": "Control" },
+    "210001": { "mode": "control", "displayName": "Control" },
+    "400002": { "mode": "snd", "displayName": "Search & Destroy" },
+    "400008": { "mode": "hardpoint", "displayName": "Hardpoint" },
+    "400032": { "mode": "hardpoint", "displayName": "Hardpoint" },
+    "106101": { "mode": "training", "displayName": "Training Range" }
+  },
+  "modeEnums": {
+    "3": { "mode": "hardpoint", "displayName": "Hardpoint" },
+    "4": { "mode": "control", "displayName": "Control" },
+    "5": { "mode": "snd", "displayName": "Search & Destroy" }
+  }
+}
