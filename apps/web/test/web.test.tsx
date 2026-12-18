@@ -172,6 +172,9 @@ function mockFetchJson(routes: Record<string, (init?: RequestInit, url?: string)
       });
     }
     const payload = await handler(init, url);
+    if (payload instanceof Response) {
+      return payload;
+    }
     return new Response(JSON.stringify(payload), {
       status: 200,
       headers: { "Content-Type": "application/json" },
@@ -2181,22 +2184,70 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
       expect(sv.getByText("BRV Lead")).toBeInTheDocument();
     });
 
-    // Dedicated PDF report presets (1-Page PDF vs Full PDF)
+    // Dedicated dark PDF server export + 501 browser-print fallback
+    const originalFetch = globalThis.fetch;
+    const pdfRequests: Array<{ preset: string; kind: string }> = [];
+    let simulateUnavailable = false;
+    const prevCreateUrl = URL.createObjectURL;
+    const prevRevokeUrl = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:mock-dark-pdf");
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
-    try {
-      fireEvent.click(screenView.getByRole("button", { name: /1-Page PDF/i }));
-      expect(printSpy).toHaveBeenCalledTimes(1);
-      const report1Page = within(container.querySelector(".print-report-sheet") as HTMLElement);
-      expect(report1Page.getByText(/1-PAGE EXECUTIVE SCRIM SHEET/i)).toBeInTheDocument();
-      expect(report1Page.getByText("SLAYER")).toBeInTheDocument();
 
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith("/api/analytics/debrief/pdf")) {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as { preset?: string; kind?: string };
+        pdfRequests.push({ preset: parsed.preset ?? "", kind: parsed.kind ?? "" });
+        if (simulateUnavailable) {
+          return new Response(
+            JSON.stringify({ code: "PDF_BROWSER_NOT_FOUND", error: "Headless Chrome not installed" }),
+            { status: 501, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response("%PDF-1.4 mock-dark-esports-pdf", {
+          status: 200,
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": `attachment; filename="AE-vs-BRV-${parsed.preset === "one_page" ? "1Page" : "Full"}.pdf"`,
+          },
+        });
+      }
+      return originalFetch(input, init);
+    });
+
+    try {
+      // Primary path: direct vector dark PDF download
+      fireEvent.click(screenView.getByRole("button", { name: /1-Page PDF/i }));
+      await waitFor(() => {
+        expect(pdfRequests).toContainEqual({ preset: "one_page", kind: "session" });
+        expect(clickSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(printSpy).not.toHaveBeenCalled();
+
+      // Fallback path when HTTP 501 PDF_BROWSER_NOT_FOUND occurs -> dark window.print() sheet
+      simulateUnavailable = true;
       fireEvent.click(screenView.getByRole("button", { name: /Full PDF/i }));
-      expect(printSpy).toHaveBeenCalledTimes(2);
+      await waitFor(() => {
+        expect(printSpy).toHaveBeenCalledTimes(1);
+      });
       const reportFull = within(container.querySelector(".print-report-sheet") as HTMLElement);
       expect(reportFull.getByText(/COMPREHENSIVE SCRIM & MATCH DEBRIEF/i)).toBeInTheDocument();
       expect(reportFull.getAllByText(/Cons & Focus Next Drills/i).length).toBeGreaterThan(0);
+
+      fireEvent.click(screenView.getByRole("button", { name: /1-Page PDF/i }));
+      await waitFor(() => {
+        expect(printSpy).toHaveBeenCalledTimes(2);
+      });
+      const report1Page = within(container.querySelector(".print-report-sheet") as HTMLElement);
+      expect(report1Page.getByText(/1-PAGE EXECUTIVE SCRIM SHEET/i)).toBeInTheDocument();
+      expect(report1Page.getByText("SLAYER")).toBeInTheDocument();
     } finally {
+      clickSpy.mockRestore();
       printSpy.mockRestore();
+      URL.createObjectURL = prevCreateUrl;
+      URL.revokeObjectURL = prevRevokeUrl;
     }
   });
 });

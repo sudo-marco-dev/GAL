@@ -954,6 +954,22 @@ describe("@codm/server API", () => {
     });
     expect(mDebriefOpp.statusCode).toBe(200);
     expect(mDebriefOpp.json().debrief.focusTeam).not.toBe(mDebriefUs.json().debrief.focusTeam);
+
+    // Dark-theme HTML & native PDF export test
+    const pdfRes = await app.inject({
+      method: "POST",
+      url: "/api/analytics/debrief/pdf",
+      payload: {
+        kind: "match",
+        preset: "one_page",
+        replayId: upCustom.json().id,
+      },
+    });
+    expect([200, 501]).toContain(pdfRes.statusCode);
+    if (pdfRes.statusCode === 200) {
+      expect(pdfRes.headers["content-type"]).toContain("application/pdf");
+      expect(pdfRes.rawPayload.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+    }
   });
 
   it("bulk-uploads multiple .bin files via POST /api/replays/upload-bulk, deduplicates, and isolates per-file errors", async () => {

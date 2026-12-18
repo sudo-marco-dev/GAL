@@ -32,11 +32,11 @@ function fmtOffset(sec: number | null): string {
 
 function roleBadgeClass(roleTag: string): string {
   const r = roleTag.toLowerCase();
-  if (r.includes("slayer")) return "bg-rose-50 text-rose-800 border-rose-300";
-  if (r.includes("anchor")) return "bg-sky-50 text-sky-800 border-sky-300";
-  if (r.includes("entry")) return "bg-amber-50 text-amber-800 border-amber-300";
-  if (r.includes("support") || r.includes("utility")) return "bg-emerald-50 text-emerald-800 border-emerald-300";
-  return "bg-slate-100 text-slate-800 border-slate-300";
+  if (r.includes("slayer")) return "bg-rose-500/15 text-rose-300 border-rose-500/40";
+  if (r.includes("anchor")) return "bg-sky-500/15 text-sky-300 border-sky-500/40";
+  if (r.includes("entry")) return "bg-amber-500/15 text-amber-300 border-amber-500/40";
+  if (r.includes("support") || r.includes("utility")) return "bg-emerald-500/15 text-emerald-300 border-emerald-500/40";
+  return "bg-slate-500/15 text-slate-300 border-slate-500/40";
 }
 
 function shortRole(roleTag: string): string {

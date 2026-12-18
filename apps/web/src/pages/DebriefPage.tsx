@@ -25,10 +25,13 @@ import {
 } from "../components/LoadingUI";
 import {
   createObjective,
+  DebriefPdfUnavailableError,
   deleteSessionReview,
+  downloadDebriefPdf,
   fetchDebriefSessions,
   fetchSessionDebrief,
   saveSessionReview,
+  triggerBlobDownload,
   type DebriefSessionItem,
   type DebriefSessionResponse,
   type SessionReviewRecord,
@@ -170,6 +173,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
       ? "one_page"
       : "full",
   );
+  const [exportingPdf, setExportingPdf] = useState<PdfReportPreset | null>(null);
   const [data, setData] = useState<DebriefSessionResponse | null>(null);
   const [expandedMaps, setExpandedMaps] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
@@ -320,17 +324,41 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
     }
   };
 
-  const handleExportPdf = (preset: PdfReportPreset) => {
-    flushSync(() => setPdfPreset(preset));
-    triggerDebriefPdfPrint(
-      buildPdfDocumentTitle({
-        preset,
+  const handleExportPdf = async (preset: PdfReportPreset) => {
+    setExportingPdf(preset);
+    setErrorMsg(null);
+    try {
+      const { blob, filename } = await downloadDebriefPdf({
         kind: "session",
-        label: data?.session?.date ?? data?.session?.label,
-        team: debrief?.focusTeamLabel,
-        opp: debrief?.opponentTeamLabel,
-      }),
-    );
+        preset,
+        sessionKey: selectedSessionKey || data?.sessionKey || undefined,
+        roomType: "custom",
+        focusPlayerId: focusPlayerId || undefined,
+        focusSide,
+      });
+      triggerBlobDownload(blob, filename);
+      setToastMsg(
+        `Exported ${preset === "one_page" ? "1-Page" : "Full"} dark PDF (${filename})`,
+      );
+      setTimeout(() => setToastMsg(null), 3500);
+    } catch (err) {
+      if (err instanceof DebriefPdfUnavailableError) {
+        flushSync(() => setPdfPreset(preset));
+        triggerDebriefPdfPrint(
+          buildPdfDocumentTitle({
+            preset,
+            kind: "session",
+            label: data?.session?.date ?? data?.session?.label,
+            team: debrief?.focusTeamLabel,
+            opp: debrief?.opponentTeamLabel,
+          }),
+        );
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to export PDF");
+      }
+    } finally {
+      setExportingPdf(null);
+    }
   };
 
   return (
@@ -354,23 +382,23 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
             {refreshing && !loading && <UpdatingBadge />}
             <button
               type="button"
-              disabled={!debrief || debrief.mapsCount === 0}
-              onClick={() => handleExportPdf("one_page")}
+              disabled={!debrief || debrief.mapsCount === 0 || exportingPdf !== null}
+              onClick={() => void handleExportPdf("one_page")}
               className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25 disabled:opacity-40"
-              title="Compressed 1-page A4 executive sheet with team summary and role-tagged player cards"
+              title="Download dark A4 1-page executive sheet with team summary and role-tagged player cards"
             >
               <Printer className="w-3.5 h-3.5 text-teal-300" />
-              1-Page PDF
+              {exportingPdf === "one_page" ? "Generating…" : "1-Page PDF"}
             </button>
             <button
               type="button"
-              disabled={!debrief || debrief.mapsCount === 0}
-              onClick={() => handleExportPdf("full")}
+              disabled={!debrief || debrief.mapsCount === 0 || exportingPdf !== null}
+              onClick={() => void handleExportPdf("full")}
               className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/[0.12] bg-[#171c25] text-slate-200 hover:text-white hover:border-teal-500/40 disabled:opacity-40"
-              title="Full compressed multi-page debrief PDF with complete team diagnostics, map log, and all player drills"
+              title="Download dark full multi-page debrief PDF with complete team diagnostics, map log, and all player drills"
             >
               <Printer className="w-3.5 h-3.5 text-teal-400" />
-              Full PDF
+              {exportingPdf === "full" ? "Generating…" : "Full PDF"}
             </button>
           </div>
         </div>

@@ -1501,3 +1501,69 @@ export async function saveSessionReview(body: {
 export async function deleteSessionReview(id: string): Promise<{ deleted: boolean; id: string }> {
   return requestJson(`/api/reviews/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
+
+export interface DebriefPdfRequest {
+  kind: "session" | "match";
+  preset: "one_page" | "full";
+  replayId?: string;
+  sessionKey?: string;
+  roomType?: "custom" | "ranked" | "training" | "all";
+  teamTag?: string;
+  rosterId?: string;
+  focusPlayerId?: string;
+  focusTeam?: number;
+  focusSide?: "us" | "opponent";
+  includeBots?: boolean;
+}
+
+export class DebriefPdfUnavailableError extends Error {
+  code: string;
+
+  constructor(message: string, code = "PDF_BROWSER_NOT_FOUND") {
+    super(message);
+    this.code = code;
+  }
+}
+
+export async function downloadDebriefPdf(
+  body: DebriefPdfRequest,
+): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch("/api/analytics/debrief/pdf", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let errCode = "";
+    let errMsg = `HTTP ${res.status} ${res.statusText}`;
+    try {
+      const json = (await res.json()) as { error?: string; code?: string };
+      if (json?.error) errMsg = json.error;
+      if (json?.code) errCode = json.code;
+    } catch {
+      // ignore non-json error response
+    }
+    if (res.status === 501 || errCode === "PDF_BROWSER_NOT_FOUND") {
+      throw new DebriefPdfUnavailableError(errMsg, errCode || "PDF_BROWSER_NOT_FOUND");
+    }
+    throw new Error(errMsg);
+  }
+  const disp = res.headers.get("Content-Disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disp);
+  const filename =
+    match?.[1] ??
+    `codm-${body.kind}-${body.preset === "one_page" ? "1page" : "full"}-debrief.pdf`;
+  const blob = await res.blob();
+  return { blob, filename };
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
