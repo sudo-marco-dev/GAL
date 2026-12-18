@@ -411,6 +411,41 @@ describe("@codm/replay-parser", () => {
       const other = parseReplay(buildSyntheticReplay({ sessionId: 222n, mapId: 268500997, modeEnum: 5, playlistTag: 200101 }));
       expect(() => mergePovReplays([base, other])).toThrow(ReplayDecodeError);
     });
+
+    it("merges unsorted/dense out-of-range secondary ticks cleanly without <99ms duplicates", () => {
+      const primary = parseReplay(buildSyntheticReplay({ sessionId: 901n, mapId: 269549592 }));
+      const secondary = parseReplay(buildSyntheticReplay({ sessionId: 901n, mapId: 269549592 }));
+      primary.meta.povPlayerIds = ["p1"];
+      primary.players = [
+        { id: "p1", entityId: 1, ign: "P1", team: 0, slot: 0, isPov: true, weaponLoadouts: [], stats: { kills: 1, deaths: 0, assists: 0, score: 100, damage: 100, objectiveTicks: 0 } },
+        { id: "p2", entityId: 2, ign: "P2", team: 0, slot: 1, isPov: false, weaponLoadouts: [], stats: { kills: 0, deaths: 0, assists: 0, score: 0, damage: 0, objectiveTicks: 0 } },
+      ];
+      primary.events = [{ tMs: 1000, type: "kill", actorId: "p1", targetId: "p2", weaponId: 10141001, team: 0 }];
+      primary.ticks = [
+        { tMs: 5000, entities: [{ playerId: "p1", x: 0, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true }] },
+      ];
+      secondary.meta.povPlayerIds = ["p2"];
+      secondary.players = [
+        { id: "p1", entityId: 1, ign: "P1", team: 0, slot: 0, isPov: false, weaponLoadouts: [], stats: { kills: 1, deaths: 0, assists: 0, score: 100, damage: 100, objectiveTicks: 0 } },
+        { id: "p2", entityId: 2, ign: "P2", team: 0, slot: 1, isPov: true, weaponLoadouts: [], stats: { kills: 2, deaths: 0, assists: 0, score: 200, damage: 200, objectiveTicks: 0 } },
+      ];
+      secondary.events = [{ tMs: 1000, type: "kill", actorId: "p1", targetId: "p2", weaponId: 10141001, team: 0 }];
+      // Out-of-order + dense (>5s beyond primary end) secondary ticks
+      secondary.ticks = [
+        { tMs: 9000, entities: [{ playerId: "p2", x: 9, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true }] },
+        { tMs: 7050, entities: [{ playerId: "p2", x: 7, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true }] },
+        { tMs: 7000, entities: [{ playerId: "p2", x: 7, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true }] },
+        { tMs: 8500, entities: [{ playerId: "p2", x: 8, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true }] },
+      ];
+
+      const merged = mergePovReplays([primary, secondary]);
+      const tMsList = merged.ticks.map((t) => t.tMs);
+      expect(tMsList).toEqual([...tMsList].sort((a, b) => a - b));
+      for (let i = 1; i < tMsList.length; i++) {
+        expect(tMsList[i] - tMsList[i - 1]).toBeGreaterThan(99);
+      }
+      expect(tMsList).toEqual([5000, 7000, 8500, 9000]);
+    });
   });
 
   describe("error handling, regions, unpacker & registries", () => {

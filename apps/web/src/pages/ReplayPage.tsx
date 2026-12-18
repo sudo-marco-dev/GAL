@@ -355,9 +355,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
     [analytics],
   );
 
-  // Default selectedPlayerId & swapTeams cleanly whenever a new replay loads
+  // Default selectedPlayerId & manual swapTeams cleanly whenever a new replay loads
   const loadedHash = detail?.replay.meta.replayHash;
-  const loadedFocusTeam = detail?.summary.focusTeam;
   useEffect(() => {
     if (!detail?.replay) return;
     const pov =
@@ -366,9 +365,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
       ) ?? detail.replay.players.find((p) => !p.isSpectator);
     setSelectedPlayerId(pov?.id ?? null);
     setFollowedPlayerId(null);
-    const initialFocus = loadedFocusTeam ?? pov?.team ?? 0;
-    setSwapTeams(initialFocus === 1);
-  }, [loadedHash, loadedFocusTeam]);
+    setSwapTeams(false);
+  }, [loadedHash]);
 
   const smoothCache = useMemo(
     () => (detail?.replay ? buildSmoothMotionTracks(detail.replay) : null),
@@ -400,7 +398,12 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
     if (!detail?.replay) {
       return { us: [] as string[], opp: [] as string[], slotByPlayerId: new Map<string, number>() };
     }
-    const leftTeam: TeamId = swapTeams ? 1 : 0;
+    const baseUs: TeamId =
+      detail.summary.focusTeam ??
+      detail.replay.players.find((p) => !p.isSpectator && (detail.replay.meta.povPlayerIds.includes(p.id) || p.isPov))
+        ?.team ??
+      0;
+    const leftTeam: TeamId = swapTeams ? (baseUs === 0 ? 1 : 0) : baseUs;
     const rightTeam: TeamId = leftTeam === 0 ? 1 : 0;
     const bySlot = (a: { slot: number; ign: string }, b: { slot: number; ign: string }) =>
       a.slot - b.slot || a.ign.localeCompare(b.ign);
@@ -411,7 +414,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
     us.forEach((pid, idx) => slotByPlayerId.set(pid, idx + 1));
     opp.forEach((pid, idx) => slotByPlayerId.set(pid, idx + 1));
     return { us, opp, slotByPlayerId };
-  }, [detail?.replay, swapTeams]);
+  }, [detail?.replay, detail?.summary.focusTeam, swapTeams]);
 
   const gunfightStatsByPlayer = useMemo(
     () =>
@@ -485,15 +488,22 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
     return out;
   }, [detail?.replay]);
 
+  const usTeamId: TeamId =
+    detail?.summary.focusTeam ??
+    detail?.replay.players.find((p) => !p.isSpectator && (detail.replay.meta.povPlayerIds.includes(p.id) || p.isPov))
+      ?.team ??
+    0;
+  const oppTeamId: TeamId = usTeamId === 0 ? 1 : 0;
+
   const filteredStuffEvents = useMemo(() => {
     if (!utilityAnalysis) return [];
     return utilityAnalysis.events.filter((ev) => {
-      if (stuffFilter === "t0") return ev.team === 0;
-      if (stuffFilter === "t1") return ev.team === 1;
+      if (stuffFilter === "t0") return ev.team === usTeamId;
+      if (stuffFilter === "t1") return ev.team === oppTeamId;
       if (stuffFilter === "wasted") return ev.impact === "Wasted" || ev.impact === "Intercepted";
       return true;
     });
-  }, [utilityAnalysis, stuffFilter]);
+  }, [utilityAnalysis, stuffFilter, usTeamId, oppTeamId]);
 
   if (loading) {
     const stageRows = [
@@ -841,6 +851,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               liveStartMs={replay.meta.liveStartMs ?? 0}
               targetScore={broadcastIndex.matchTargetScore}
               modeLabel={formatModeLabel(replay.meta.mode)}
+              usTeam={usTeam}
               swapTeams={swapTeams}
               selectedPlayerId={selectedPlayerId}
               onSelectPlayer={(pid) => setSelectedPlayerId(pid)}
@@ -1134,11 +1145,11 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                             <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
                               {formatClockMs(ev.tMs)}
                             </span>
-                            <span className={`truncate font-medium ${killer?.team === 1 ? "text-rose-400" : "text-teal-400"}`}>
+                            <span className={`truncate font-medium ${killer?.team === usTeam ? "text-teal-400" : "text-rose-400"}`}>
                               {killer?.ign ?? "?"}
                             </span>
                             <span className="text-slate-500">›</span>
-                            <span className={`truncate font-medium ${victim?.team === 1 ? "text-rose-400" : "text-teal-400"}`}>
+                            <span className={`truncate font-medium ${victim?.team === usTeam ? "text-teal-400" : "text-rose-400"}`}>
                               {victim?.ign ?? "?"}
                             </span>
                             {wName && <span className="text-[10px] font-mono text-slate-400 truncate">({wName})</span>}
@@ -1180,9 +1191,9 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                       <div className="rounded border border-white/10 bg-[#0b0d11] p-2.5 flex justify-between font-mono tabular-nums text-[11px]">
                         <span>
                           Hill Time:{" "}
-                          <span className="text-teal-400">{Math.round(analytics.hardpoint.totalHillTimeMs[0] / 1000)}s</span>
+                          <span className="text-teal-400">{Math.round(analytics.hardpoint.totalHillTimeMs[usTeam] / 1000)}s</span>
                           {" vs "}
-                          <span className="text-rose-400">{Math.round(analytics.hardpoint.totalHillTimeMs[1] / 1000)}s</span>
+                          <span className="text-rose-400">{Math.round(analytics.hardpoint.totalHillTimeMs[oppTeam] / 1000)}s</span>
                         </span>
                         <span className="text-amber-300">
                           Contested {Math.round(analytics.hardpoint.totalContestedMs / 1000)}s
@@ -1203,8 +1214,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                           </div>
                           <div className="flex justify-between font-mono tabular-nums text-[11px] text-slate-400">
                             <span>
-                              Pts: <span className="text-teal-400">{rot.pointsScored[0]}</span>–
-                              <span className="text-rose-400">{rot.pointsScored[1]}</span>
+                              Pts: <span className="text-teal-400">{rot.pointsScored[usTeam]}</span>–
+                              <span className="text-rose-400">{rot.pointsScored[oppTeam]}</span>
                             </span>
                             <span>
                               Spawns: {rot.spawnsHeldTeam !== null ? `T${rot.spawnsHeldTeam + 1}` : "Split"}
@@ -1226,8 +1237,12 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                           <span className="font-semibold text-slate-100">
                             {rnd.label} · {rnd.outcome}
                           </span>
-                          <span className={rnd.winnerTeam === 0 ? "text-teal-400" : "text-rose-400"}>
-                            {rnd.winnerTeam !== undefined ? `T${rnd.winnerTeam + 1} Win` : "—"}
+                          <span className={rnd.winnerTeam === usTeam ? "text-teal-400" : "text-rose-400"}>
+                            {rnd.winnerTeam !== undefined
+                              ? rnd.winnerTeam === usTeam
+                                ? `Us (T${rnd.winnerTeam + 1}) Win`
+                                : `Opp (T${rnd.winnerTeam + 1}) Win`
+                              : "—"}
                           </span>
                         </div>
                         {rnd.firstBlood && (
@@ -1759,7 +1774,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                       {debrief.ratingSummary.players.map((rp) => (
                         <tr key={rp.playerId} className="hover:bg-white/[0.02]">
                           <td className="px-4 py-2 text-slate-500">{rp.rank}</td>
-                          <td className={`px-4 py-2 font-sans font-medium ${rp.team === 0 ? "text-teal-300" : "text-rose-300"}`}>
+                          <td className={`px-4 py-2 font-sans font-medium ${rp.team === usTeam ? "text-teal-300" : "text-rose-300"}`}>
                             {rp.ign}
                           </td>
                           <td className="px-4 py-2 text-right text-slate-200">
@@ -1876,13 +1891,14 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-3">
                     <div className="font-semibold text-slate-100">Why You Died &amp; Shot Precision (0x06)</div>
                     <div className="grid grid-cols-2 gap-2 font-mono">
-                      {[0, 1].map((t) => {
-                        const ts = analytics.gunfights.teams[t as 0 | 1];
+                      {([usTeam, oppTeam] as const).map((t) => {
+                        const ts = analytics.gunfights.teams[t];
                         if (!ts) return null;
+                        const isUsCol = t === usTeam;
                         return (
                           <div key={t} className="rounded border border-white/10 bg-[#0b0d11] p-2.5 space-y-1">
-                            <div className={t === 0 ? "text-teal-400 font-semibold font-sans" : "text-rose-400 font-semibold font-sans"}>
-                              {t === 0 ? "Us (Team 1)" : "Opponent (Team 2)"}
+                            <div className={isUsCol ? "text-teal-400 font-semibold font-sans" : "text-rose-400 font-semibold font-sans"}>
+                              {isUsCol ? `Us (Team ${t + 1})` : `Opponent (Team ${t + 1})`}
                             </div>
                             <div className="text-[11px] text-slate-300">
                               Shots Hit: {ts.shotsHit ?? 0} · HS: {ts.headshotPct ?? 0}%
@@ -1910,8 +1926,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-slate-100">Spawn Relay BETA</span>
                       <span className="font-mono text-[11px] text-slate-400">
-                        Spawn Favor: <span className="text-teal-400">{analytics.spawnRelay.spawnsFavorPct[0]}%</span> vs{" "}
-                        <span className="text-rose-400">{analytics.spawnRelay.spawnsFavorPct[1]}%</span>
+                        Spawn Favor: <span className="text-teal-400">{analytics.spawnRelay.spawnsFavorPct[usTeam]}%</span> vs{" "}
+                        <span className="text-rose-400">{analytics.spawnRelay.spawnsFavorPct[oppTeam]}%</span>
                       </span>
                     </div>
                     <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
@@ -1922,15 +1938,15 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                         </div>
                       </div>
                       <div className="rounded border border-white/10 bg-[#0b0d11] p-2">
-                        <div className="text-slate-500 font-sans">Flips Held (T1/T2)</div>
+                        <div className="text-slate-500 font-sans">Flips Held (Us/Opp)</div>
                         <div className="text-amber-300 mt-0.5">
-                          {analytics.spawnRelay.teamHeldFlipCounts[0]} / {analytics.spawnRelay.teamHeldFlipCounts[1]}
+                          {analytics.spawnRelay.teamHeldFlipCounts[usTeam]} / {analytics.spawnRelay.teamHeldFlipCounts[oppTeam]}
                         </div>
                       </div>
                       <div className="rounded border border-white/10 bg-[#0b0d11] p-2">
-                        <div className="text-slate-500 font-sans">Flips Open (T1/T2)</div>
+                        <div className="text-slate-500 font-sans">Flips Open (Us/Opp)</div>
                         <div className="text-slate-200 mt-0.5">
-                          {analytics.spawnRelay.teamOpenFlipCounts[0]} / {analytics.spawnRelay.teamOpenFlipCounts[1]}
+                          {analytics.spawnRelay.teamOpenFlipCounts[usTeam]} / {analytics.spawnRelay.teamOpenFlipCounts[oppTeam]}
                         </div>
                       </div>
                     </div>
@@ -1945,7 +1961,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                           >
                             <span>
                               <span className="text-slate-500 mr-1.5">{formatClockMs(fl.tMs)}</span>
-                              <span className={fl.team === 0 ? "text-teal-300" : "text-rose-300"}>{fl.playerIgn}</span>{" "}
+                              <span className={fl.team === usTeam ? "text-teal-300" : "text-rose-300"}>{fl.playerIgn}</span>{" "}
                               ({fl.fromSide}→{fl.toSide})
                             </span>
                             <span className={fl.attribution === "held" ? "text-amber-300" : "text-slate-400"}>

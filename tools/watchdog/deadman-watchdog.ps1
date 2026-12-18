@@ -1,35 +1,61 @@
 <#
 .SYNOPSIS
-    Deadman's switch watchdog for unattended Project NER runs (PowerShell 5.1 compatible).
+    Deadman's switch watchdog for unattended Project NER / Antigravity runs (PowerShell 5.1 compatible).
 
 .DESCRIPTION
-    Polls workspace worker processes via Get-CimInstance Win32_Process, workspace file
-    modification times, optional heartbeat file mtime, and optional Win32 GetLastInputInfo
-    user input. When all activity signals remain idle for -IdleTimeoutSeconds, safely
-    closes non-system user GUI apps (excluding self and ancestor chain) and executes
-    Stop-Computer -Force (with shutdown.exe /s /f /t 0 fallback).
+    Monitors BOTH workspace activity and Antigravity's live conversation/quota state:
+      1. Antigravity main prompt & descendant subagent tree (conversation_summaries.db,
+         conversations/<id>.db steps, brain/<id>/transcript.jsonl, and %APPDATA%/Antigravity/logs).
+      2. Active worker processes (matching workspace OR descending from language_server*,
+         excluding self, ancestor/descendant watchdog PIDs, and persistent idle MCP servers).
+      3. Workspace file modification times (excluding watchdog logs/state, .git, node_modules).
+      4. Optional heartbeat file mtime and optional Win32 GetLastInputInfo user input.
+
+    Triggers safe force-close of non-system user GUI apps + Windows shutdown when:
+      - Quota exhaustion is detected and all runs stay idle for -QuotaGraceSeconds, OR
+      - The main prompt & all subagents finish and stay idle for -PromptFinishedGraceSeconds, OR
+      - All monitored activity remains idle for fallback -IdleTimeoutSeconds.
 #>
 [CmdletBinding()]
 param(
     [string]$WorkspacePath = "f:\Coding_&_Projects\Workspaces\project NER",
+    [string]$AntigravityDir = "",
+    [string]$TargetConversationId = "auto",
     [int]$IdleTimeoutSeconds = 900,
+    [int]$PromptFinishedGraceSeconds = 120,
+    [int]$QuotaGraceSeconds = 90,
     [int]$PollIntervalSeconds = 30,
+    [int]$ShutdownDelaySeconds = 15,
+    [int]$HumanInputGraceSeconds = 90,
     [string]$LogPath = "tools/watchdog/logs/watchdog.log",
     [string]$HeartbeatFile = "tools/watchdog/logs/heartbeat.txt",
+    [string]$PythonExe = "",
+    [string]$AppDataLogsDir = "",
     [int]$MaxIterations = 0,
     [switch]$DryRun,
-    [switch]$CheckUserInput
+    [switch]$CheckUserInput,
+    [switch]$DisableAntigravityProbe
 )
 
 $ErrorActionPreference = "SilentlyContinue"
 
 if ($IdleTimeoutSeconds -lt 1) { $IdleTimeoutSeconds = 1 }
+if ($PromptFinishedGraceSeconds -lt 1) { $PromptFinishedGraceSeconds = 1 }
+if ($QuotaGraceSeconds -lt 1) { $QuotaGraceSeconds = 1 }
 if ($PollIntervalSeconds -lt 1) { $PollIntervalSeconds = 1 }
+if ($ShutdownDelaySeconds -lt 0) { $ShutdownDelaySeconds = 0 }
+if ($HumanInputGraceSeconds -lt 1) { $HumanInputGraceSeconds = 1 }
 
-# Normalize workspace, log, and heartbeat paths
 try {
     $WorkspacePath = [System.IO.Path]::GetFullPath($WorkspacePath)
 } catch {}
+
+if (-not $AntigravityDir) {
+    $AntigravityDir = Join-Path $env:USERPROFILE ".gemini\antigravity"
+}
+if (-not $AppDataLogsDir) {
+    $AppDataLogsDir = Join-Path $env:APPDATA "Antigravity\logs"
+}
 
 if ([System.IO.Path]::IsPathRooted($LogPath)) {
     $ResolvedLogPath = [System.IO.Path]::GetFullPath($LogPath)
@@ -57,11 +83,35 @@ if (-not (Test-Path $StateDir)) {
 $PidFile = Join-Path $StateDir "watchdog.pid"
 $StatusFile = Join-Path $StateDir "status.json"
 $PauseFile = Join-Path $StateDir "PAUSE"
+$ProbeScript = Join-Path $PSScriptRoot "antigravity_probe.py"
 
 $RepoLogsDir = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "logs"))
 $RepoStateDir = [System.IO.Path]::GetFullPath($StateDir)
 $WsLogsDir = [System.IO.Path]::GetFullPath((Join-Path $WorkspacePath "tools\watchdog\logs"))
 $WsStateDir = [System.IO.Path]::GetFullPath((Join-Path $WorkspacePath "tools\watchdog\state"))
+
+function Resolve-PythonExecutable {
+    param([string]$Requested)
+    if ($Requested -and (Test-Path $Requested)) {
+        return $Requested
+    }
+    $cmd = Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cmd -and $cmd.Source -and (Test-Path $cmd.Source)) {
+        return $cmd.Source
+    }
+    $fallbacks = @(
+        (Join-Path $env:LOCALAPPDATA "Python\PythonCore-3.14-64\python.exe"),
+        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python314\python.exe"),
+        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe"),
+        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\python.exe")
+    )
+    foreach ($f in $fallbacks) {
+        if ($f -and (Test-Path $f)) { return $f }
+    }
+    return ""
+}
+
+$ResolvedPythonExe = Resolve-PythonExecutable -Requested $PythonExe
 
 if ($CheckUserInput -and -not ("WatchdogUserInput" -as [type])) {
     $idleInputSource = @"
@@ -110,25 +160,46 @@ function Write-StatusSnapshot {
         [string]$State,
         [datetime]$StartedAt,
         [double]$IdleElapsedSec,
+        [int]$RequiredSec,
+        [string]$TriggerType,
+        [string]$TriggerDetail,
         [string[]]$ActiveReasons,
-        [string[]]$WouldCloseApps
+        [string[]]$WouldCloseApps,
+        [object]$Probe
     )
     $payload = [ordered]@{
-        pid                = $PID
-        state              = $State
-        dryRun             = [bool]$DryRun
-        workspacePath      = $WorkspacePath
-        logPath            = $ResolvedLogPath
-        idleTimeoutSeconds = $IdleTimeoutSeconds
-        pollIntervalSeconds = $PollIntervalSeconds
-        checkUserInput     = [bool]$CheckUserInput
-        startedAt          = $StartedAt.ToString("o")
-        idleElapsedSec     = [math]::Round($IdleElapsedSec, 2)
-        activeReasons      = $ActiveReasons
-        wouldCloseApps     = $WouldCloseApps
-        updatedAt          = (Get-Date).ToString("o")
+        pid                        = $PID
+        state                      = $State
+        dryRun                     = [bool]$DryRun
+        workspacePath              = $WorkspacePath
+        antigravityDir             = $AntigravityDir
+        targetConversationId       = if ($Probe -and $Probe.targetConversationId) { $Probe.targetConversationId } else { $TargetConversationId }
+        targetTitle                = if ($Probe) { $Probe.targetTitle } else { $null }
+        conversationStatus         = if ($Probe) { $Probe.rootStatus } else { $null }
+        notFullyIdle               = if ($Probe) { $Probe.rootNotFullyIdle } else { $null }
+        treeSize                   = if ($Probe) { $Probe.treeSize } else { 0 }
+        quotaDetected              = if ($Probe) { [bool]$Probe.quotaDetected } else { $false }
+        quotaEvidence              = if ($Probe) { $Probe.quotaEvidence } else { $null }
+        promptFinished             = if ($Probe) { [bool]$Probe.promptFinished } else { $false }
+        finishKind                 = if ($Probe) { $Probe.finishKind } else { $null }
+        triggerType                = $TriggerType
+        triggerDetail              = $TriggerDetail
+        idleElapsedSec             = [math]::Round($IdleElapsedSec, 2)
+        requiredSeconds            = $RequiredSec
+        countdownRemainingSec      = [math]::Round([math]::Max(0.0, ($RequiredSec - $IdleElapsedSec)), 1)
+        idleTimeoutSeconds         = $IdleTimeoutSeconds
+        promptFinishedGraceSeconds = $PromptFinishedGraceSeconds
+        quotaGraceSeconds          = $QuotaGraceSeconds
+        pollIntervalSeconds        = $PollIntervalSeconds
+        shutdownDelaySeconds       = $ShutdownDelaySeconds
+        checkUserInput             = [bool]$CheckUserInput
+        logPath                    = $ResolvedLogPath
+        startedAt                  = $StartedAt.ToString("o")
+        activeReasons              = $ActiveReasons
+        wouldCloseApps             = $WouldCloseApps
+        updatedAt                  = (Get-Date).ToString("o")
     }
-    $payload | ConvertTo-Json -Depth 4 | Set-Content -Path $StatusFile -Encoding UTF8
+    $payload | ConvertTo-Json -Depth 5 | Set-Content -Path $StatusFile -Encoding UTF8
 }
 
 function Get-AncestorPidSet {
@@ -154,6 +225,39 @@ function Get-AncestorPidSet {
     return $excluded
 }
 
+function Get-DescendantPidSet {
+    param(
+        [int[]]$RootPids,
+        [object[]]$AllCimProcesses
+    )
+    $childrenMap = @{}
+    foreach ($p in $AllCimProcesses) {
+        $ppid = [int]$p.ParentProcessId
+        if (-not $childrenMap.ContainsKey($ppid)) {
+            $childrenMap[$ppid] = New-Object 'System.Collections.Generic.List[int]'
+        }
+        $childrenMap[$ppid].Add([int]$p.ProcessId)
+    }
+
+    $set = New-Object 'System.Collections.Generic.HashSet[int]'
+    $queue = New-Object 'System.Collections.Generic.Queue[int]'
+    foreach ($rp in $RootPids) {
+        $queue.Enqueue($rp)
+    }
+    while ($queue.Count -gt 0) {
+        $cur = $queue.Dequeue()
+        if ($childrenMap.ContainsKey($cur)) {
+            foreach ($ch in $childrenMap[$cur]) {
+                if (-not $set.Contains($ch)) {
+                    [void]$set.Add($ch)
+                    $queue.Enqueue($ch)
+                }
+            }
+        }
+    }
+    return $set
+}
+
 function Test-IsPersistentIdeOrMcpProcess {
     param(
         [string]$Name,
@@ -173,6 +277,7 @@ function Test-IsPersistentIdeOrMcpProcess {
         "arm-watchdog.ps1",
         "watchdog-status.ps1",
         "disarm-watchdog.ps1",
+        "antigravity_probe.py",
         "agy-fast\dist\mcp-server.mjs",
         "agy-fast/dist/mcp-server.mjs",
         "@supabase\mcp-server-supabase",
@@ -202,6 +307,13 @@ function Get-ActiveWorkerProcesses {
     $wsFwdPattern = [regex]::Escape($wsNorm.Replace('\', '/'))
     $isProjectNerWorkspace = ($wsNorm -match '(?i)project NER$')
 
+    $lsRootPids = @($AllCimProcesses | Where-Object { $_.Name -like "language_server*" } | ForEach-Object { [int]$_.ProcessId })
+    $lsDescendants = if ($lsRootPids.Count -gt 0) {
+        Get-DescendantPidSet -RootPids $lsRootPids -AllCimProcesses $AllCimProcesses
+    } else {
+        New-Object 'System.Collections.Generic.HashSet[int]'
+    }
+
     $workerExes = @(
         "node.exe", "python.exe", "python3.exe", "adb.exe",
         "pwsh.exe", "powershell.exe", "cmd.exe", "esbuild.exe",
@@ -222,8 +334,9 @@ function Get-ActiveWorkerProcesses {
 
         $matchesWorkspace = ($cmd -match $wsBackPattern) -or ($cmd -match $wsFwdPattern)
         $matchesProjectTools = $isProjectNerWorkspace -and ($cmd -match $projectCmdPattern)
+        $isAgentShellChild = $lsDescendants.Contains($procId)
 
-        if ($matchesWorkspace -or $matchesProjectTools) {
+        if ($matchesWorkspace -or $matchesProjectTools -or $isAgentShellChild) {
             $active.Add("$name($procId)")
         }
     }
@@ -237,7 +350,7 @@ function Get-NewestWorkspaceWriteUtc {
         return $latest
     }
 
-    $skipDirs = @(".git", "node_modules")
+    $skipDirs = @(".git", "node_modules", "dist", "dist-types", ".vite")
     $stack = New-Object 'System.Collections.Generic.Stack[string]'
     $stack.Push($WorkspacePath)
 
@@ -272,6 +385,26 @@ function Get-NewestWorkspaceWriteUtc {
     return $latest
 }
 
+function Invoke-AntigravityProbe {
+    param([double]$WindowSec)
+    if ($DisableAntigravityProbe -or -not $ResolvedPythonExe -or -not (Test-Path $ProbeScript)) {
+        return $null
+    }
+    try {
+        $raw = & $ResolvedPythonExe $ProbeScript `
+            --antigravity-dir $AntigravityDir `
+            --workspace $WorkspacePath `
+            --target-id $TargetConversationId `
+            --window-sec ([math]::Round($WindowSec, 1)) `
+            --appdata-logs-dir $AppDataLogsDir 2>$null
+        if (-not $raw) { return $null }
+        $jsonText = ($raw -join "`n")
+        return ($jsonText | ConvertFrom-Json)
+    } catch {
+        return $null
+    }
+}
+
 function Get-FilteredGuiApps {
     param(
         [System.Collections.Generic.HashSet[int]]$ExcludedPids
@@ -279,7 +412,8 @@ function Get-FilteredGuiApps {
     $criticalSystemProcs = @(
         "explorer", "dwm", "csrss", "wininit", "winlogon",
         "services", "lsass", "smss", "svchost", "System",
-        "Idle", "conhost"
+        "Idle", "conhost", "StartMenuExperienceHost",
+        "ShellExperienceHost", "SearchHost"
     )
 
     $candidates = @()
@@ -308,10 +442,12 @@ if (-not $DryRun) {
 
 $StartedAt = Get-Date
 $IdleStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-$ActivityWindowSec = $PollIntervalSeconds * 2
+$ActivityWindowSec = [math]::Max(15, ($PollIntervalSeconds * 2))
+$ProbeWindowSec = [math]::Min(60, [math]::Max(15, $PollIntervalSeconds))
+$PrevProbeFingerprint = $null
 
-Write-WatchdogLog "Watchdog started (PID=$PID, DryRun=$DryRun, WorkspacePath='$WorkspacePath', IdleTimeoutSeconds=$IdleTimeoutSeconds, PollIntervalSeconds=$PollIntervalSeconds, MaxIterations=$MaxIterations, CheckUserInput=$CheckUserInput)" "INFO"
-Write-StatusSnapshot -State "monitoring" -StartedAt $StartedAt -IdleElapsedSec 0 -ActiveReasons @("startup") -WouldCloseApps @()
+Write-WatchdogLog "Watchdog started (PID=$PID, DryRun=$DryRun, TargetConversationId='$TargetConversationId', WorkspacePath='$WorkspacePath', PromptFinishedGraceSeconds=$PromptFinishedGraceSeconds, QuotaGraceSeconds=$QuotaGraceSeconds, IdleTimeoutSeconds=$IdleTimeoutSeconds, PollIntervalSeconds=$PollIntervalSeconds, ShutdownDelaySeconds=$ShutdownDelaySeconds, CheckUserInput=$CheckUserInput, PythonExe='$ResolvedPythonExe')" "INFO"
+Write-StatusSnapshot -State "monitoring" -StartedAt $StartedAt -IdleElapsedSec 0 -RequiredSec $IdleTimeoutSeconds -TriggerType "none" -TriggerDetail "Watchdog initialized" -ActiveReasons @("startup") -WouldCloseApps @() -Probe $null
 
 $Iteration = 0
 try {
@@ -326,15 +462,36 @@ try {
             $activeReasons.Add("pause_file")
         }
 
-        # 1. Inspect processes via Get-CimInstance Win32_Process (PS 5.1 safe)
+        # 1. Query Antigravity conversation tree, completion, and quota state
+        $probe = Invoke-AntigravityProbe -WindowSec $ProbeWindowSec
+        if ($probe -and $probe.ok) {
+            if ($probe.anyRunning) {
+                $activeIds = if ($probe.activeConversationIds) { ($probe.activeConversationIds -join ",") } else { $probe.targetConversationId }
+                $activeReasons.Add("antigravity_running:$activeIds")
+            }
+            if ($probe.recentAntigravityActivity) {
+                $activeReasons.Add("antigravity_recent:$($probe.recentActivityAgeSec)s")
+            }
+            if ($null -ne $PrevProbeFingerprint -and $probe.fingerprint -ne $PrevProbeFingerprint) {
+                $activeReasons.Add("antigravity_state_changed")
+            }
+            $PrevProbeFingerprint = $probe.fingerprint
+        }
+
+        # 2. Inspect processes via Get-CimInstance Win32_Process (excluding self, ancestors, and watchdog children)
         $allCimProcs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
-        $excludedPids = Get-AncestorPidSet -StartPid $PID -AllCimProcesses $allCimProcs
+        $ancestorPids = Get-AncestorPidSet -StartPid $PID -AllCimProcesses $allCimProcs
+        $childPids = Get-DescendantPidSet -RootPids @($PID) -AllCimProcesses $allCimProcs
+        $excludedPids = New-Object 'System.Collections.Generic.HashSet[int]'
+        foreach ($x in $ancestorPids) { [void]$excludedPids.Add($x) }
+        foreach ($x in $childPids) { [void]$excludedPids.Add($x) }
+
         $activeWorkers = @(Get-ActiveWorkerProcesses -AllCimProcesses $allCimProcs -ExcludedPids $excludedPids)
         foreach ($w in $activeWorkers) {
             $activeReasons.Add("worker:$w")
         }
 
-        # 2. Check newest LastWriteTime across workspace files (excluding watchdog logs, .git, node_modules)
+        # 3. Check newest LastWriteTime across workspace files
         $newestWsUtc = Get-NewestWorkspaceWriteUtc
         if ($newestWsUtc -gt [datetime]::MinValue) {
             $wsAgeSec = ($nowUtc - $newestWsUtc).TotalSeconds
@@ -343,7 +500,7 @@ try {
             }
         }
 
-        # 3. Check optional HeartbeatFile mtime
+        # 4. Check optional HeartbeatFile mtime
         if ($ResolvedHeartbeatFile -and (Test-Path $ResolvedHeartbeatFile)) {
             $hbUtc = [System.IO.File]::GetLastWriteTimeUtc($ResolvedHeartbeatFile)
             $hbAgeSec = ($nowUtc - $hbUtc).TotalSeconds
@@ -352,19 +509,42 @@ try {
             }
         }
 
-        # 4. Optional Win32 GetLastInputInfo user input check
+        # 5. Optional Win32 GetLastInputInfo user input check
         if ($CheckUserInput) {
             $userIdleSec = [WatchdogUserInput]::GetIdleSeconds()
-            if ($userIdleSec -lt $ActivityWindowSec) {
+            if ($userIdleSec -lt $HumanInputGraceSeconds) {
                 $activeReasons.Add(("user_input:{0:N1}s" -f $userIdleSec))
+            }
+        }
+
+        # Determine active shutdown trigger & required confirmation grace window
+        $triggerType = "idle_timeout"
+        $requiredSec = $IdleTimeoutSeconds
+        $triggerDetail = "Workspace, Antigravity, and workers idle"
+
+        if ($probe -and $probe.ok) {
+            if ($probe.quotaDetected) {
+                $triggerType = "quota_exhausted"
+                $requiredSec = $QuotaGraceSeconds
+                $triggerDetail = "Quota exhausted: $($probe.quotaEvidence)"
+            } elseif ($probe.promptFinished) {
+                $triggerType = "main_prompt_finished"
+                if ($probe.finishKind -in @("goal_complete", "goal_cancelled")) {
+                    $requiredSec = $PromptFinishedGraceSeconds
+                } else {
+                    $requiredSec = [math]::Max($PromptFinishedGraceSeconds, 180)
+                }
+                $triggerDetail = "Main prompt finished ($($probe.finishKind))"
             }
         }
 
         if ($activeReasons.Count -gt 0) {
             $IdleStopwatch.Restart()
             $idleElapsedSec = 0.0
+            $currentState = "active"
         } else {
             $idleElapsedSec = $IdleStopwatch.Elapsed.TotalSeconds
+            $currentState = "countdown_$triggerType"
         }
 
         $guiApps = @(Get-FilteredGuiApps -ExcludedPids $excludedPids)
@@ -380,17 +560,20 @@ try {
         $appsSummary = if ($guiAppLabels.Count -gt 0) { $guiAppLabels -join "; " } else { "none" }
         $idleRounded = [math]::Round($idleElapsedSec, 1)
 
-        Write-WatchdogLog "Poll #$Iteration | idleElapsedSec=$idleRounded/$IdleTimeoutSeconds | activeReasons=[$reasonsSummary] | wouldCloseApps=$($guiAppLabels.Count) [$appsSummary]" "INFO"
-        Write-StatusSnapshot -State $(if ($activeReasons.Count -gt 0) { "active" } else { "idle_countdown" }) -StartedAt $StartedAt -IdleElapsedSec $idleElapsedSec -ActiveReasons $activeReasons.ToArray() -WouldCloseApps $guiAppLabels
+        Write-WatchdogLog "Poll #$Iteration | state=$currentState | trigger=$triggerType ($idleRounded/${requiredSec}s) | activeReasons=[$reasonsSummary] | wouldCloseApps=$($guiAppLabels.Count)" "INFO"
+        Write-StatusSnapshot -State $currentState -StartedAt $StartedAt -IdleElapsedSec $idleElapsedSec -RequiredSec $requiredSec -TriggerType $triggerType -TriggerDetail $triggerDetail -ActiveReasons $activeReasons.ToArray() -WouldCloseApps $guiAppLabels -Probe $probe
 
-        if ($idleElapsedSec -ge $IdleTimeoutSeconds) {
+        if ($activeReasons.Count -eq 0 -and $idleElapsedSec -ge $requiredSec) {
+            $shutdownComment = "Project NER Deadman Watchdog: $triggerDetail"
+            $shutdownCmd = "shutdown.exe /s /f /t $ShutdownDelaySeconds /c `"$shutdownComment`""
+
             if ($DryRun) {
-                Write-WatchdogLog "[DRY-RUN] Idle timeout reached. Would force-close user GUI apps: [$appsSummary] and execute: Stop-Computer -Force" "WARN"
-                Write-StatusSnapshot -State "dryrun_triggered" -StartedAt $StartedAt -IdleElapsedSec $idleElapsedSec -ActiveReasons @() -WouldCloseApps $guiAppLabels
+                Write-WatchdogLog "[DRY-RUN] SHUTDOWN TRIGGERED ($triggerType): $triggerDetail. Would force-close $($guiApps.Count) GUI app(s): [$appsSummary] and run: $shutdownCmd" "WARN"
+                Write-StatusSnapshot -State "dryrun_triggered" -StartedAt $StartedAt -IdleElapsedSec $idleElapsedSec -RequiredSec $requiredSec -TriggerType $triggerType -TriggerDetail $triggerDetail -ActiveReasons @() -WouldCloseApps $guiAppLabels -Probe $probe
                 exit 0
             }
 
-            Write-WatchdogLog "Idle timeout reached ($idleRounded s >= $IdleTimeoutSeconds s). Closing $($guiApps.Count) user GUI app(s) and shutting down Windows." "WARN"
+            Write-WatchdogLog "SHUTDOWN TRIGGERED ($triggerType | $idleRounded s >= $requiredSec s): $triggerDetail. Closing $($guiApps.Count) GUI app(s) and shutting down Windows." "WARN"
             foreach ($appProc in $guiApps) {
                 try {
                     Write-WatchdogLog "Closing GUI app: $($appProc.ProcessName) (PID=$($appProc.Id))" "WARN"
@@ -409,17 +592,16 @@ try {
                 }
             }
 
-            Write-StatusSnapshot -State "shutting_down" -StartedAt $StartedAt -IdleElapsedSec $idleElapsedSec -ActiveReasons @() -WouldCloseApps $guiAppLabels
+            Write-StatusSnapshot -State "shutting_down" -StartedAt $StartedAt -IdleElapsedSec $idleElapsedSec -RequiredSec $requiredSec -TriggerType $triggerType -TriggerDetail $triggerDetail -ActiveReasons @() -WouldCloseApps $guiAppLabels -Probe $probe
             if (Test-Path $PidFile) {
                 Remove-Item -Path $PidFile -Force -ErrorAction SilentlyContinue
             }
 
-            Write-WatchdogLog "Executing: Stop-Computer -Force" "WARN"
-            try {
-                Stop-Computer -Force -ErrorAction Stop
-            } catch {
-                Write-WatchdogLog "Stop-Computer failed ($($_.Exception.Message)); falling back to shutdown.exe /s /f /t 0" "WARN"
-                & shutdown.exe /s /f /t 0
+            Write-WatchdogLog "Executing: $shutdownCmd" "WARN"
+            & shutdown.exe /s /f /t $ShutdownDelaySeconds /c $shutdownComment
+            if ($LASTEXITCODE -ne 0) {
+                Write-WatchdogLog "shutdown.exe exited with $LASTEXITCODE; falling back to Stop-Computer -Force" "WARN"
+                Stop-Computer -Force -ErrorAction SilentlyContinue
             }
             exit 0
         }

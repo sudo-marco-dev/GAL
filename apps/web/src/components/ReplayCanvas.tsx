@@ -3,6 +3,7 @@ import {
   applyAffine,
   buildHeatmap,
   inverseAffine,
+  inverseSmoothWarp,
   projectWithSmoothWarp,
   type AffineMatrix,
   type HardpointRotationAnalysis,
@@ -404,11 +405,12 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   const [customMatrixOverride, setCustomMatrixOverride] = useState<AffineMatrix | null>(null);
   const [savingAlign, setSavingAlign] = useState(false);
   const [mapRotationSteps, setMapRotationSteps] = useState(0);
-  const [internalSwapTeams, setInternalSwapTeams] = useState(focusTeam === 1);
+  const [internalSwapTeams, setInternalSwapTeams] = useState(false);
   useEffect(() => {
-    setInternalSwapTeams(focusTeam === 1);
+    setInternalSwapTeams(false);
   }, [focusTeam]);
   const swapTeams = swapTeamsProp !== undefined ? swapTeamsProp : internalSwapTeams;
+  const effectiveUsTeam: TeamId = swapTeams ? (focusTeam === 0 ? 1 : 0) : focusTeam;
   const setSwapTeams = useCallback(
     (updater: boolean | ((prev: boolean) => boolean)) => {
       const next = typeof updater === "function" ? updater(swapTeams) : updater;
@@ -573,6 +575,91 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     }
     return m;
   }, [baseWorldMatrix, mapRotationSteps, mirrorReplayX, flipReplayY, alignPivot]);
+
+  const activeWarpAnchors = useMemo(
+    () =>
+      layerMode === "tactical" && calibration?.transform?.useLocalWarp
+        ? calibration.transform.smoothWarpAnchors
+        : undefined,
+    [layerMode, calibration?.transform?.useLocalWarp, calibration?.transform?.smoothWarpAnchors],
+  );
+
+  const basePixelToAlignedPixel = useCallback(
+    (px: number, py: number): PixelPoint2D => {
+      let rx = px;
+      let ry = py;
+      if (mapRotationSteps !== 0) {
+        const rad = (mapRotationSteps * 90 * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const dx = rx - alignPivot.x;
+        const dy = ry - alignPivot.y;
+        rx = alignPivot.x + dx * cos - dy * sin;
+        ry = alignPivot.y + dx * sin + dy * cos;
+      }
+      if (mirrorReplayX) {
+        rx = 2 * alignPivot.x - rx;
+      }
+      if (flipReplayY) {
+        ry = 2 * alignPivot.y - ry;
+      }
+      return { x: rx, y: ry };
+    },
+    [mapRotationSteps, alignPivot, mirrorReplayX, flipReplayY],
+  );
+
+  const worldToAlignedPixel = useCallback(
+    (wx: number, wz: number): PixelPoint2D => {
+      if (activeWarpAnchors && activeWarpAnchors.length > 0 && !customMatrixOverride) {
+        const p = projectWithSmoothWarp(baseWorldMatrix, activeWarpAnchors, wx, wz);
+        return basePixelToAlignedPixel(p.x, p.y);
+      }
+      return applyAffine(activeMatrix, wx, wz);
+    },
+    [
+      activeWarpAnchors,
+      customMatrixOverride,
+      baseWorldMatrix,
+      basePixelToAlignedPixel,
+      activeMatrix,
+    ],
+  );
+
+  const alignedPixelToWorld = useCallback(
+    (px: number, py: number): WorldPoint2D => {
+      if (activeWarpAnchors && activeWarpAnchors.length > 0 && !customMatrixOverride) {
+        let rx = px;
+        let ry = py;
+        if (flipReplayY) {
+          ry = 2 * alignPivot.y - ry;
+        }
+        if (mirrorReplayX) {
+          rx = 2 * alignPivot.x - rx;
+        }
+        if (mapRotationSteps !== 0) {
+          const rad = (-mapRotationSteps * 90 * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          const dx = rx - alignPivot.x;
+          const dy = ry - alignPivot.y;
+          rx = alignPivot.x + dx * cos - dy * sin;
+          ry = alignPivot.y + dx * sin + dy * cos;
+        }
+        return inverseSmoothWarp(baseWorldMatrix, activeWarpAnchors, rx, ry);
+      }
+      return inverseAffine(activeMatrix, px, py);
+    },
+    [
+      activeWarpAnchors,
+      customMatrixOverride,
+      baseWorldMatrix,
+      flipReplayY,
+      mirrorReplayX,
+      mapRotationSteps,
+      alignPivot,
+      activeMatrix,
+    ],
+  );
 
   // Smooth Motion Caches (memoized per replay & ghostReplay)
   const smoothCache = useMemo(() => buildSmoothMotionTracks(replay), [replay]);
@@ -1052,38 +1139,13 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
 
       const { scale, offsetX, offsetY, mapW, mapH } = getViewportTransform(logicalW, logicalH);
 
-      const activeWarpAnchors =
-        layerMode === "tactical" && calibration?.transform?.useLocalWarp
-          ? calibration.transform.smoothWarpAnchors
-          : undefined;
-
       const basePixelToCanvas = (px: number, py: number) => {
-        let rx = px;
-        let ry = py;
-        if (mapRotationSteps !== 0) {
-          const rad = (mapRotationSteps * 90 * Math.PI) / 180;
-          const cos = Math.cos(rad);
-          const sin = Math.sin(rad);
-          const dx = rx - alignPivot.x;
-          const dy = ry - alignPivot.y;
-          rx = alignPivot.x + dx * cos - dy * sin;
-          ry = alignPivot.y + dx * sin + dy * cos;
-        }
-        if (mirrorReplayX) {
-          rx = 2 * alignPivot.x - rx;
-        }
-        if (flipReplayY) {
-          ry = 2 * alignPivot.y - ry;
-        }
-        return { cx: rx * scale + offsetX, cy: ry * scale + offsetY };
+        const p = basePixelToAlignedPixel(px, py);
+        return { cx: p.x * scale + offsetX, cy: p.y * scale + offsetY };
       };
 
       const toCanvas = (wx: number, wz: number) => {
-        if (activeWarpAnchors && activeWarpAnchors.length > 0 && !customMatrixOverride) {
-          const p = projectWithSmoothWarp(baseWorldMatrix, activeWarpAnchors, wx, wz);
-          return basePixelToCanvas(p.x, p.y);
-        }
-        const p = applyAffine(activeMatrix, wx, wz);
+        const p = worldToAlignedPixel(wx, wz);
         return { cx: p.x * scale + offsetX, cy: p.y * scale + offsetY };
       };
 
@@ -1093,9 +1155,10 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
         null;
       const hudState = resolveLiveMatchHudAtTime(replay, frameMs, rotations);
 
-      const tColors = swapTeams
-        ? { 0: DEFAULT_TEAM_PALETTE[1], 1: DEFAULT_TEAM_PALETTE[0] }
-        : DEFAULT_TEAM_PALETTE;
+      const tColors =
+        effectiveUsTeam === 0
+          ? DEFAULT_TEAM_PALETTE
+          : { 0: DEFAULT_TEAM_PALETTE[1], 1: DEFAULT_TEAM_PALETTE[0] };
 
       // 1. Background Clear
       ctx.fillStyle = "#0b0d11";
@@ -1230,7 +1293,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
               const hc = tColors[hudState.holderTeam];
               strokeCol = hc.fill;
               fillCol =
-                hudState.holderTeam === 0
+                hudState.holderTeam === effectiveUsTeam
                   ? "rgba(20, 184, 166, 0.21)"
                   : "rgba(239, 68, 68, 0.21)";
               dashed = false;
@@ -1645,7 +1708,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       }
 
       if (showTeamShape) {
-        const focusTeamId: TeamId = replay.players.find((p) => p.isPov)?.team ?? 0;
+        const focusTeamId: TeamId = effectiveUsTeam;
         const focusAlive = entities.filter((e) => e.alive && e.player.team === focusTeamId);
         ctx.font = "600 9px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = "center";
@@ -1693,7 +1756,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           const pPt = toCanvas(ent.x, ent.z);
           ctx.setLineDash([4, 4]);
           ctx.strokeStyle =
-            ent.player.team === 0 ? "rgba(20, 184, 166, 0.55)" : "rgba(239, 68, 68, 0.5)";
+            ent.player.team === effectiveUsTeam ? "rgba(20, 184, 166, 0.55)" : "rgba(239, 68, 68, 0.5)";
           ctx.lineWidth = 1.25;
           ctx.beginPath();
           ctx.moveTo(pPt.cx, pPt.cy);
@@ -1704,7 +1767,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           const ly = pPt.cy + (hPt.cy - pPt.cy) * 0.35;
           ctx.fillStyle = "rgba(11, 13, 17, 0.85)";
           ctx.fillRect(lx - 14, ly - 7, 28, 11);
-          ctx.fillStyle = ent.player.team === 0 ? "#5eead4" : "#fca5a5";
+          ctx.fillStyle = ent.player.team === effectiveUsTeam ? "#5eead4" : "#fca5a5";
           ctx.fillText(`${Math.round(distM)}m`, lx, ly + 1);
         }
         ctx.restore();
@@ -2123,6 +2186,9 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       showCones,
       showNames,
       swapTeams,
+      effectiveUsTeam,
+      basePixelToAlignedPixel,
+      worldToAlignedPixel,
       selectedPlayerId,
       annotations,
       localStrokes,
@@ -2210,14 +2276,14 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       const baseScale = Math.min(logicalW / mapW, logicalH / mapH);
       const cx0 = (logicalW - mapW * baseScale) / 2;
       const cy0 = (logicalH - mapH * baseScale) / 2;
-      const p = applyAffine(activeMatrix, wx, wz);
+      const p = worldToAlignedPixel(wx, wz);
       return {
         zoom: targetZoom,
         panX: (logicalW / 2 - cx0) * targetZoom - p.x * baseScale * targetZoom,
         panY: (logicalH / 2 - cy0) * targetZoom - p.y * baseScale * targetZoom,
       };
     },
-    [smoothCache, playerMap, killEventsSorted, replay.meta.mode, replay.rounds, effectiveHills, bgDims, activeMatrix],
+    [smoothCache, playerMap, killEventsSorted, replay.meta.mode, replay.rounds, effectiveHills, bgDims, worldToAlignedPixel],
   );
 
   // Smoothly glide camera onto Followed Player or Auto-Focus target even while paused
@@ -2371,9 +2437,9 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     (lx: number, ly: number): WorldPoint2D => {
       const { w: logicalW, h: logicalH } = stageDimsRef.current;
       const { scale, offsetX, offsetY } = getViewportTransform(logicalW, logicalH);
-      return inverseAffine(activeMatrix, (lx - offsetX) / scale, (ly - offsetY) / scale);
+      return alignedPixelToWorld((lx - offsetX) / scale, (ly - offsetY) / scale);
     },
-    [activeMatrix, getViewportTransform],
+    [alignedPixelToWorld, getViewportTransform],
   );
 
   const eraseAtLogicalPoint = useCallback(
@@ -2382,7 +2448,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       const { scale, offsetX, offsetY } = getViewportTransform(logicalW, logicalH);
       const hitStroke = (geom: AnnotationGeometry): boolean => {
         const toLx = (wp: WorldPoint2D) => {
-          const p = applyAffine(activeMatrix, wp.x, wp.z);
+          const p = worldToAlignedPixel(wp.x, wp.z);
           return { x: p.x * scale + offsetX, y: p.y * scale + offsetY };
         };
         if ((geom.type === "arrow" || geom.type === "line") && geom.from && geom.to) {
@@ -2470,7 +2536,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       let hitZone: (typeof effectiveHills)[number] | null = null;
       let minDist = 28;
       for (const hill of effectiveHills) {
-        const p = applyAffine(activeMatrix, hill.x, hill.z);
+        const p = worldToAlignedPixel(hill.x, hill.z);
         const cx = p.x * scale + offsetX;
         const cy = p.y * scale + offsetY;
         const d = Math.hypot(pt.x - cx, pt.y - cy);
@@ -2605,7 +2671,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       let bestDist = 18;
       for (const ent of entities) {
         if (!ent.alive) continue;
-        const p = applyAffine(activeMatrix, ent.x, ent.z);
+        const p = worldToAlignedPixel(ent.x, ent.z);
         const cx = p.x * scale + offsetX;
         const cy = p.y * scale + offsetY;
         const d = Math.hypot(pt.x - cx, pt.y - cy);
@@ -2719,6 +2785,12 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           mirrorY: alignMirrorY,
           mirrorReplayX,
           flipReplayY,
+          ...(calibration?.transform?.useLocalWarp !== undefined
+            ? { useLocalWarp: calibration.transform.useLocalWarp }
+            : {}),
+          ...(calibration?.transform?.smoothWarpAnchors?.length
+            ? { smoothWarpAnchors: calibration.transform.smoothWarpAnchors }
+            : {}),
           ...(zoneOverrides.length > 0 ? { zoneOverrides } : {}),
         },
       });
@@ -2872,10 +2944,10 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
         {!hideInternalScoreboard && (
           <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-3 rounded-lg border border-white/10 bg-[#12161d]/90 px-3.5 py-1.5 backdrop-blur-md shadow-lg">
             <span className="text-sm font-semibold font-mono tabular-nums text-teal-400">
-              {swapTeams ? liveHud.score1 : liveHud.score0}
-              {(swapTeams ? liveHud.lives1 : liveHud.lives0) !== undefined && (
+              {effectiveUsTeam === 1 ? liveHud.score1 : liveHud.score0}
+              {(effectiveUsTeam === 1 ? liveHud.lives1 : liveHud.lives0) !== undefined && (
                 <span className="ml-1.5 text-[10px] text-teal-300/80">
-                  ({swapTeams ? liveHud.lives1 : liveHud.lives0}♥)
+                  ({effectiveUsTeam === 1 ? liveHud.lives1 : liveHud.lives0}♥)
                 </span>
               )}
             </span>
@@ -2891,12 +2963,12 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
               </div>
             </div>
             <span className="text-sm font-semibold font-mono tabular-nums text-rose-400">
-              {(swapTeams ? liveHud.lives0 : liveHud.lives1) !== undefined && (
+              {(effectiveUsTeam === 1 ? liveHud.lives0 : liveHud.lives1) !== undefined && (
                 <span className="mr-1.5 text-[10px] text-rose-300/80">
-                  ({swapTeams ? liveHud.lives0 : liveHud.lives1}♥)
+                  ({effectiveUsTeam === 1 ? liveHud.lives0 : liveHud.lives1}♥)
                 </span>
               )}
-              {swapTeams ? liveHud.score0 : liveHud.score1}
+              {effectiveUsTeam === 1 ? liveHud.score0 : liveHud.score1}
             </span>
           </div>
         )}
@@ -2913,12 +2985,12 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                   key={`${ev.tMs}-${idx}`}
                   className="flex items-center gap-1.5 rounded border border-white/10 bg-[#12161d]/85 px-2 py-0.5 text-[10px] backdrop-blur-sm max-w-full truncate"
                 >
-                  <span className={killer?.team === 1 ? "text-rose-400 font-medium truncate max-w-[75px]" : "text-teal-400 font-medium truncate max-w-[75px]"}>
+                  <span className={killer?.team === effectiveUsTeam ? "text-teal-400 font-medium truncate max-w-[75px]" : "text-rose-400 font-medium truncate max-w-[75px]"}>
                     {killer?.ign ?? ev.actorId ?? "?"}
                   </span>
                   <Crosshair className="w-2.5 h-2.5 text-slate-400 shrink-0" />
                   <span className="text-slate-400 font-mono truncate max-w-[75px]">{weapon ?? "Elim"}</span>
-                  <span className={victim?.team === 1 ? "text-rose-400 font-medium truncate max-w-[75px]" : "text-teal-400 font-medium truncate max-w-[75px]"}>
+                  <span className={victim?.team === effectiveUsTeam ? "text-teal-400 font-medium truncate max-w-[75px]" : "text-rose-400 font-medium truncate max-w-[75px]"}>
                     {victim?.ign ?? ev.targetId ?? "?"}
                   </span>
                 </div>
@@ -3463,7 +3535,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${
-                      (followedPlayer.team === focusTeam) ? "bg-teal-400" : "bg-rose-400"
+                      (followedPlayer.team === effectiveUsTeam) ? "bg-teal-400" : "bg-rose-400"
                     }`}
                   />
                   <span className="font-sans font-semibold text-slate-100 truncate">

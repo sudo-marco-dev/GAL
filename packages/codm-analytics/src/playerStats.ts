@@ -240,6 +240,10 @@ export interface LobbyCompareRow {
   mine: number;
   lobby: number;
   sampleN: number;
+  /** Signed raw difference (`mine - lobby`) in `unit` (`%` or `/map`). */
+  rawDiff?: number;
+  /** Relative favorable gap (> 0 means favorable vs lobby). */
+  relativeGap?: number;
   gap: number;
   metricKey?: ObjectiveMetricKey;
 }
@@ -1318,7 +1322,8 @@ export function analyzePlayerProfile(
     const mult = unit === "%" ? 100 : 1;
     const mine = round2((mePair[0] / mePair[1]) * mult);
     const lobby = round2((lobPair[0] / lobPair[1]) * mult);
-    const gap = round2((hiBetter ? mine - lobby : lobby - mine) / (Math.abs(lobby) || 1));
+    const rawDiff = round2(mine - lobby);
+    const relativeGap = round2((hiBetter ? mine - lobby : lobby - mine) / (Math.abs(lobby) || 1));
     return {
       key,
       label,
@@ -1329,7 +1334,9 @@ export function analyzePlayerProfile(
       mine,
       lobby,
       sampleN: Math.round(mePair[1]),
-      gap,
+      rawDiff,
+      relativeGap,
+      gap: relativeGap,
       metricKey,
     };
   };

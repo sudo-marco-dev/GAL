@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MatchReplayV1 } from "@codm/replay-parser";
 import { MapCalibrator } from "../src/components/MapCalibrator";
@@ -1634,5 +1634,154 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
       /^https?:\/\//i.test(img.getAttribute("src") ?? ""),
     );
     expect(externalImgs).toHaveLength(0);
+  });
+
+  it("renders Team 1 as Us (teal) across Broadcast HUD, Inspector, and Match Analysis when focusTeam === 1", async () => {
+    const replay = makeFixtureReplay();
+    replay.meta.replayHash = "hash-t1-us";
+    replay.meta.povPlayerIds = ["p2"];
+    replay.meta.finalScore = [120, 250];
+    replay.players = [
+      { ...replay.players[0], id: "p1", ign: "OppLeader", team: 0, slot: 0, isPov: false },
+      { ...replay.players[1], id: "p2", ign: "OurFocusStar", team: 1, slot: 0, isPov: true },
+    ];
+    const summary: ReplaySummary = {
+      id: "rep-t1",
+      sha256: "sha-t1",
+      filename: "t1.bin",
+      region: "garena",
+      packageName: "com.garena.game.codm",
+      matchSessionId: "sess-t1",
+      recordedAt: 1730000000000,
+      mapId: 268500997,
+      mapName: "Takeoff",
+      mode: "hardpoint",
+      roomType: "custom",
+      durationMs: 90000,
+      finalScore: [120, 250],
+      focusTeam: 1,
+      players: [
+        { id: "p1", ign: "OppLeader", team: 0, stats: replay.players[0].stats, isPov: false },
+        { id: "p2", ign: "OurFocusStar", team: 1, stats: replay.players[1].stats, isPov: true },
+      ],
+      scrimId: null,
+      notes: null,
+      povCount: 1,
+      createdAt: 1730000000000,
+    };
+
+    mockFetchJson({
+      "GET /api/replays/rep-t1": () => ({
+        replay,
+        metaRow: {
+          id: "rep-t1",
+          sha256: "sha-t1",
+          filename: summary.filename,
+          rawPath: "data/replays/sha-t1.bin",
+          crepPath: "data/parsed/rep-t1.crep",
+          region: "garena",
+          packageName: "com.garena.game.codm",
+          matchSessionId: "sess-t1",
+          recordedAt: summary.recordedAt,
+          mapId: 268500997,
+          mapName: "Takeoff",
+          mode: "hardpoint",
+          durationMs: 90000,
+          scoreTeam0: 120,
+          scoreTeam1: 250,
+          scrimId: null,
+          notes: null,
+          createdAt: summary.createdAt,
+        },
+        summary,
+        povs: [],
+      }),
+      "GET /api/analytics/replay/rep-t1": () => ({
+        id: "rep-t1",
+        mode: "hardpoint",
+        gunfights: {
+          players: [
+            { playerId: "p1", ign: "OppLeader", team: 0, isBot: false, kills: 10, deaths: 15, kd: 0.67, assists: 1, damage: 1200, weaponDamage: 1200, shotsHit: 40, headshots: 4, headshotPct: 10, headshotKillPct: 10, avgBulletsToKill: 4, avgTtkMs: 300, slides: 5, jumps: 2, prones: 0, crouches: 1, mantles: 0, distanceM: 200, weakEscapes: 1, adr: 800, trades: 1, tradedDeaths: 1, untradedIsolatedDeaths: 4, spawnKills: 0, noGunDeaths: 0 },
+            { playerId: "p2", ign: "OurFocusStar", team: 1, isBot: false, kills: 20, deaths: 10, kd: 2.0, assists: 4, damage: 2400, weaponDamage: 2400, shotsHit: 90, headshots: 18, headshotPct: 20, headshotKillPct: 20, avgBulletsToKill: 3, avgTtkMs: 220, slides: 12, jumps: 6, prones: 0, crouches: 2, mantles: 1, distanceM: 350, weakEscapes: 3, adr: 1600, trades: 3, tradedDeaths: 2, untradedIsolatedDeaths: 1, spawnKills: 0, noGunDeaths: 0 },
+          ],
+          gunfightLogs: [],
+          teams: [
+            { team: 0, kills: 10, deaths: 15, kd: 0.67, assists: 1, damage: 1200, weaponDamage: 1200, shotsHit: 40, headshots: 4, headshotPct: 10, weakEscapes: 1, trades: 1, tradedDeaths: 1, untradedIsolatedDeaths: 4, spawnKills: 0, noGunDeaths: 0, whyYouDied: { alone: 3, caughtSprinting: 1, mateNearDidntTrade: 0, onObjective: 2 } },
+            { team: 1, kills: 20, deaths: 10, kd: 2.0, assists: 4, damage: 2400, weaponDamage: 2400, shotsHit: 90, headshots: 18, headshotPct: 20, weakEscapes: 3, trades: 3, tradedDeaths: 2, untradedIsolatedDeaths: 1, spawnKills: 0, noGunDeaths: 0, whyYouDied: { alone: 1, caughtSprinting: 0, mateNearDidntTrade: 1, onObjective: 4 } },
+          ],
+        },
+        hardpoint: {
+          totalHillTimeMs: [25_000, 95_000],
+          totalContestedMs: 12_000,
+          rotations: [],
+        },
+      }),
+      "GET /api/analytics/debrief/rep-t1": () => ({
+        id: "rep-t1",
+        debrief: {
+          focusTeam: 1,
+          headline: "Team 2 win",
+          whatWorked: ["Strong hill hold"],
+          toFix: ["Tighten setups"],
+          nextSessionGoal: "Hold P2 spawns",
+          keyMoments: [],
+          ratingSummary: {
+            mode: "hardpoint",
+            includeBots: false,
+            lobbyMeanRating: 1,
+            weights: { gunfight: 0.3, survival: 0.2, trades: 0.15, objective: 0.25, utility: 0.1 },
+            formulaDescription: "test",
+            players: [
+              { rank: 1, playerId: "p2", ign: "OurFocusStar", team: 1, isBot: false, rating: 1.35, rawImpact: 1.5, effectiveKills: 20, spawnKillsExcluded: 0, deaths: 10, adjustedKd: 2.0, components: { gunfight: 1.2, survival: 1.1, trades: 1.0, objective: 1.3, utility: 1.0 }, factors: { kills: 1.3, dmg: 1.3, surv: 1.2, assists: 1.2, trades: 1.2, obj: 1.3, open: 1, util: 1, rot: 1 } },
+              { rank: 2, playerId: "p1", ign: "OppLeader", team: 0, isBot: false, rating: 0.65, rawImpact: 0.7, effectiveKills: 10, spawnKillsExcluded: 0, deaths: 15, adjustedKd: 0.67, components: { gunfight: 0.7, survival: 0.8, trades: 0.8, objective: 0.7, utility: 0.8 }, factors: { kills: 0.7, dmg: 0.7, surv: 0.8, assists: 0.8, trades: 0.8, obj: 0.7, open: 1, util: 1, rot: 1 } },
+            ],
+          },
+        },
+      }),
+      "GET /api/analytics/utility/rep-t1": () => ({
+        id: "rep-t1",
+        utility: {
+          teams: [
+            { team: 0, direct: 1, pressure: 1, wasted: 2, trophyIntercepts: 0, pressurePct: 50, throwsTotal: 4 },
+            { team: 1, direct: 3, pressure: 2, wasted: 1, trophyIntercepts: 1, pressurePct: 83, throwsTotal: 7 },
+          ],
+          players: [],
+          events: [
+            { tMs: 5000, actorId: "p2", actorIgn: "OurFocusStar", team: 1, objectId: 10, itemName: "Frag", kind: "lethal", impact: "Direct" },
+            { tMs: 6000, actorId: "p1", actorIgn: "OppLeader", team: 0, objectId: 11, itemName: "Smoke", kind: "tactical", impact: "Pressure" },
+          ],
+        },
+      }),
+      "GET /api/replays/rep-t1/annotations": () => ({ replayId: "rep-t1", annotations: [] }),
+      "GET /api/maps/268500997": () => ({ map: null, calibration: null, userImageUrl: null }),
+      "GET /api/replays": () => ({ replays: [summary] }),
+      "GET /api/scrims": () => ({ scrims: [] }),
+      "GET /api/teams": () => ({ teams: [], rosters: [], perspective: null }),
+    });
+
+    render(<ReplayPage replayId="rep-t1" />);
+    const selectedCard = await screen.findByTestId("selected-player-broadcast-card");
+    // SelectedPlayerCard must show OurFocusStar (team 1 = Us) in teal, NOT rose!
+    expect(selectedCard.textContent).toContain("OurFocusStar");
+    expect(selectedCard.innerHTML).toContain("bg-teal-400");
+
+    // Inspector Kills tab: OurFocusStar teal, OppLeader rose
+    fireEvent.click(screen.getByTestId("toggle-inspector-drawer"));
+    const drawer = screen.getByTestId("replay-inspector-drawer");
+    fireEvent.click(within(drawer).getByRole("button", { name: /^Kills$/i }));
+    const killsBtn = await within(drawer).findByRole("button", { name: /OurFocusStar/i });
+    const killerSpan = Array.from(killsBtn.querySelectorAll("span")).find((s) => s.textContent === "OurFocusStar");
+    expect(killerSpan?.className).toContain("text-teal-400");
+
+    // Inspector Stuff tab "Us" filter selects Team 1 (Frag by OurFocusStar)
+    fireEvent.click(within(drawer).getByRole("button", { name: /^Stuff$/i }));
+    fireEvent.click(await within(drawer).findByRole("button", { name: /^Us$/i }));
+    expect(within(drawer).getByText(/Frag/)).toBeInTheDocument();
+    expect(within(drawer).queryByText(/Smoke/)).not.toBeInTheDocument();
+
+    // Match Analysis: "Us (Team 2)" rendered in teal, Leaderboard OurFocusStar in teal
+    fireEvent.click(screen.getByRole("button", { name: /Match Analysis & Debrief/i }));
+    const usHeader = await screen.findByText("Us (Team 2)");
+    expect(usHeader.className).toContain("text-teal-400");
   });
 });

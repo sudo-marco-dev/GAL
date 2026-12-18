@@ -199,9 +199,18 @@ export function mergePovReplays(replays: MatchReplayV1[]): MatchReplayV1 {
 
     // Also incorporate ticks that fall outside primary's covered timestamps
     if (shiftedSecTicks.length > 0) {
-      const mergedTickSet = new Set(merged.ticks.map((t) => t.tMs));
-      for (const st of shiftedSecTicks) {
-        if (!mergedTickSet.has(st.tMs) && !findClosestTick(merged.ticks, st.tMs, 99)) {
+      const baseTicks = [...merged.ticks].sort((a, b) => a.tMs - b.tMs);
+      const mergedTickSet = new Set(baseTicks.map((t) => t.tMs));
+      const sortedSecTicks = [...shiftedSecTicks].sort((a, b) => a.tMs - b.tMs);
+      let lastInsertedT = -Infinity;
+      for (const st of sortedSecTicks) {
+        if (
+          !mergedTickSet.has(st.tMs) &&
+          !findClosestTick(baseTicks, st.tMs, 99) &&
+          Math.abs(st.tMs - lastInsertedT) > 99
+        ) {
+          mergedTickSet.add(st.tMs);
+          lastInsertedT = st.tMs;
           merged.ticks.push({
             tMs: st.tMs,
             entities: st.entities.map((e) => ({ ...e })),

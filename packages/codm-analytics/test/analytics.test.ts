@@ -29,6 +29,7 @@ import {
   fitBoundsTransform,
   formatDebriefMarkdown,
   inverseAffine,
+  inverseSmoothWarp,
   projectWithSmoothWarp,
 } from "../src/index.js";
 
@@ -191,6 +192,8 @@ describe("@codm/analytics", () => {
       for (const pair of pairs) {
         const snapped = projectWithSmoothWarp(fit.matrix, fit.warpAnchors, pair.world.x, pair.world.z);
         expect(Math.hypot(snapped.x - pair.pixel.x, snapped.y - pair.pixel.y)).toBeLessThan(0.5);
+        const invWorld = inverseSmoothWarp(fit.matrix, fit.warpAnchors, snapped.x, snapped.y);
+        expect(Math.hypot(invWorld.x - pair.world.x, invWorld.z - pair.world.z)).toBeLessThan(0.02);
       }
 
       const sim2 = fitAffineFromLandmarks(pairs.slice(0, 2), [...targetMat]);
@@ -1188,6 +1191,41 @@ describe("@codm/analytics", () => {
       expect(profCached.mechanics?.slidesPerMap).toBe(24);
       expect(profCached.totals.rating).toBe(profRaw.totals.rating);
 
+      // Verify rawDiff vs relativeGap on youVsLobbies (!hiBetter Caught sprinting lower than lobby -> negative rawDiff, positive relativeGap)
+      const repSpr = makeBaseReplay("hardpoint");
+      repSpr.durationMs = 120_000;
+      repSpr.players = [
+        makePlayer("p0", 0, 0, { ign: "AE V0ID RV", isPov: true, stats: { kills: 2, deaths: 2, assists: 0, score: 200, damage: 200, objectiveTicks: 0 } }),
+        makePlayer("e0", 1, 0, { ign: "BRV Slayer", stats: { kills: 2, deaths: 2, assists: 0, score: 200, damage: 200, objectiveTicks: 0 } }),
+      ];
+      repSpr.ticks = [
+        {
+          tMs: 9_900,
+          entities: [
+            { playerId: "p0", x: 0, y: 0, z: 0, vx: 0, vz: 0, yawDeg: 0, hp: 100, alive: true },
+            { playerId: "e0", x: 5, y: 0, z: 0, vx: 5.5, vz: 0, yawDeg: 180, hp: 100, alive: true },
+          ],
+        },
+        {
+          tMs: 19_900,
+          entities: [
+            { playerId: "p0", x: 0, y: 0, z: 0, vx: 0, vz: 0, yawDeg: 0, hp: 100, alive: true },
+            { playerId: "e0", x: 5, y: 0, z: 0, vx: 5.5, vz: 0, yawDeg: 180, hp: 100, alive: true },
+          ],
+        },
+      ];
+      repSpr.events = [
+        { tMs: 10_000, type: "kill", actorId: "e0", targetId: "p0", weaponId: 10141001, x: 0, z: 0 },
+        { tMs: 15_000, type: "kill", actorId: "p0", targetId: "e0", weaponId: 10141001, x: 5, z: 0 },
+        { tMs: 20_000, type: "kill", actorId: "p0", targetId: "e0", weaponId: 10141001, x: 5, z: 0 },
+      ];
+      const sprProf = analyzePlayerProfile([{ replayId: "r-spr", recordedAt: 1765800000000, opponent: "BRV", replay: repSpr }], { playerId: "p0" });
+      const sprintRow = sprProf.youVsLobbies.rows.find((r) => r.key === "sprint")!;
+      expect(sprintRow.mine).toBe(0);
+      expect(sprintRow.lobby).toBe(50);
+      expect(sprintRow.rawDiff).toBe(-50);
+      expect(sprintRow.relativeGap).toBe(1);
+
       const scout = analyzeScouting([rep]);
       expect(scout.opponents.length).toBeGreaterThanOrEqual(1);
       expect(scout.opponents[0]?.standoutPlayers[0]?.deviceModel).toBe("ROG Phone 8");
@@ -1287,6 +1325,59 @@ describe("@codm/analytics", () => {
       expect(coaching.players.length).toBe(10);
       expect(coaching.players.some((p) => p.avgDeathPreAimErrorDeg !== null)).toBe(true);
       expect(coaching.players.some((p) => p.medianPingMs !== null)).toBe(true);
+    });
+
+    it("reads core-v1 0x06 data.attackerPos & top-level x/z coordinates for pre-aim bearings", () => {
+      const rep = makeBaseReplay("hardpoint");
+      rep.players = [
+        makePlayer("a1", 0, 0, { ign: "Target" }),
+        makePlayer("b1", 1, 0, { ign: "Attacker" }),
+      ];
+      // a1 faces North (yaw=0). At k.tMs (10s), k.x/k.z are moved away, while 0x06 first-hit has attackerPos North (z=10) -> 0 deg error!
+      rep.ticks = [
+        {
+          tMs: 9_650,
+          entities: [
+            { playerId: "a1", x: 0, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, stance: "stand" },
+            { playerId: "b1", x: 0, y: 0, z: 10, yawDeg: 180, hp: 100, alive: true, stance: "stand" },
+          ],
+        },
+        {
+          tMs: 10_000,
+          entities: [
+            { playerId: "a1", x: 30, y: 0, z: 0, yawDeg: 0, hp: 0, alive: false, stance: "stand" },
+            { playerId: "b1", x: 0, y: 0, z: -10, yawDeg: 0, hp: 100, alive: true, stance: "stand" },
+          ],
+        },
+      ];
+      rep.events = [
+        {
+          tMs: 9_800,
+          type: "damage",
+          actorId: "b1",
+          targetId: "a1",
+          weaponId: 10141001,
+          x: 0,
+          z: 0,
+          data: { damage: 40, attackerPos: { x: 0, y: 0, z: 10 }, shotSeq: 1 },
+        },
+        {
+          tMs: 10_000,
+          type: "kill",
+          actorId: "b1",
+          targetId: "a1",
+          weaponId: 10141001,
+          x: 30,
+          z: 0,
+        },
+      ];
+
+      const res = analyzeCoaching(rep, { includeBots: false });
+      const a1 = res.players.find((p) => p.playerId === "a1")!;
+      const b1 = res.players.find((p) => p.playerId === "b1")!;
+      expect(a1.avgDeathPreAimErrorDeg).toBe(0);
+      expect(b1.avgKillPreAimErrorDeg).toBe(0);
+      expect(b1.preAimCleanKills).toBe(1);
     });
   });
 });

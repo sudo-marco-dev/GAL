@@ -273,6 +273,19 @@ describe("@codm/server API", () => {
       });
       expect(trainRes.statusCode).toBe(201);
       expect(trainRes.json().summary.mode).toBe("training");
+      const trainId = trainRes.json().id as string;
+
+      // Training replay analytics auto-includes bots via snapshot cache, but ?includeBots=false respects explicit exclusion
+      const trainAutoAn = await app.inject({ method: "GET", url: `/api/analytics/replay/${trainId}` });
+      expect(trainAutoAn.statusCode).toBe(200);
+      expect(trainAutoAn.json().gunfights.includeBots).toBe(true);
+
+      const trainNoBotsAn = await app.inject({
+        method: "GET",
+        url: `/api/analytics/replay/${trainId}?includeBots=false`,
+      });
+      expect(trainNoBotsAn.statusCode).toBe(200);
+      expect(trainNoBotsAn.json().gunfights.includeBots).toBe(false);
 
       // 6. Overview excludes training & isBot entities by default
       const overviewDefault = await app.inject({
@@ -1515,5 +1528,18 @@ describe("@codm/server API", () => {
       (a) => a.label === "P1",
     );
     expect(p1Anchor?.polygon?.length).toBeGreaterThanOrEqual(4);
+
+    // POST /api/maps/:slug/v1-drawn must preserve pins, fittedMatrix, smoothWarpAnchors, and useLocalWarp
+    const drawnRes = await app.inject({
+      method: "POST",
+      url: "/api/maps/arsenal/v1-drawn",
+      headers: { "content-type": "image/png" },
+      payload: VALID_PNG,
+    });
+    expect(drawnRes.statusCode).toBe(201);
+    expect(drawnRes.json().record.pins).toHaveLength(1);
+    expect(drawnRes.json().record.fittedMatrix).toEqual([-0.15, -7.8, 960, -8.0, 0.14, 987]);
+    expect(drawnRes.json().record.smoothWarpAnchors).toHaveLength(1);
+    expect(drawnRes.json().record.useLocalWarp).toBe(true);
   });
 });

@@ -462,6 +462,10 @@ export const mapsRoutes: FastifyPluginAsync<MapsRouteDeps> = async (fastify, opt
     const next: MapPointGeometryRecord = {
       slug: mapEntry.slug,
       shapes: prev?.shapes ?? [],
+      ...(prev?.pins ? { pins: prev.pins } : {}),
+      ...(prev?.fittedMatrix !== undefined ? { fittedMatrix: prev.fittedMatrix } : {}),
+      ...(prev?.smoothWarpAnchors ? { smoothWarpAnchors: prev.smoothWarpAnchors } : {}),
+      ...(prev?.useLocalWarp !== undefined ? { useLocalWarp: prev.useLocalWarp } : {}),
       externalDrawnFilename: filename,
       notes: prev?.notes ?? null,
       updatedAt: Date.now(),

@@ -16,6 +16,7 @@ interface BroadcastTopBarProps {
   liveStartMs: number;
   targetScore: number;
   modeLabel: string;
+  usTeam?: TeamId;
   swapTeams: boolean;
   selectedPlayerId: string | null;
   onSelectPlayer: (playerId: string) => void;
@@ -198,14 +199,16 @@ export const BroadcastTopBar: React.FC<BroadcastTopBarProps> = ({
   liveStartMs,
   targetScore,
   modeLabel,
+  usTeam = 0,
   swapTeams,
   selectedPlayerId,
   onSelectPlayer,
 }) => {
-  const usScore = swapTeams ? liveHud.score1 : liveHud.score0;
-  const oppScore = swapTeams ? liveHud.score0 : liveHud.score1;
-  const usLives = swapTeams ? liveHud.lives1 : liveHud.lives0;
-  const oppLives = swapTeams ? liveHud.lives0 : liveHud.lives1;
+  const effectiveUs: TeamId = swapTeams ? (usTeam === 0 ? 1 : 0) : usTeam;
+  const usScore = effectiveUs === 1 ? liveHud.score1 : liveHud.score0;
+  const oppScore = effectiveUs === 1 ? liveHud.score0 : liveHud.score1;
+  const usLives = effectiveUs === 1 ? liveHud.lives1 : liveHud.lives0;
+  const oppLives = effectiveUs === 1 ? liveHud.lives0 : liveHud.lives1;
 
   return (
     <div

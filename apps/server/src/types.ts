@@ -344,6 +344,7 @@ export interface MentalLogRecord {
 export interface CachedReplayAnalyticsV1 {
   schemaVersion: number;
   hasHuman: boolean;
+  includeBots?: boolean;
   focusTeam: TeamId;
   gunfights: GunfightAnalysis;
   rating: MatchRatingAnalysis;

@@ -1,42 +1,42 @@
 # Project NER Deadman Watchdog
 
-PowerShell 5.1 compatible idle / quota-hit shutdown deadman's switch for unattended Windows builds.
+PowerShell 5.1 + Python 3 read-only watchdog for unattended Project NER / Antigravity runs on Windows.
 
-## Scripts
+It monitors **both**:
+1. **Main Prompt Completion (`main_prompt_finished`)** — checks Antigravity's `conversation_summaries.db` (`status`, `not_fully_idle`) across the target main conversation **and all non-killed subagent/teamwork descendants**, plus `brain/<id>/.system_generated/logs/transcript.jsonl` (`<!-- GOAL_COMPLETE -->` / completed planner response). Once the entire conversation tree is `CASCADE_RUN_STATUS_IDLE` with `not_fully_idle = 0` and zero active workers/user input for `-PromptFinishedGraceSeconds` (default `120s` for `GOAL_COMPLETE`, `180s` for standard idle completion), it shuts down Windows.
+2. **Quota Exhaustion (`quota_exhausted`)** — inspects `conversations/<id>.db` (`step_type = 17` error payloads / `error_details`), `transcript.jsonl` (`ERROR_MESSAGE`), and recent `%APPDATA%\Antigravity\logs\*` entries for `RESOURCE_EXHAUSTED` / HTTP `429` / rate-limit / quota exhaustion errors. Once detected and the conversation tree has settled with zero active workers/user input for `-QuotaGraceSeconds` (default `90s`), it shuts down Windows.
+3. **General Idle Fallback (`idle_timeout`)** — monitors active agent child shells descending from `language_server*` (excluding persistent idle MCP hosts), workspace file writes, optional `heartbeat.txt`, and optional Win32 `GetLastInputInfo` user input (`-CheckUserInput`).
 
-- `tools/watchdog/deadman-watchdog.ps1`
-  - Parameters: `-WorkspacePath`, `-IdleTimeoutSeconds` (default `900`), `-PollIntervalSeconds` (default `30`), `-LogPath` (default `tools/watchdog/logs/watchdog.log`), `-HeartbeatFile` (default `tools/watchdog/logs/heartbeat.txt`), `-MaxIterations` (default `0` = infinite), `-DryRun`, `-CheckUserInput`.
-  - Activity detection:
-    1. `Get-CimInstance Win32_Process` inspecting active worker command lines (`node.exe`, `python.exe`, `adb.exe`, `pwsh.exe`/`powershell.exe`, `vitest`, `tsc`, `vite`, `tsx`, `rea-agents`, `inspect_replay`, `apps/server`, `apps/web`, workspace path), excluding self, ancestor chain, and persistent idle IDE/MCP hosts.
-    2. Newest file `LastWriteTime` across `$WorkspacePath` (excluding `tools/watchdog/logs/`, `tools/watchdog/state/`, `.git/`, `node_modules/`).
-    3. Optional `$HeartbeatFile` `LastWriteTime`.
-    4. Optional Win32 `GetLastInputInfo` user input check (`-CheckUserInput`).
-  - Self/ancestor & system process protection: walks `Win32_Process.ParentProcessId` from `$PID` to root, excludes critical Windows host processes, closes remaining user GUI apps (`CloseMainWindow()` + `Stop-Process -Force`), and runs `Stop-Computer -Force` (`shutdown.exe /s /f /t 0` fallback).
+On shutdown trigger, it gracefully closes non-system GUI windows (`CloseMainWindow()` + `Stop-Process -Force` fallback) and runs `shutdown.exe /s /f /t 15` (with `Stop-Computer -Force` fallback).
 
-- `tools/watchdog/arm-watchdog.ps1`
-  - Launches `deadman-watchdog.ps1` detached via `Start-Process -WindowStyle Hidden` and prints PID + log path. Supports `-IdleTimeoutSeconds`, `-PollIntervalSeconds`, `-CheckUserInput`, `-DryRun`, `-MaxIterations`.
+## Scripts & Tests
 
-- `tools/watchdog/watchdog-status.ps1`
-  - Queries `Get-CimInstance Win32_Process` for running watchdog instances and tails `tools/watchdog/logs/watchdog.log`.
-
-- `tools/watchdog/disarm-watchdog.ps1`
-  - Stops running watchdog instances and aborts any pending shutdown (`shutdown.exe /a`).
+- `tools/watchdog/antigravity_probe.py` — read-only Python SQLite/transcript/log probe returning JSON state.
+- `tools/watchdog/test_antigravity_probe.py` — unit tests covering running parent, running descendant subagent, `GOAL_COMPLETE`, quota 429/`RESOURCE_EXHAUSTED`, recovered transient errors, and `appdata` log fallback.
+- `tools/watchdog/deadman-watchdog.ps1` — main loop (`-TargetConversationId`, `-PromptFinishedGraceSeconds`, `-QuotaGraceSeconds`, `-IdleTimeoutSeconds`, `-PollIntervalSeconds`, `-ShutdownDelaySeconds`, `-CheckUserInput`, `-DryRun`, `-MaxIterations`).
+- `tools/watchdog/arm-watchdog.ps1` — launches `deadman-watchdog.ps1` detached via Windows Scheduled Task `ProjectNER-DeadmanWatchdog`.
+- `tools/watchdog/watchdog-status.ps1` — prints process, Scheduled Task, `state/status.json`, and recent log lines.
+- `tools/watchdog/disarm-watchdog.ps1` — stops the watchdog, removes the Scheduled Task, and runs `shutdown.exe /a`.
 
 ## Usage
 
-- **Safe dry-run verification:**
+- **Run unit tests:**
   ```powershell
-  powershell -ExecutionPolicy Bypass -File tools/watchdog/deadman-watchdog.ps1 -DryRun -IdleTimeoutSeconds 2 -PollIntervalSeconds 1 -MaxIterations 4
+  python -m unittest discover -s tools/watchdog -p "test_*.py" -v
   ```
-- **Arm detached watchdog:**
+- **Safe dry-run verification against live Antigravity:**
   ```powershell
-  powershell -ExecutionPolicy Bypass -File tools/watchdog/arm-watchdog.ps1 -IdleTimeoutSeconds 900 -CheckUserInput
+  powershell -ExecutionPolicy Bypass -File tools/watchdog/deadman-watchdog.ps1 -DryRun -PollIntervalSeconds 3 -MaxIterations 2
   ```
-- **Check status:**
+- **Arm detached watchdog (recommended overnight settings):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File tools/watchdog/arm-watchdog.ps1 -TargetConversationId "auto" -PromptFinishedGraceSeconds 120 -QuotaGraceSeconds 90 -IdleTimeoutSeconds 900 -PollIntervalSeconds 30 -ShutdownDelaySeconds 15 -CheckUserInput
+  ```
+- **Check live status:**
   ```powershell
   powershell -ExecutionPolicy Bypass -File tools/watchdog/watchdog-status.ps1
   ```
-- **Disarm:**
+- **Disarm / cancel pending shutdown:**
   ```powershell
   powershell -ExecutionPolicy Bypass -File tools/watchdog/disarm-watchdog.ps1
   ```

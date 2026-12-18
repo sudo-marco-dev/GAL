@@ -731,7 +731,8 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                   </thead>
                   <tbody>
                     {profile.youVsLobbies.rows.map((r) => {
-                      const favorable = r.hiBetter ? r.gap >= 0 : r.gap <= 0;
+                      const diff = r.rawDiff ?? Math.round((r.mine - r.lobby) * 100) / 100;
+                      const favorable = r.hiBetter ? diff >= 0 : diff <= 0;
                       return (
                         <tr key={r.key} className="border-b border-white/[0.05]">
                           <td className="py-1.5 pr-2 text-slate-200 font-medium">{r.label}</td>
@@ -748,8 +749,8 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                               favorable ? "text-teal-300" : "text-rose-300"
                             }`}
                           >
-                            {r.gap >= 0 ? "+" : ""}
-                            {r.gap.toFixed(1)}
+                            {diff >= 0 ? "+" : ""}
+                            {diff.toFixed(1)}
                             {r.unit}
                           </td>
                           <td className="py-1.5 pl-2 text-right">

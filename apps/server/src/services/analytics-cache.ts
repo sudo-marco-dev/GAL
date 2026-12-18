@@ -9,6 +9,7 @@ import {
   analyzeSnD,
   analyzeSpawnRelay,
   analyzeUtility,
+  shouldIncludeBots,
   type CoachingAnalysis,
   type ControlAnalysis,
   type GunfightAnalysis,
@@ -24,7 +25,7 @@ import type { MatchReplayV1, TeamId } from "@codm/replay-parser";
 import type { AppDatabase, ReplayQueryFilter } from "../db.js";
 import type { CachedReplayAnalyticsV1, ReplaySummary } from "../types.js";
 
-export const ANALYTICS_CACHE_SCHEMA_VERSION = 4;
+export const ANALYTICS_CACHE_SCHEMA_VERSION = 5;
 
 export function hasHumanPlayer(replay: MatchReplayV1): boolean {
   return replay.players.some((p) => !p.isSpectator && !p.isBot);
@@ -41,17 +42,18 @@ export function resolveReplayFocusTeam(replay: MatchReplayV1): TeamId {
 
 export function computeReplayAnalyticsSnapshot(replay: MatchReplayV1): CachedReplayAnalyticsV1 {
   const focusTeam = resolveReplayFocusTeam(replay);
-  const gunfights: GunfightAnalysis = analyzeGunfights(replay, { includeBots: false });
-  const coaching: CoachingAnalysis = analyzeCoaching(replay, { includeBots: false });
-  const rating: MatchRatingAnalysis = analyzeMatchRating(replay, { includeBots: false });
+  const includeBots = shouldIncludeBots(replay, undefined);
+  const gunfights: GunfightAnalysis = analyzeGunfights(replay, { includeBots });
+  const coaching: CoachingAnalysis = analyzeCoaching(replay, { includeBots });
+  const rating: MatchRatingAnalysis = analyzeMatchRating(replay, { includeBots });
   const mapControl: MapControlAnalysis = analyzeMapControl(replay, {
     focusTeam,
-    includeBots: false,
+    includeBots,
   });
-  const utility: UtilityAnalysis = analyzeUtility(replay, { includeBots: false });
+  const utility: UtilityAnalysis = analyzeUtility(replay, { includeBots });
   const spawnRelay: SpawnRelayAnalysis | undefined =
     replay.meta.mode === "hardpoint"
-      ? analyzeSpawnRelay(replay, { includeBots: false })
+      ? analyzeSpawnRelay(replay, { includeBots })
       : undefined;
 
   let hardpoint: HardpointAnalysis | undefined;
@@ -59,21 +61,22 @@ export function computeReplayAnalyticsSnapshot(replay: MatchReplayV1): CachedRep
   let control: ControlAnalysis | undefined;
 
   if (replay.meta.mode === "hardpoint") {
-    hardpoint = analyzeHardpoint(replay, { includeBots: false });
+    hardpoint = analyzeHardpoint(replay, { includeBots });
   } else if (replay.meta.mode === "snd") {
-    snd = analyzeSnD(replay, { includeBots: false });
+    snd = analyzeSnD(replay, { includeBots });
   } else if (replay.meta.mode === "control") {
-    control = analyzeControl(replay, { includeBots: false });
+    control = analyzeControl(replay, { includeBots });
   }
 
   const debrief: MatchDebrief = analyzeMatchDebrief(replay, {
     focusTeam,
-    includeBots: false,
+    includeBots,
   });
 
   return {
     schemaVersion: ANALYTICS_CACHE_SCHEMA_VERSION,
     hasHuman: hasHumanPlayer(replay),
+    includeBots,
     focusTeam,
     gunfights,
     coaching,

@@ -720,20 +720,25 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
     async (request, reply) => {
       const q = replayAnalyticsQuerySchema.parse(request.query);
       const id = request.params.id;
-      const cacheKey = `${db.getMutationVersion()}|replay-analytics|${id}|${Boolean(q.includeBots)}`;
+      const cacheKey = `${db.getMutationVersion()}|replay-analytics|${id}|${q.includeBots ?? "auto"}`;
 
       const result = responseCache.getOrCompute(cacheKey, () => {
-        if (!q.includeBots) {
-          const summaryRec = db.getReplaySummaryById(id);
-          const snapshot = getOrComputeReplaySnapshot(db, id);
-          if (!summaryRec || !snapshot) return null;
-
+        const summaryRec = db.getReplaySummaryById(id);
+        const snapshot = getOrComputeReplaySnapshot(db, id);
+        if (
+          summaryRec &&
+          snapshot &&
+          (q.includeBots === undefined || q.includeBots === Boolean(snapshot.includeBots))
+        ) {
           const desiredFocusTeam = summaryRec.summary.focusTeam ?? snapshot.focusTeam;
           let mapControl = snapshot.mapControl;
           if (desiredFocusTeam !== snapshot.focusTeam) {
             const full = db.getReplayFullById(id);
             if (full) {
-              mapControl = analyzeMapControl(full.replay, { focusTeam: desiredFocusTeam, includeBots: false });
+              mapControl = analyzeMapControl(full.replay, {
+                focusTeam: desiredFocusTeam,
+                includeBots: snapshot.includeBots,
+              });
             }
           }
 
@@ -862,25 +867,24 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
         .parse(request.query);
 
       const id = request.params.id;
-      const cacheKey = `${db.getMutationVersion()}|debrief|${id}|${q.focusTeam ?? "auto"}|${Boolean(q.includeBots)}`;
+      const cacheKey = `${db.getMutationVersion()}|debrief|${id}|${q.focusTeam ?? "auto"}|${q.includeBots ?? "auto"}`;
 
       const data = responseCache.getOrCompute(cacheKey, () => {
-        if (!q.includeBots) {
-          const summaryRec = db.getReplaySummaryById(id);
-          const snapshot = getOrComputeReplaySnapshot(db, id);
-          const effectiveFocus = q.focusTeam ?? summaryRec?.summary.focusTeam ?? snapshot?.focusTeam;
-          if (
-            summaryRec &&
-            snapshot &&
-            (effectiveFocus === undefined || effectiveFocus === snapshot.focusTeam)
-          ) {
-            return {
-              id: summaryRec.meta.id,
-              mapId: summaryRec.meta.mapId,
-              mode: summaryRec.meta.mode,
-              debrief: snapshot.debrief,
-            };
-          }
+        const summaryRec = db.getReplaySummaryById(id);
+        const snapshot = getOrComputeReplaySnapshot(db, id);
+        const effectiveFocus = q.focusTeam ?? summaryRec?.summary.focusTeam ?? snapshot?.focusTeam;
+        if (
+          summaryRec &&
+          snapshot &&
+          (q.includeBots === undefined || q.includeBots === Boolean(snapshot.includeBots)) &&
+          (effectiveFocus === undefined || effectiveFocus === snapshot.focusTeam)
+        ) {
+          return {
+            id: summaryRec.meta.id,
+            mapId: summaryRec.meta.mapId,
+            mode: summaryRec.meta.mode,
+            debrief: snapshot.debrief,
+          };
         }
 
         const record = db.getReplayFullById(id);
@@ -921,11 +925,13 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
     async (request, reply) => {
       const q = replayAnalyticsQuerySchema.parse(request.query);
       const id = request.params.id;
-      const cacheKey = `${db.getMutationVersion()}|utility-one|${id}|${Boolean(q.includeBots)}`;
+      const cacheKey = `${db.getMutationVersion()}|utility-one|${id}|${q.includeBots ?? "auto"}`;
       const result = responseCache.getOrCompute(cacheKey, () => {
-        if (!q.includeBots) {
-          const snapshot = getOrComputeReplaySnapshot(db, id);
-          if (!snapshot) return null;
+        const snapshot = getOrComputeReplaySnapshot(db, id);
+        if (
+          snapshot &&
+          (q.includeBots === undefined || q.includeBots === Boolean(snapshot.includeBots))
+        ) {
           return { id, utility: snapshot.utility };
         }
         const record = db.getReplayFullById(id);

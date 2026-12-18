@@ -604,22 +604,30 @@ export function analyzeCoaching(
 
       // Coordinates for bearing calculation
       const firstHitRef = firstKHit;
+      const hitContactMs = firstHitRef?.tMs ?? k.tMs;
+      const attackerPos = (
+        firstHitRef?.data as { attackerPos?: { x?: number; z?: number } } | undefined
+      )?.attackerPos;
       const kx =
+        (typeof attackerPos?.x === "number" ? attackerPos.x : undefined) ??
         (typeof firstHitRef?.data?.ax === "number" ? firstHitRef.data.ax : undefined) ??
-        findEntityNearTime(indexedTicks, killer.id, k.tMs)?.x ??
+        findEntityNearTime(indexedTicks, killer.id, hitContactMs)?.x ??
         k.x;
       const kz =
+        (typeof attackerPos?.z === "number" ? attackerPos.z : undefined) ??
         (typeof firstHitRef?.data?.az === "number" ? firstHitRef.data.az : undefined) ??
-        findEntityNearTime(indexedTicks, killer.id, k.tMs)?.z ??
+        findEntityNearTime(indexedTicks, killer.id, hitContactMs)?.z ??
         k.z;
       const vx =
+        (typeof firstHitRef?.x === "number" ? firstHitRef.x : undefined) ??
         (typeof firstHitRef?.data?.tx === "number" ? firstHitRef.data.tx : undefined) ??
-        k.x ??
-        findEntityNearTime(indexedTicks, victim.id, k.tMs)?.x;
+        findEntityNearTime(indexedTicks, victim.id, hitContactMs)?.x ??
+        k.x;
       const vz =
+        (typeof firstHitRef?.z === "number" ? firstHitRef.z : undefined) ??
         (typeof firstHitRef?.data?.tz === "number" ? firstHitRef.data.tz : undefined) ??
-        k.z ??
-        findEntityNearTime(indexedTicks, victim.id, k.tMs)?.z;
+        findEntityNearTime(indexedTicks, victim.id, hitContactMs)?.z ??
+        k.z;
 
       if (kx !== undefined && kz !== undefined && vx !== undefined && vz !== undefined && dist2D(kx, kz, vx, vz) >= 0.8) {
         const contactMs = firstHitRef ? firstHitRef.tMs : k.tMs;

@@ -1,11 +1,12 @@
 <#
 .SYNOPSIS
-    Reports running deadman-watchdog.ps1 process(es) via Win32_Process and tails recent log lines.
+    Reports running deadman-watchdog.ps1 process(es), Scheduled Task status, status.json, and recent logs.
 #>
 [CmdletBinding()]
 param(
     [string]$WorkspacePath = "f:\Coding_&_Projects\Workspaces\project NER",
     [string]$LogPath = "tools/watchdog/logs/watchdog.log",
+    [string]$TaskName = "ProjectNER-DeadmanWatchdog",
     [int]$TailLines = 20
 )
 
@@ -26,15 +27,18 @@ $runningProcs = @(Get-CimInstance Win32_Process | Where-Object {
     ($_.CommandLine -match '-File\s+["'']?[^"'']*deadman-watchdog\.ps1')
 })
 
+$task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+$taskState = if ($task) { $task.State.ToString() } else { "NotRegistered" }
+
 if ($runningProcs.Count -gt 0) {
     Write-Host "Watchdog Process : RUNNING ($($runningProcs.Count) instance(s))"
     foreach ($p in $runningProcs) {
-        Write-Host "  PID=$($p.ProcessId) | ParentPID=$($p.ParentProcessId) | Cmd=$($p.CommandLine)"
+        Write-Host "  PID=$($p.ProcessId) | ParentPID=$($p.ParentProcessId)"
     }
 } else {
     Write-Host "Watchdog Process : STOPPED"
 }
-
+Write-Host "Scheduled Task   : $TaskName ($taskState)"
 Write-Host "Log Path         : $ResolvedLogPath"
 
 if (Test-Path $StatusFile) {

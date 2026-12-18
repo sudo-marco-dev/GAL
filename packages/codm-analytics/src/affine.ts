@@ -253,6 +253,33 @@ export function projectWithSmoothWarp(
 }
 
 /**
+ * Inverts `projectWithSmoothWarp` back into world `(x, z)` coordinates using
+ * damped fixed-point residual refinement around `inverseAffine`.
+ */
+export function inverseSmoothWarp(
+  matrix: AffineMatrix,
+  anchors: readonly SmoothWarpAnchor[] | null | undefined,
+  px: number,
+  py: number,
+): WorldPoint2D {
+  let w = inverseAffine(matrix, px, py);
+  if (!anchors || anchors.length === 0) return w;
+  for (let iter = 0; iter < 10; iter++) {
+    const projected = projectWithSmoothWarp(matrix, anchors, w.x, w.z);
+    const errPx = px - projected.x;
+    const errPy = py - projected.y;
+    if (errPx * errPx + errPy * errPy < 1e-6) break;
+    const lin = applyAffine(matrix, w.x, w.z);
+    const next = inverseAffine(matrix, lin.x + errPx, lin.y + errPy);
+    w = {
+      x: w.x + 0.85 * (next.x - w.x),
+      z: w.z + 0.85 * (next.z - w.z),
+    };
+  }
+  return w;
+}
+
+/**
  * Fits a 2D projection from landmark pairs (`N >= 3`: full least-squares affine,
  * `N === 2` or nearly collinear: 2-point similarity, `N === 1`: translation shift)
  * plus smooth Gaussian RBF residual anchors.

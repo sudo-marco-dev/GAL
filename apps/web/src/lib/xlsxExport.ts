@@ -270,7 +270,7 @@ export function buildPlayerStatsXlsxBytes(profile: PlayerProfileAnalysis): Uint8
     ["Rotation Cuts", f.rot],
     [],
     ["You vs Lobbies", "Yours", "Lobby Avg", "Sample", "Gap"],
-    ...profile.youVsLobbies.rows.map((r) => [`${r.label} (${r.unit})`, r.mine, r.lobby, r.sampleN, r.gap]),
+    ...profile.youVsLobbies.rows.map((r) => [`${r.label} (${r.unit})`, r.mine, r.lobby, r.sampleN, r.rawDiff ?? r.gap]),
   ];
 
   const byModeRows: CellValue[][] = [

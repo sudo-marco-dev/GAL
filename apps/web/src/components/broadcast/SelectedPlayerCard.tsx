@@ -32,7 +32,7 @@ export const SelectedPlayerCard: React.FC<SelectedPlayerCardProps> = ({
   onClose,
   gunfightStats,
 }) => {
-  const effectiveUs: TeamId = swapTeams ? 1 : 0;
+  const effectiveUs: TeamId = swapTeams ? (usTeam === 0 ? 1 : 0) : usTeam;
   const isUs = snap.team === effectiveUs;
   const slotNum = displaySlot ?? (snap.slot >= 0 ? snap.slot + 1 : 1);
   const op = snap.operatorSkill;

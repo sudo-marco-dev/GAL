@@ -2,13 +2,19 @@
 .SYNOPSIS
     Starts the Project NER deadman-watchdog.ps1 persistently on Windows.
     Prefers a user-session Interactive Scheduled Task so the watchdog survives
-    parent shell / job-object teardown, with a WMI / Start-Process fallback.
+    parent shell / job-object teardown, with a Start-Process fallback.
 #>
 [CmdletBinding()]
 param(
     [string]$WorkspacePath = "f:\Coding_&_Projects\Workspaces\project NER",
+    [string]$AntigravityDir = "",
+    [string]$TargetConversationId = "auto",
     [int]$IdleTimeoutSeconds = 900,
+    [int]$PromptFinishedGraceSeconds = 120,
+    [int]$QuotaGraceSeconds = 90,
     [int]$PollIntervalSeconds = 30,
+    [int]$ShutdownDelaySeconds = 15,
+    [int]$HumanInputGraceSeconds = 90,
     [string]$LogPath = "tools/watchdog/logs/watchdog.log",
     [string]$HeartbeatFile = "tools/watchdog/logs/heartbeat.txt",
     [int]$MaxIterations = 0,
@@ -25,6 +31,10 @@ if (-not (Test-Path $WatchdogScript)) {
 }
 
 $WorkspacePath = [System.IO.Path]::GetFullPath($WorkspacePath)
+if (-not $AntigravityDir) {
+    $AntigravityDir = Join-Path $env:USERPROFILE ".gemini\antigravity"
+}
+
 $ResolvedLogPath = if ([System.IO.Path]::IsPathRooted($LogPath)) {
     [System.IO.Path]::GetFullPath($LogPath)
 } else {
@@ -42,6 +52,9 @@ if (-not (Test-Path $StateDir)) {
 }
 $PidFile = Join-Path $StateDir "watchdog.pid"
 $PauseFile = Join-Path $StateDir "PAUSE"
+
+$pythonCmd = Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1
+$resolvedPython = if ($pythonCmd -and $pythonCmd.Source) { $pythonCmd.Source } else { "" }
 
 if (-not $DryRun) {
     if (Test-Path $PauseFile) {
@@ -79,12 +92,21 @@ $argList = @(
     "-WindowStyle", "Hidden",
     "-File", "`"$WatchdogScript`"",
     "-WorkspacePath", "`"$WorkspacePath`"",
+    "-AntigravityDir", "`"$AntigravityDir`"",
+    "-TargetConversationId", "`"$TargetConversationId`"",
     "-IdleTimeoutSeconds", "$IdleTimeoutSeconds",
+    "-PromptFinishedGraceSeconds", "$PromptFinishedGraceSeconds",
+    "-QuotaGraceSeconds", "$QuotaGraceSeconds",
     "-PollIntervalSeconds", "$PollIntervalSeconds",
+    "-ShutdownDelaySeconds", "$ShutdownDelaySeconds",
+    "-HumanInputGraceSeconds", "$HumanInputGraceSeconds",
     "-LogPath", "`"$ResolvedLogPath`"",
     "-HeartbeatFile", "`"$HeartbeatFile`""
 )
 
+if ($resolvedPython) {
+    $argList += @("-PythonExe", "`"$resolvedPython`"")
+}
 if ($MaxIterations -gt 0) {
     $argList += @("-MaxIterations", "$MaxIterations")
 }
@@ -99,7 +121,6 @@ $argString = $argList -join " "
 $launchMethod = "Start-Process"
 $launchedPid = $null
 
-# Prefer an Interactive Scheduled Task for live armed runs so the watchdog runs outside parent job objects.
 if (-not $DryRun) {
     try {
         $userId = if ($env:USERDOMAIN) { "$env:USERDOMAIN\$env:USERNAME" } else { $env:USERNAME }
@@ -114,7 +135,6 @@ if (-not $DryRun) {
         Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal -Settings $settings -Force | Out-Null
         Start-ScheduledTask -TaskName $TaskName
 
-        # Wait briefly for deadman-watchdog.ps1 to record its PID
         for ($i = 0; $i -lt 20; $i++) {
             Start-Sleep -Milliseconds 250
             $running = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
@@ -139,4 +159,4 @@ if (-not $launchedPid) {
 }
 
 $modeLabel = if ($DryRun) { "DRY-RUN" } else { "ARMED" }
-Write-Host "Watchdog $modeLabel ($launchMethod) | PID=$launchedPid | IdleTimeoutSeconds=$IdleTimeoutSeconds | PollIntervalSeconds=$PollIntervalSeconds | LogPath=$ResolvedLogPath"
+Write-Host "Watchdog $modeLabel ($launchMethod) | PID=$launchedPid | Target=$TargetConversationId | PromptGrace=${PromptFinishedGraceSeconds}s | QuotaGrace=${QuotaGraceSeconds}s | IdleFallback=${IdleTimeoutSeconds}s | LogPath=$ResolvedLogPath"
