@@ -165,11 +165,17 @@ const AppShell: React.FC = () => {
     },
   ];
 
+  const isStudio = route.view === "point-studio";
+
   return (
-    <div className="min-h-screen bg-[#0b0d11] text-slate-100 flex">
+    <div
+      className={`${
+        isStudio ? "h-screen overflow-hidden" : "min-h-screen"
+      } bg-[#0b0d11] text-slate-100 flex`}
+    >
       <TopProgressBar active={globalLoading || navigatingReplay} />
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-56 border-r border-white/10 bg-[#12161d] flex flex-col justify-between transition-transform lg:static lg:translate-x-0 ${
+        className={`no-print fixed inset-y-0 left-0 z-40 w-56 border-r border-white/10 bg-[#12161d] flex flex-col justify-between transition-transform lg:static lg:translate-x-0 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -230,8 +236,8 @@ const AppShell: React.FC = () => {
         </div>
       </aside>
 
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="lg:hidden flex items-center justify-between border-b border-white/10 bg-[#12161d] px-4 h-12">
+      <div className={`flex-1 flex flex-col min-w-0 ${isStudio ? "min-h-0 overflow-hidden" : ""}`}>
+        <header className="no-print lg:hidden shrink-0 flex items-center justify-between border-b border-white/10 bg-[#12161d] px-4 h-12">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
@@ -243,7 +249,13 @@ const AppShell: React.FC = () => {
           <span className="text-xs font-semibold text-slate-100">CODM Tactical</span>
         </header>
 
-        <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 lg:px-6 py-4 lg:py-5">
+        <main
+          className={
+            isStudio
+              ? "flex-1 min-h-0 w-full max-w-[1720px] mx-auto px-3 lg:px-4 py-2.5 flex flex-col overflow-hidden"
+              : "flex-1 max-w-[1600px] w-full mx-auto px-4 lg:px-6 py-4 lg:py-5"
+          }
+        >
           {route.view === "library" && (
             <LibraryPage
               onOpenReplay={(id) => navigate("replay", { replayId: id, timeMs: 0, replayTabMode: "replay" })}

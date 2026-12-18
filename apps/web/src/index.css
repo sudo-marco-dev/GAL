@@ -36,30 +36,92 @@
 @media print {
   @page {
     size: A4 portrait;
-    margin: 12mm;
+    margin: 10mm;
   }
-  body {
+  :root {
+    color-scheme: light !important;
+  }
+  html,
+  body,
+  #root,
+  #root > div,
+  main {
     background: #ffffff !important;
     color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
   aside,
   nav,
+  header,
   button.no-print,
   .no-print {
     display: none !important;
   }
-  .print-card {
-    background: #f8fafc !important;
+  .print-section {
+    background: #ffffff !important;
     border-color: #cbd5e1 !important;
     color: #0f172a !important;
-    break-inside: avoid;
+    box-shadow: none !important;
+    break-inside: auto;
   }
-  .print-card * {
+  .print-card {
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
     color: #0f172a !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
-  .print-muted {
+  .print-section :is(div, section, article, table, thead, tbody, tr, th, td, span, p, h1, h2, h3),
+  .print-card :is(div, section, article, table, thead, tbody, tr, th, td, span, p, h1, h2, h3) {
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+  }
+  .print-section :is([class*="bg-[#"], [class*="bg-black"], [class*="bg-slate-"], [class*="bg-white/"]),
+  .print-card :is([class*="bg-[#"], [class*="bg-black"], [class*="bg-slate-"], [class*="bg-white/"]) {
+    background-color: #f8fafc !important;
+  }
+  .print-section :is([class*="bg-teal-"], [class*="bg-emerald-"]),
+  .print-card :is([class*="bg-teal-"], [class*="bg-emerald-"]) {
+    background-color: #f0fdfa !important;
+    border-color: #5eead4 !important;
+  }
+  .print-section :is([class*="bg-amber-"], [class*="bg-orange-"]),
+  .print-card :is([class*="bg-amber-"], [class*="bg-orange-"]) {
+    background-color: #fffbeb !important;
+    border-color: #fcd34d !important;
+  }
+  .print-section :is([class*="bg-rose-"], [class*="bg-red-"]),
+  .print-card :is([class*="bg-rose-"], [class*="bg-red-"]) {
+    background-color: #fff1f2 !important;
+    border-color: #fda4af !important;
+  }
+  .print-section :is([class*="text-teal-"], [class*="text-emerald-"]),
+  .print-card :is([class*="text-teal-"], [class*="text-emerald-"]) {
+    color: #0f766e !important;
+  }
+  .print-section :is([class*="text-amber-"], [class*="text-orange-"]),
+  .print-card :is([class*="text-amber-"], [class*="text-orange-"]) {
+    color: #b45309 !important;
+  }
+  .print-section :is([class*="text-rose-"], [class*="text-red-"]),
+  .print-card :is([class*="text-rose-"], [class*="text-red-"]) {
+    color: #be123c !important;
+  }
+  .print-section :is([class*="text-sky-"]),
+  .print-card :is([class*="text-sky-"]) {
+    color: #0369a1 !important;
+  }
+  .print-section :is(.print-muted, [class*="text-slate-400"], [class*="text-slate-500"]),
+  .print-card :is(.print-muted, [class*="text-slate-400"], [class*="text-slate-500"]) {
     color: #475569 !important;
   }
 }

@@ -424,7 +424,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           <TeamBriefOverviewPanel teamBrief={debrief.teamBrief} />
 
           {/* 6 KPI Tiles */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 print:grid-cols-3 gap-3">
             {[
               {
                 label: "Match Rating",
@@ -564,7 +564,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           </div>
 
           {/* What Worked vs Focus Next */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 print:grid-cols-2 gap-4">
             <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2.5 print-card">
               <div className="text-xs font-semibold text-teal-300 flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4" />
@@ -657,7 +657,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           </div>
 
           {/* 3-Column Diagnostics: Why You Died | Your Fights | Hill Positioning */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-3 print:grid-cols-2 gap-4">
             {/* Why You Died */}
             <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-card">
               <div className="flex items-center justify-between">
@@ -832,7 +832,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           </div>
 
           {/* Map-by-Map Breakdown + Expandable Rotation Grid */}
-          <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-card">
+          <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-section">
             <h2 className="text-xs font-semibold text-slate-100">Map-by-Map Session Log</h2>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left border-collapse">
@@ -979,7 +979,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           />
 
           {/* Rate This Session + SVG Radar + Reviews Feed */}
-          <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-card">
+          <div className={`rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 ${reviews.length > 0 ? "print-section" : "no-print"}`}>
             <button
               type="button"
               onClick={() => setReviewOpen((o) => !o)}

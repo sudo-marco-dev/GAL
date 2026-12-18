@@ -650,7 +650,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
         }}
       />
       {/* Quiet Top Bar + [2D Replay | Match Analysis] Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#12161d] px-4 py-2.5">
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#12161d] px-4 py-2.5">
         <div className="flex items-center gap-3">
           {onBackToLibrary && (
             <button
@@ -1679,7 +1679,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#12161d] p-4">
+              <div className="print-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#12161d] p-4">
                 <div>
                   <h2 className="text-base font-semibold text-slate-100">{debrief.headline}</h2>
                   <p className="text-xs text-slate-400 mt-0.5">
@@ -1739,8 +1739,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 />
               )}
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
-                <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5">
+              <div className="grid grid-cols-1 lg:grid-cols-2 print:grid-cols-2 gap-4 text-xs">
+                <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5 print-card">
                   <div className="font-semibold text-teal-400">What Worked</div>
                   {debrief.whatWorked.map((w, i) => (
                     <div key={i} className="flex items-start justify-between gap-2 rounded border border-white/10 bg-[#0b0d11] p-2.5">
@@ -1762,7 +1762,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   ))}
                 </div>
 
-                <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5">
+                <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5 print-card">
                   <div className="font-semibold text-rose-400">To Fix Next</div>
                   {debrief.toFix.map((w, i) => (
                     <div key={i} className="flex items-start justify-between gap-2 rounded border border-white/10 bg-[#0b0d11] p-2.5">
@@ -1786,9 +1786,9 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               </div>
 
               {debrief.keyMoments.length > 0 && (
-                <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5 text-xs">
+                <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5 text-xs print-section">
                   <div className="font-semibold text-slate-100">Key Turning Points</div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 print:grid-cols-2 gap-2.5">
                     {debrief.keyMoments.map((m, i) => (
                       <div key={i} className="flex items-center justify-between gap-2 rounded border border-white/10 bg-[#0b0d11] p-2.5">
                         <div className="min-w-0">
@@ -1812,7 +1812,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 </div>
               )}
 
-              <div className="rounded-lg border border-white/10 bg-[#12161d] overflow-hidden text-xs">
+              <div className="rounded-lg border border-white/10 bg-[#12161d] overflow-hidden text-xs print-section">
                 <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
                   <span className="font-semibold text-slate-100 flex items-center gap-2">
                     <Award className="w-4 h-4 text-amber-400" />
@@ -1859,7 +1859,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               </div>
 
               {utilityAnalysis && (
-                <div className="rounded-lg border border-white/10 bg-[#12161d] overflow-hidden text-xs">
+                <div className="rounded-lg border border-white/10 bg-[#12161d] overflow-hidden text-xs print-section">
                   <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-white/10">
                     <span className="font-semibold text-slate-100 flex items-center gap-2">
                       <Flame className="w-4 h-4 text-teal-400" />
