@@ -2184,33 +2184,38 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
       expect(sv.getByText("BRV Lead")).toBeInTheDocument();
     });
 
-    // Dedicated dark PDF server export + 501 browser-print fallback
+    // Dedicated dark PDF & PNG server export + 501 browser-print fallback
     const originalFetch = globalThis.fetch;
-    const pdfRequests: Array<{ preset: string; kind: string }> = [];
+    const exportRequests: Array<{ preset: string; kind: string; format: string }> = [];
     let simulateUnavailable = false;
     const prevCreateUrl = URL.createObjectURL;
     const prevRevokeUrl = URL.revokeObjectURL;
-    URL.createObjectURL = vi.fn(() => "blob:mock-dark-pdf");
+    URL.createObjectURL = vi.fn(() => "blob:mock-dark-export");
     URL.revokeObjectURL = vi.fn();
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.startsWith("/api/analytics/debrief/pdf")) {
-        const parsed = JSON.parse(String(init?.body ?? "{}")) as { preset?: string; kind?: string };
-        pdfRequests.push({ preset: parsed.preset ?? "", kind: parsed.kind ?? "" });
+      if (url.startsWith("/api/analytics/debrief/pdf") || url.startsWith("/api/analytics/debrief/png")) {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as {
+          preset?: string;
+          kind?: string;
+          format?: string;
+        };
+        const fmt = parsed.format ?? (url.includes("/png") ? "png" : "pdf");
+        exportRequests.push({ preset: parsed.preset ?? "", kind: parsed.kind ?? "", format: fmt });
         if (simulateUnavailable) {
           return new Response(
             JSON.stringify({ code: "PDF_BROWSER_NOT_FOUND", error: "Headless Chrome not installed" }),
             { status: 501, headers: { "Content-Type": "application/json" } },
           );
         }
-        return new Response("%PDF-1.4 mock-dark-esports-pdf", {
+        return new Response(fmt === "png" ? "PNG" : "%PDF-1.4 mock-dark-esports-pdf", {
           status: 200,
           headers: {
-            "Content-Type": "application/pdf",
-            "Content-Disposition": `attachment; filename="AE-vs-BRV-${parsed.preset === "one_page" ? "1Page" : "Full"}.pdf"`,
+            "Content-Type": fmt === "png" ? "image/png" : "application/pdf",
+            "Content-Disposition": `attachment; filename="AE-vs-BRV-${parsed.preset === "one_page" ? "1Page" : "Full"}.${fmt}"`,
           },
         });
       }
@@ -2218,11 +2223,16 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
     });
 
     try {
-      // Primary path: direct vector dark PDF download
+      // Primary path: direct vector dark PDF & retina PNG download
       fireEvent.click(screenView.getByRole("button", { name: /1-Page PDF/i }));
       await waitFor(() => {
-        expect(pdfRequests).toContainEqual({ preset: "one_page", kind: "session" });
+        expect(exportRequests).toContainEqual({ preset: "one_page", kind: "session", format: "pdf" });
         expect(clickSpy).toHaveBeenCalledTimes(1);
+      });
+      fireEvent.click(screenView.getByRole("button", { name: /1-Page PNG/i }));
+      await waitFor(() => {
+        expect(exportRequests).toContainEqual({ preset: "one_page", kind: "session", format: "png" });
+        expect(clickSpy).toHaveBeenCalledTimes(2);
       });
       expect(printSpy).not.toHaveBeenCalled();
 

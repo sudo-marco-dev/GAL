@@ -955,7 +955,7 @@ describe("@codm/server API", () => {
     expect(mDebriefOpp.statusCode).toBe(200);
     expect(mDebriefOpp.json().debrief.focusTeam).not.toBe(mDebriefUs.json().debrief.focusTeam);
 
-    // Dark-theme HTML & native PDF export test
+    // Dark-theme HTML, PDF & PNG export test
     const pdfRes = await app.inject({
       method: "POST",
       url: "/api/analytics/debrief/pdf",
@@ -969,6 +969,21 @@ describe("@codm/server API", () => {
     if (pdfRes.statusCode === 200) {
       expect(pdfRes.headers["content-type"]).toContain("application/pdf");
       expect(pdfRes.rawPayload.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+    }
+
+    const pngRes = await app.inject({
+      method: "POST",
+      url: "/api/analytics/debrief/png",
+      payload: {
+        kind: "match",
+        preset: "one_page",
+        replayId: upCustom.json().id,
+      },
+    });
+    expect([200, 501]).toContain(pngRes.statusCode);
+    if (pngRes.statusCode === 200) {
+      expect(pngRes.headers["content-type"]).toContain("image/png");
+      expect(pngRes.rawPayload.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
     }
   });
 

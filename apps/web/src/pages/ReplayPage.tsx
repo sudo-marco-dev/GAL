@@ -14,6 +14,7 @@ import {
   FileText,
   Flame,
   Ghost,
+  Image as ImageIcon,
   Loader2,
   MapPin,
   PanelRightClose,
@@ -125,24 +126,26 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   const [swapTeams, setSwapTeams] = useState(false);
   const [debriefSide, setDebriefSide] = useState<"us" | "opponent">("us");
   const [pdfPreset, setPdfPreset] = useState<PdfReportPreset>("full");
-  const [exportingPdf, setExportingPdf] = useState<PdfReportPreset | null>(null);
+  const [exportingPdf, setExportingPdf] = useState<string | null>(null);
 
   const handleExportMatchPdf = async (
     preset: PdfReportPreset,
     meta: { label: string; team: string; opp: string; focusTeam: number },
+    format: "pdf" | "png" = "pdf",
   ) => {
-    setExportingPdf(preset);
+    setExportingPdf(`${preset}:${format}`);
     try {
       const { blob, filename } = await downloadDebriefPdf({
         kind: "match",
         preset,
+        format,
         replayId,
         focusTeam: meta.focusTeam,
         focusSide: debriefSide,
       });
       triggerBlobDownload(blob, filename);
     } catch (err) {
-      if (err instanceof DebriefPdfUnavailableError) {
+      if (err instanceof DebriefPdfUnavailableError && format === "pdf") {
         flushSync(() => setPdfPreset(preset));
         triggerDebriefPdfPrint(
           buildPdfDocumentTitle({
@@ -154,7 +157,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
           }),
         );
       } else {
-        setErrorMsg(err instanceof Error ? err.message : "Failed to export PDF");
+        setErrorMsg(err instanceof Error ? err.message : `Failed to export ${format.toUpperCase()}`);
       }
     } finally {
       setExportingPdf(null);
@@ -1769,35 +1772,85 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                     type="button"
                     disabled={exportingPdf !== null}
                     onClick={() =>
-                      void handleExportMatchPdf("one_page", {
-                        label: `${debrief.mapName}-${debrief.mode}`,
-                        team: debrief.focusTeamLabel,
-                        opp: debrief.opponentTeamLabel,
-                        focusTeam: debrief.focusTeam,
-                      })
+                      void handleExportMatchPdf(
+                        "one_page",
+                        {
+                          label: `${debrief.mapName}-${debrief.mode}`,
+                          team: debrief.focusTeamLabel,
+                          opp: debrief.opponentTeamLabel,
+                          focusTeam: debrief.focusTeam,
+                        },
+                        "pdf",
+                      )
                     }
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25 disabled:opacity-40"
-                    title="Download dark 1-page A4 summary sheet with player roles and top Pros/Cons"
+                    title="Download dark 1-page A4 summary PDF"
                   >
                     <Printer className="w-3.5 h-3.5 text-teal-300" />
-                    {exportingPdf === "one_page" ? "Generating…" : "1-Page PDF"}
+                    {exportingPdf === "one_page:pdf" ? "Generating…" : "1-Page PDF"}
                   </button>
                   <button
                     type="button"
                     disabled={exportingPdf !== null}
                     onClick={() =>
-                      void handleExportMatchPdf("full", {
-                        label: `${debrief.mapName}-${debrief.mode}`,
-                        team: debrief.focusTeamLabel,
-                        opp: debrief.opponentTeamLabel,
-                        focusTeam: debrief.focusTeam,
-                      })
+                      void handleExportMatchPdf(
+                        "full",
+                        {
+                          label: `${debrief.mapName}-${debrief.mode}`,
+                          team: debrief.focusTeamLabel,
+                          opp: debrief.opponentTeamLabel,
+                          focusTeam: debrief.focusTeam,
+                        },
+                        "pdf",
+                      )
                     }
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-teal-500/40 disabled:opacity-40"
-                    title="Download dark full match report with leaderboard, utility, and complete roster drills"
+                    title="Download dark full match debrief PDF"
                   >
                     <Printer className="w-3.5 h-3.5 text-teal-400" />
-                    {exportingPdf === "full" ? "Generating…" : "Full PDF"}
+                    {exportingPdf === "full:pdf" ? "Generating…" : "Full PDF"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportingPdf !== null}
+                    onClick={() =>
+                      void handleExportMatchPdf(
+                        "one_page",
+                        {
+                          label: `${debrief.mapName}-${debrief.mode}`,
+                          team: debrief.focusTeamLabel,
+                          opp: debrief.opponentTeamLabel,
+                          focusTeam: debrief.focusTeam,
+                        },
+                        "png",
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-sky-500/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                    title="Download dark 2x retina 1-page summary PNG"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5 text-sky-300" />
+                    {exportingPdf === "one_page:png" ? "Rendering…" : "1-Page PNG"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportingPdf !== null}
+                    onClick={() =>
+                      void handleExportMatchPdf(
+                        "full",
+                        {
+                          label: `${debrief.mapName}-${debrief.mode}`,
+                          team: debrief.focusTeamLabel,
+                          opp: debrief.opponentTeamLabel,
+                          focusTeam: debrief.focusTeam,
+                        },
+                        "png",
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-sky-500/40 disabled:opacity-40"
+                    title="Download dark 2x retina full match report PNG"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
+                    {exportingPdf === "full:png" ? "Rendering…" : "Full PNG"}
                   </button>
                 </div>
               </div>

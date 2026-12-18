@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Crosshair,
   Flame,
+  Image as ImageIcon,
   Play,
   Printer,
   Shield,
@@ -173,7 +174,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
       ? "one_page"
       : "full",
   );
-  const [exportingPdf, setExportingPdf] = useState<PdfReportPreset | null>(null);
+  const [exportingPdf, setExportingPdf] = useState<string | null>(null);
   const [data, setData] = useState<DebriefSessionResponse | null>(null);
   const [expandedMaps, setExpandedMaps] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
@@ -324,13 +325,15 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
     }
   };
 
-  const handleExportPdf = async (preset: PdfReportPreset) => {
-    setExportingPdf(preset);
+  const handleExportPdf = async (preset: PdfReportPreset, format: "pdf" | "png" = "pdf") => {
+    const key = `${preset}:${format}`;
+    setExportingPdf(key);
     setErrorMsg(null);
     try {
       const { blob, filename } = await downloadDebriefPdf({
         kind: "session",
         preset,
+        format,
         sessionKey: selectedSessionKey || data?.sessionKey || undefined,
         roomType: "custom",
         focusPlayerId: focusPlayerId || undefined,
@@ -338,11 +341,11 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
       });
       triggerBlobDownload(blob, filename);
       setToastMsg(
-        `Exported ${preset === "one_page" ? "1-Page" : "Full"} dark PDF (${filename})`,
+        `Exported ${preset === "one_page" ? "1-Page" : "Full"} dark ${format.toUpperCase()} (${filename})`,
       );
       setTimeout(() => setToastMsg(null), 3500);
     } catch (err) {
-      if (err instanceof DebriefPdfUnavailableError) {
+      if (err instanceof DebriefPdfUnavailableError && format === "pdf") {
         flushSync(() => setPdfPreset(preset));
         triggerDebriefPdfPrint(
           buildPdfDocumentTitle({
@@ -354,7 +357,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           }),
         );
       } else {
-        setErrorMsg(err instanceof Error ? err.message : "Failed to export PDF");
+        setErrorMsg(err instanceof Error ? err.message : `Failed to export ${format.toUpperCase()}`);
       }
     } finally {
       setExportingPdf(null);
@@ -383,22 +386,42 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
             <button
               type="button"
               disabled={!debrief || debrief.mapsCount === 0 || exportingPdf !== null}
-              onClick={() => void handleExportPdf("one_page")}
+              onClick={() => void handleExportPdf("one_page", "pdf")}
               className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25 disabled:opacity-40"
-              title="Download dark A4 1-page executive sheet with team summary and role-tagged player cards"
+              title="Download dark A4 1-page executive sheet PDF"
             >
               <Printer className="w-3.5 h-3.5 text-teal-300" />
-              {exportingPdf === "one_page" ? "Generating…" : "1-Page PDF"}
+              {exportingPdf === "one_page:pdf" ? "Generating…" : "1-Page PDF"}
             </button>
             <button
               type="button"
               disabled={!debrief || debrief.mapsCount === 0 || exportingPdf !== null}
-              onClick={() => void handleExportPdf("full")}
+              onClick={() => void handleExportPdf("full", "pdf")}
               className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/[0.12] bg-[#171c25] text-slate-200 hover:text-white hover:border-teal-500/40 disabled:opacity-40"
-              title="Download dark full multi-page debrief PDF with complete team diagnostics, map log, and all player drills"
+              title="Download dark full multi-page debrief PDF"
             >
               <Printer className="w-3.5 h-3.5 text-teal-400" />
-              {exportingPdf === "full" ? "Generating…" : "Full PDF"}
+              {exportingPdf === "full:pdf" ? "Generating…" : "Full PDF"}
+            </button>
+            <button
+              type="button"
+              disabled={!debrief || debrief.mapsCount === 0 || exportingPdf !== null}
+              onClick={() => void handleExportPdf("one_page", "png")}
+              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-sky-500/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+              title="Download dark 2x retina 1-page executive PNG image"
+            >
+              <ImageIcon className="w-3.5 h-3.5 text-sky-300" />
+              {exportingPdf === "one_page:png" ? "Rendering…" : "1-Page PNG"}
+            </button>
+            <button
+              type="button"
+              disabled={!debrief || debrief.mapsCount === 0 || exportingPdf !== null}
+              onClick={() => void handleExportPdf("full", "png")}
+              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/[0.12] bg-[#171c25] text-slate-200 hover:text-white hover:border-sky-500/40 disabled:opacity-40"
+              title="Download full-length dark 2x retina debrief PNG image"
+            >
+              <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
+              {exportingPdf === "full:png" ? "Rendering…" : "Full PNG"}
             </button>
           </div>
         </div>

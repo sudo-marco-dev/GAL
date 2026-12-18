@@ -1505,6 +1505,7 @@ export async function deleteSessionReview(id: string): Promise<{ deleted: boolea
 export interface DebriefPdfRequest {
   kind: "session" | "match";
   preset: "one_page" | "full";
+  format?: "pdf" | "png";
   replayId?: string;
   sessionKey?: string;
   roomType?: "custom" | "ranked" | "training" | "all";
@@ -1528,10 +1529,12 @@ export class DebriefPdfUnavailableError extends Error {
 export async function downloadDebriefPdf(
   body: DebriefPdfRequest,
 ): Promise<{ blob: Blob; filename: string }> {
-  const res = await fetch("/api/analytics/debrief/pdf", {
+  const fmt = body.format === "png" ? "png" : "pdf";
+  const endpoint = fmt === "png" ? "/api/analytics/debrief/png" : "/api/analytics/debrief/pdf";
+  const res = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, format: fmt }),
   });
   if (!res.ok) {
     let errCode = "";
@@ -1552,7 +1555,7 @@ export async function downloadDebriefPdf(
   const match = /filename="([^"]+)"/.exec(disp);
   const filename =
     match?.[1] ??
-    `codm-${body.kind}-${body.preset === "one_page" ? "1page" : "full"}-debrief.pdf`;
+    `codm-${body.kind}-${body.preset === "one_page" ? "1page" : "full"}-debrief.${fmt}`;
   const blob = await res.blob();
   return { blob, filename };
 }

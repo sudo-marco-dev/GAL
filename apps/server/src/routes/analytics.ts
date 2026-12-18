@@ -36,7 +36,7 @@ import {
   queryCachedSnapshots,
   ServerResponseCache,
 } from "../services/analytics-cache.js";
-import { renderDebriefPdfBuffer, type PdfReportInput } from "../services/pdf-report.js";
+import { renderDebriefReportBuffer, type PdfReportInput } from "../services/pdf-report.js";
 
 function toPrecomputedAnalysis(
   snapshot: CachedReplayAnalyticsV1 | null | undefined,
@@ -1402,11 +1402,20 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
     });
   });
 
-  fastify.post("/api/analytics/debrief/pdf", async (request, reply) => {
+  const handleDebriefExport = async (
+    request: { body?: unknown },
+    reply: {
+      code: (n: number) => { send: (v: unknown) => unknown };
+      header: (k: string, v: string) => typeof reply;
+      send: (v: unknown) => unknown;
+    },
+    defaultFormat: "pdf" | "png",
+  ) => {
     const body = z
       .object({
         kind: z.enum(["session", "match"]),
         preset: z.enum(["one_page", "full"]).default("one_page"),
+        format: z.enum(["pdf", "png"]).optional(),
         replayId: z.string().trim().min(1).optional(),
         sessionKey: z.string().trim().min(1).optional(),
         roomType: z.enum(["custom", "ranked", "training", "all"]).optional().default("custom"),
@@ -1419,6 +1428,7 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
       })
       .parse(request.body ?? {});
 
+    const format = body.format ?? defaultFormat;
     let pdfInput: PdfReportInput;
 
     if (body.kind === "match") {
@@ -1497,9 +1507,9 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
     }
 
     try {
-      const { buffer, filename } = await renderDebriefPdfBuffer(pdfInput);
+      const { buffer, filename, contentType } = await renderDebriefReportBuffer(pdfInput, format);
       return reply
-        .header("Content-Type", "application/pdf")
+        .header("Content-Type", contentType)
         .header("Content-Disposition", `attachment; filename="${filename}"`)
         .header("Cache-Control", "no-store")
         .send(buffer);
@@ -1507,13 +1517,20 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
       const message = err instanceof Error ? err.message : String(err);
       if (message === "PDF_BROWSER_NOT_FOUND") {
         return reply.code(501).send({
-          error: "Headless Chromium/Edge binary not found for dark PDF rendering",
+          error: `Headless Chromium/Edge binary not found for dark ${format.toUpperCase()} rendering`,
           code: "PDF_BROWSER_NOT_FOUND",
         });
       }
       throw err;
     }
-  });
+  };
+
+  fastify.post("/api/analytics/debrief/pdf", (request, reply) =>
+    handleDebriefExport(request, reply, "pdf"),
+  );
+  fastify.post("/api/analytics/debrief/png", (request, reply) =>
+    handleDebriefExport(request, reply, "png"),
+  );
 
   fastify.get("/api/analytics/my-stats", async (request) => {
     const q = z

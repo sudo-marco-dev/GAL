@@ -11,6 +11,11 @@ import type {
 } from "@codm/analytics";
 
 export type PdfReportPreset = "one_page" | "full";
+export type ReportExportFormat = "pdf" | "png";
+
+export interface RenderHtmlOptions {
+  forImage?: boolean;
+}
 
 export interface PdfReportInput {
   preset: PdfReportPreset;
@@ -92,7 +97,10 @@ function buildInlineDuelBarSvg(duels: RosterPlayerDebriefCard["duels"]): string 
     .join("")}</div>`;
 }
 
-export function buildPdfFilename(input: PdfReportInput): string {
+export function buildPdfFilename(
+  input: PdfReportInput,
+  ext: ReportExportFormat = "pdf",
+): string {
   const team =
     input.kind === "session"
       ? input.sessionDebrief?.focusTeamLabel
@@ -110,10 +118,13 @@ export function buildPdfFilename(input: PdfReportInput): string {
     .replace(/[^a-zA-Z0-9._-]+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "");
-  return `${clean || "debrief-report"}.pdf`;
+  return `${clean || "debrief-report"}.${ext}`;
 }
 
-export function renderDebriefPdfHtml(input: PdfReportInput): string {
+export function renderDebriefPdfHtml(
+  input: PdfReportInput,
+  opts: RenderHtmlOptions = {},
+): string {
   const isSession = input.kind === "session";
   const sess = input.sessionDebrief;
   const match = input.matchDebrief;
@@ -192,6 +203,13 @@ export function renderDebriefPdfHtml(input: PdfReportInput): string {
       gap: 10px;
     }
     .page-break { break-before: page; page-break-before: always; }
+    ${
+      opts.forImage
+        ? `html, body { width: 794px; margin: 0; overflow: hidden; }
+           .sheet-page { min-height: auto; padding-bottom: 18px; }
+           .sheet-page + .sheet-page { padding-top: 6px; }`
+        : ""
+    }
     .hdr {
       display: flex;
       justify-content: space-between;
@@ -1062,6 +1080,199 @@ export function findChromiumBinary(): string | null {
   }
   cachedBrowserBin = null;
   return null;
+}
+
+export async function renderDebriefPngBuffer(
+  input: PdfReportInput,
+  browserBin = findChromiumBinary(),
+): Promise<{ buffer: Buffer; filename: string }> {
+  if (!browserBin) {
+    throw new Error("PDF_BROWSER_NOT_FOUND");
+  }
+  const html = renderDebriefPdfHtml(input, { forImage: true });
+  const filename = buildPdfFilename(input, "png");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codm-png-"));
+  const profileDir = path.join(tmpDir, "profile");
+  const htmlPath = path.join(tmpDir, "report.html");
+
+  let proc: ReturnType<typeof spawn> | null = null;
+  let ws: WebSocket | null = null;
+
+  try {
+    fs.writeFileSync(htmlPath, html, "utf8");
+    const fileUrl = pathToFileURL(htmlPath).href;
+
+    proc = spawn(
+      browserBin,
+      [
+        "--headless=new",
+        "--disable-gpu",
+        "--no-sandbox",
+        "--hide-scrollbars",
+        "--remote-debugging-port=0",
+        `--user-data-dir=${profileDir}`,
+        "--window-size=794,1122",
+        fileUrl,
+      ],
+      { windowsHide: true },
+    );
+
+    const activeProc = proc;
+    const wsBaseUrl = await new Promise<string>((resolve, reject) => {
+      let settled = false;
+      let stderr = "";
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error(`Headless PNG DevTools timed out: ${stderr.slice(0, 200)}`));
+      }, 20_000);
+
+      activeProc.stderr?.on("data", (d) => {
+        stderr += String(d);
+        const m = /DevTools listening on (ws:\/\/\S+)/.exec(stderr);
+        if (m && !settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(m[1]);
+        }
+      });
+      activeProc.on("error", (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+      activeProc.on("close", (code) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error(`Headless PNG exited early (${code}): ${stderr.slice(0, 200)}`));
+      });
+    });
+
+    const port = new URL(wsBaseUrl).port;
+    const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as Array<{
+      type?: string;
+      webSocketDebuggerUrl?: string;
+    }>;
+    const pageWsUrl = targets.find((t) => t.type === "page")?.webSocketDebuggerUrl;
+    if (!pageWsUrl) {
+      throw new Error("Headless PNG page target unavailable");
+    }
+
+    const socket = new WebSocket(pageWsUrl);
+    ws = socket;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("CDP WebSocket connect timed out")), 10_000);
+      socket.addEventListener("open", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      socket.addEventListener("error", () => {
+        clearTimeout(timer);
+        reject(new Error("CDP WebSocket connect error"));
+      });
+    });
+
+    let msgId = 1;
+    const sendCdp = <T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> =>
+      new Promise((resolve, reject) => {
+        const id = msgId++;
+        const timer = setTimeout(() => {
+          socket.removeEventListener("message", onMessage);
+          reject(new Error(`CDP ${method} timed out`));
+        }, 15_000);
+        const onMessage = (ev: MessageEvent) => {
+          const parsed = JSON.parse(String(ev.data)) as {
+            id?: number;
+            error?: { message?: string };
+            result?: T;
+          };
+          if (parsed.id !== id) return;
+          clearTimeout(timer);
+          socket.removeEventListener("message", onMessage);
+          if (parsed.error) reject(new Error(parsed.error.message ?? `CDP ${method} failed`));
+          else resolve(parsed.result as T);
+        };
+        socket.addEventListener("message", onMessage);
+        socket.send(JSON.stringify({ id, method, params }));
+      });
+
+    await sendCdp("Runtime.evaluate", {
+      expression: `(async () => {
+        if (document.readyState !== "complete") {
+          await new Promise((r) => window.addEventListener("load", r, { once: true }));
+        }
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+        return true;
+      })()`,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+
+    let heightPx = 1122;
+    if (input.preset === "full") {
+      const evalRes = await sendCdp<{ result?: { value?: number } }>("Runtime.evaluate", {
+        expression: "Math.min(16384, Math.max(1122, Math.ceil(document.documentElement.scrollHeight)))",
+        returnByValue: true,
+      });
+      if (typeof evalRes?.result?.value === "number" && Number.isFinite(evalRes.result.value)) {
+        heightPx = evalRes.result.value;
+      }
+    }
+
+    await sendCdp("Emulation.setDeviceMetricsOverride", {
+      width: 794,
+      height: heightPx,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+    const shot = await sendCdp<{ data: string }>("Page.captureScreenshot", {
+      format: "png",
+      fromSurface: true,
+    });
+    return {
+      buffer: Buffer.from(shot.data, "base64"),
+      filename,
+    };
+  } finally {
+    try {
+      ws?.close();
+    } catch {
+      // ignore close failure
+    }
+    if (proc && !proc.killed) {
+      await new Promise<void>((resolve) => {
+        const active = proc!;
+        const timer = setTimeout(resolve, 1500);
+        active.once("close", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+        active.kill();
+      });
+    }
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // ignore temp cleanup failure on locked files
+    }
+  }
+}
+
+export async function renderDebriefReportBuffer(
+  input: PdfReportInput,
+  format: ReportExportFormat = "pdf",
+  browserBin = findChromiumBinary(),
+): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
+  if (format === "png") {
+    const res = await renderDebriefPngBuffer(input, browserBin);
+    return { ...res, contentType: "image/png" };
+  }
+  const res = await renderDebriefPdfBuffer(input, browserBin);
+  return { ...res, contentType: "application/pdf" };
 }
 
 export async function renderDebriefPdfBuffer(
