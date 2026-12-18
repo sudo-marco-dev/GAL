@@ -492,10 +492,14 @@ describe("@codm/analytics", () => {
       expect(a1.tradedDeaths).toBe(1);
       expect(a1.untradedIsolatedDeaths).toBe(1);
       expect(a1.spawnKills).toBe(1);
+      expect(a1.spawnDeaths).toBe(1);
+      expect(a1.spawnKillsCommitted).toBe(0);
       expect(a1.noGunDeaths).toBe(1);
       expect(a1.distanceBuckets[">25m"]).toBe(1);
 
       expect(a2.trades).toBe(1);
+      expect(b1.spawnKillsCommitted).toBe(1);
+      expect(b1.spawnDeaths).toBe(0);
       expect(b1.distanceBuckets["<10m"]).toBe(1);
       expect(b1.distanceBuckets["10-25m"]).toBe(1);
     });
@@ -783,6 +787,41 @@ describe("@codm/analytics", () => {
       expect(md).toContain("## Match Rating Leaderboard");
       expect(md).toContain("## What Worked");
     }, 25_000);
+
+    it("separates victim spawnDeaths from killer spawnKillsCommitted in Match Rating", () => {
+      const hp = makeBaseReplay("hardpoint");
+      hp.durationMs = 120_000;
+      hp.players = [
+        makePlayer("a1", 0, 0, { ign: "A1" }),
+        makePlayer("b1", 1, 0, { ign: "B1" }),
+      ];
+      hp.events = [
+        { tMs: 10_000, type: "spawn", actorId: "a1", x: 0, z: 0 },
+        { tMs: 13_000, type: "kill", actorId: "b1", targetId: "a1", weaponId: 10141001, x: 0, z: 0, team: 1 },
+        { tMs: 30_000, type: "kill", actorId: "a1", targetId: "b1", weaponId: 10141001, x: 10, z: 0, team: 0 },
+        { tMs: 45_000, type: "kill", actorId: "a1", targetId: "b1", weaponId: 10141001, x: 12, z: 0, team: 0 },
+        { tMs: 60_000, type: "kill", actorId: "a1", targetId: "b1", weaponId: 10141001, x: 14, z: 0, team: 0 },
+        { tMs: 75_000, type: "kill", actorId: "b1", targetId: "a1", weaponId: 10141001, x: 16, z: 0, team: 1 },
+      ];
+
+      const rating = analyzeMatchRating(hp);
+      const a1 = rating.players.find((p) => p.playerId === "a1")!;
+      const b1 = rating.players.find((p) => p.playerId === "b1")!;
+
+      // a1 died once right after spawn (spawnDeaths=1) and earned 3 normal kills -> effectiveKills stays 3, adjDeaths=1
+      expect(a1.effectiveKills).toBe(3);
+      expect(a1.spawnKillsExcluded).toBe(0);
+      expect(a1.adjustedKd).toBe(1.5);
+      expect(a1.factors.kills).toBe(1.2);
+      expect(a1.factors.surv).toBe(2);
+
+      // b1 got 1 spawn-kill + 1 normal kill -> 1 spawnKill excluded from effectiveKills
+      expect(b1.effectiveKills).toBe(1);
+      expect(b1.spawnKillsExcluded).toBe(1);
+      expect(b1.adjustedKd).toBe(0.33);
+      expect(b1.factors.kills).toBe(0.8);
+      expect(b1.factors.surv).toBe(0.67);
+    });
   });
 
   describe("spawns.ts & scouting.ts", () => {

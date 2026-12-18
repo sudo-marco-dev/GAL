@@ -150,9 +150,10 @@ export function analyzeMatchRating(
   const rawRows = activePlayers.map((p) => {
     const gf = gfByPlayer.get(p.id);
     const ut = utilByPlayer.get(p.id);
-    const spawnKillsExcluded = gf?.spawnKills ?? 0;
+    const spawnDeathsExcluded = gf?.spawnDeaths ?? gf?.spawnKills ?? 0;
+    const spawnKillsCommitted = gf?.spawnKillsCommitted ?? 0;
     const rawKills = gf?.kills ?? p.stats.kills;
-    const effectiveKills = Math.max(0, rawKills - spawnKillsExcluded);
+    const effectiveKills = Math.max(0, rawKills - spawnKillsCommitted);
     const deaths = gf?.deaths ?? p.stats.deaths;
     const assists = gf?.assists ?? p.stats.assists;
     const adjustedKd = deaths > 0 ? round2(effectiveKills / deaths) : effectiveKills;
@@ -168,7 +169,7 @@ export function analyzeMatchRating(
     if (mode === "snd" && sndSurvivalByPlayer.has(p.id)) {
       survivalRaw = 0.25 + (sndSurvivalByPlayer.get(p.id)! / 100) * 1.1;
     } else {
-      const adjDeaths = Math.max(1, deaths - spawnKillsExcluded);
+      const adjDeaths = Math.max(1, deaths - spawnDeathsExcluded);
       const dpr = adjDeaths / denom;
       survivalRaw = Math.max(0.15, 1.35 - dpr * 0.42);
     }
@@ -227,7 +228,7 @@ export function analyzeMatchRating(
         ? ((sndFirstBloodsByPlayer.get(p.id) ?? 0) + 1) / ((sndFirstDeathsByPlayer.get(p.id) ?? 0) + 1)
         : 1;
     const utilScore = utDirect + utPressure * 0.5 + utTrophy;
-    const adjDeathsVal = Math.max(1, deaths - spawnKillsExcluded);
+    const adjDeathsVal = Math.max(1, deaths - spawnDeathsExcluded);
 
     return {
       playerId: p.id,
@@ -235,7 +236,7 @@ export function analyzeMatchRating(
       team: p.team,
       isBot: Boolean(p.isBot),
       effectiveKills,
-      spawnKillsExcluded,
+      spawnKillsExcluded: spawnKillsCommitted,
       deaths,
       adjustedKd,
       rawImpact,

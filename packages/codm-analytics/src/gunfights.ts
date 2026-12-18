@@ -97,7 +97,12 @@ export interface PlayerGunfightMetrics {
   trades: number;
   tradedDeaths: number;
   untradedIsolatedDeaths: number;
+  /** Victim spawn-deaths (died <= spawnKillWindowMs after spawning). Preserved for backwards compatibility. */
   spawnKills: number;
+  /** Explicit count of times this player died <= spawnKillWindowMs after spawning. */
+  spawnDeaths: number;
+  /** Count of kills this player scored against victims within spawnKillWindowMs of their spawn. */
+  spawnKillsCommitted: number;
   noGunDeaths: number;
   whyYouDied: WhyYouDiedBreakdown;
   whyYouDiedExclusive: WhyYouDiedExclusive;
@@ -127,6 +132,8 @@ export interface TeamGunfightSummary {
   tradedDeaths: number;
   untradedIsolatedDeaths: number;
   spawnKills: number;
+  spawnDeaths: number;
+  spawnKillsCommitted: number;
   noGunDeaths: number;
   whyYouDied: WhyYouDiedBreakdown;
   whyYouDiedExclusive: WhyYouDiedExclusive;
@@ -271,6 +278,8 @@ export function analyzeGunfights(
       tradedDeaths: 0,
       untradedIsolatedDeaths: 0,
       spawnKills: 0,
+      spawnDeaths: 0,
+      spawnKillsCommitted: 0,
       noGunDeaths: 0,
       whyYouDied: emptyWhyDied(),
       whyYouDiedExclusive: emptyWhyDiedExclusive(),
@@ -521,6 +530,11 @@ export function analyzeGunfights(
         }
         if (lastSpawn !== undefined && k.tMs - lastSpawn <= spawnKillWindowMs) {
           vm.spawnKills += 1;
+          vm.spawnDeaths += 1;
+          if (killer && killer.id !== victim.id) {
+            const kmVictimSpawn = metricsMap.get(killer.id);
+            if (kmVictimSpawn) kmVictimSpawn.spawnKillsCommitted += 1;
+          }
           isSpawnKill = true;
         }
       }
@@ -657,6 +671,8 @@ export function analyzeGunfights(
       tradedDeaths: 0,
       untradedIsolatedDeaths: 0,
       spawnKills: 0,
+      spawnDeaths: 0,
+      spawnKillsCommitted: 0,
       noGunDeaths: 0,
       whyYouDied: emptyWhyDied(),
       whyYouDiedExclusive: emptyWhyDiedExclusive(),
@@ -681,6 +697,8 @@ export function analyzeGunfights(
       tradedDeaths: 0,
       untradedIsolatedDeaths: 0,
       spawnKills: 0,
+      spawnDeaths: 0,
+      spawnKillsCommitted: 0,
       noGunDeaths: 0,
       whyYouDied: emptyWhyDied(),
       whyYouDiedExclusive: emptyWhyDiedExclusive(),
@@ -724,6 +742,8 @@ export function analyzeGunfights(
     ts.tradedDeaths += m.tradedDeaths;
     ts.untradedIsolatedDeaths += m.untradedIsolatedDeaths;
     ts.spawnKills += m.spawnKills;
+    ts.spawnDeaths += m.spawnDeaths;
+    ts.spawnKillsCommitted += m.spawnKillsCommitted;
     ts.noGunDeaths += m.noGunDeaths;
     ts.whyYouDied.alone += m.whyYouDied.alone;
     ts.whyYouDied.caughtSprinting += m.whyYouDied.caughtSprinting;
