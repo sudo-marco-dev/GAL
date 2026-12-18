@@ -966,6 +966,9 @@ describe("@codm/replay-parser", () => {
         expect(povPlayer).toBeDefined();
         expect(povPlayer!.equippedOperatorSkillId).toBeGreaterThanOrEqual(150_000_000);
         expect(povPlayer!.equippedScorestreaks?.length).toBeGreaterThanOrEqual(3);
+        expect(povPlayer!.movement?.slides ?? 0).toBeGreaterThan(20);
+        expect(povPlayer!.movement?.jumps ?? 0).toBeGreaterThan(10);
+        expect(povPlayer!.movement?.distanceM ?? 0).toBeGreaterThan(500);
         const humansWith3Streaks = hp.players.filter(
           (p) => !p.isSpectator && (p.equippedScorestreaks?.length ?? 0) >= 3,
         );

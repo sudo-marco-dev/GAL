@@ -298,6 +298,48 @@ function classifyC1Stance(
   return "stand";
 }
 
+function updateMovementTracker(
+  mt: MovementTracker,
+  tMs: number,
+  xm: number,
+  zm: number,
+  vx: number,
+  vz: number,
+  stance: PlayerStance,
+): void {
+  if (mt.lastX !== undefined && mt.lastZ !== undefined) {
+    const stepM = Math.hypot(xm - mt.lastX, zm - mt.lastZ);
+    if (stepM <= 12.0) {
+      mt.distanceM += stepM;
+    }
+  }
+  mt.lastX = xm;
+  mt.lastZ = zm;
+  const horizSpeed = Math.hypot(vx, vz);
+  if (horizSpeed <= 16.5 && horizSpeed > mt.maxSpeedMs) {
+    mt.maxSpeedMs = horizSpeed;
+  }
+  if (
+    mt.lastStance !== stance &&
+    (stance === "slide" ||
+      stance === "jump" ||
+      stance === "crouch" ||
+      stance === "prone" ||
+      stance === "mantle")
+  ) {
+    const prevAt = mt.lastTransitionAt[stance] ?? -9999;
+    if (tMs - prevAt >= 350) {
+      if (stance === "slide") mt.slides++;
+      else if (stance === "jump") mt.jumps++;
+      else if (stance === "crouch") mt.crouches++;
+      else if (stance === "prone") mt.prones++;
+      else if (stance === "mantle") mt.mantles++;
+      mt.lastTransitionAt[stance] = tMs;
+    }
+  }
+  mt.lastStance = stance;
+}
+
 interface RawKill {
   tMs: number;
   killerEid: number;
@@ -589,6 +631,10 @@ export function decodeCoreV1(
   const recentPosForSlotMatch: Array<{ eid: number; tMs: number; x: number; z: number }> = [];
   const deadAtMsByEid = new Map<number, number>();
   const movementByEid = new Map<number, MovementTracker>();
+  const c3MovementBySlot = new Map<
+    number,
+    MovementTracker & { lastTMs?: number; lastY?: number; c3Samples: number }
+  >();
   const allKills: RawKill[] = [];
   const allHits: RawHit[] = [];
   const rawSndEvents: RawSndEvent[] = [];
@@ -669,6 +715,10 @@ export function decodeCoreV1(
         if (prev.yawDeg === undefined && upd.yawDeg !== undefined) {
           prev.yawDeg = upd.yawDeg;
         }
+        if (prev.vx === undefined && upd.vx !== undefined) prev.vx = upd.vx;
+        if (prev.vy === undefined && upd.vy !== undefined) prev.vy = upd.vy;
+        if (prev.vz === undefined && upd.vz !== undefined) prev.vz = upd.vz;
+        if (prev.stance === undefined && upd.stance !== undefined) prev.stance = upd.stance;
         return;
       }
       map.set(upd.eid, {
@@ -857,37 +907,7 @@ export function decodeCoreV1(
           };
           movementByEid.set(eid, mt);
         }
-        if (mt.lastX !== undefined && mt.lastZ !== undefined) {
-          const stepM = Math.hypot(xm - mt.lastX, zm - mt.lastZ);
-          if (stepM <= 12.0) {
-            mt.distanceM += stepM;
-          }
-        }
-        mt.lastX = xm;
-        mt.lastZ = zm;
-        const horizSpeed = Math.hypot(vx, vz);
-        if (horizSpeed <= 16.5 && horizSpeed > mt.maxSpeedMs) {
-          mt.maxSpeedMs = horizSpeed;
-        }
-        if (
-          mt.lastStance !== stance &&
-          (stance === "slide" ||
-            stance === "jump" ||
-            stance === "crouch" ||
-            stance === "prone" ||
-            stance === "mantle")
-        ) {
-          const prevAt = mt.lastTransitionAt[stance] ?? -9999;
-          if (tMs - prevAt >= 350) {
-            if (stance === "slide") mt.slides++;
-            else if (stance === "jump") mt.jumps++;
-            else if (stance === "crouch") mt.crouches++;
-            else if (stance === "prone") mt.prones++;
-            else if (stance === "mantle") mt.mantles++;
-            mt.lastTransitionAt[stance] = tMs;
-          }
-        }
-        mt.lastStance = stance;
+        updateMovementTracker(mt, tMs, xm, zm, vx, vz, stance);
 
         latestPosM.set(eid, { x: xm, y: ym, z: zm });
         updateBounds(xm, ym, zm);
@@ -1074,13 +1094,73 @@ export function decodeCoreV1(
               deadAtMsByEid.delete(resolvedEid);
             }
 
+            let c3m = c3MovementBySlot.get(rec.slot);
+            if (!c3m) {
+              c3m = {
+                slides: 0,
+                jumps: 0,
+                crouches: 0,
+                prones: 0,
+                mantles: 0,
+                distanceM: 0,
+                maxSpeedMs: 0,
+                lastTransitionAt: {},
+                c3Samples: 0,
+              };
+              c3MovementBySlot.set(rec.slot, c3m);
+            }
+            c3m.c3Samples += 1;
+
+            let c3Vx = 0;
+            let c3Vy = 0;
+            let c3Vz = 0;
+            let hasVel = false;
+            if (c3m.lastX !== undefined && c3m.lastZ !== undefined && c3m.lastTMs !== undefined) {
+              const dtMs = rawTMs - c3m.lastTMs;
+              const stepM = Math.hypot(xm - c3m.lastX, zm - c3m.lastZ);
+              if (dtMs >= 15 && stepM <= 12.0) {
+                const dtSec = dtMs / 1000;
+                const candVx = (xm - c3m.lastX) / dtSec;
+                const candVz = (zm - c3m.lastZ) / dtSec;
+                const candVy = c3m.lastY !== undefined ? (ym - c3m.lastY) / dtSec : 0;
+                if (Math.hypot(candVx, candVz) <= 16.5) {
+                  c3Vx = round2(candVx);
+                  c3Vy = round2(candVy);
+                  c3Vz = round2(candVz);
+                  hasVel = true;
+                }
+              }
+            }
+            const c3Spd = hasVel ? Math.hypot(c3Vx, c3Vz) : 0;
+            const c3Stance = classifyC1Stance(
+              rec.stanceByte ?? 0,
+              c3Spd >= 4.5 ? 1 : 0,
+              c3Vx,
+              c3Vz,
+            );
+            updateMovementTracker(c3m, tMs, xm, zm, c3Vx, c3Vz, c3Stance);
+            c3m.lastTMs = rawTMs;
+            c3m.lastY = ym;
+
             latestPosM.set(resolvedEid, { x: xm, y: ym, z: zm });
             updateBounds(xm, ym, zm);
             recordRawPos(resolvedEid, xm, ym, zm, 50);
             if (rec.yawDeg !== undefined) {
               recordRawView(resolvedEid, rec.yawDeg, 50);
             }
-            recordPos(bucketMs, { eid: resolvedEid, x: xm, y: ym, z: zm, yawDeg: rec.yawDeg }, true);
+            recordPos(
+              bucketMs,
+              {
+                eid: resolvedEid,
+                x: xm,
+                y: ym,
+                z: zm,
+                yawDeg: rec.yawDeg,
+                ...(hasVel ? { vx: c3Vx, vy: c3Vy, vz: c3Vz } : {}),
+                stance: c3Stance,
+              },
+              true,
+            );
             if (resolvedEid < 20000) {
               activeEids.add(resolvedEid);
             } else {
@@ -2031,6 +2111,11 @@ export function decodeCoreV1(
   }
 
   // Build PlayerInfo list & eid -> playerId map
+  const eidToC3Slot = new Map<number, number>();
+  for (const [slot, mappedEid] of c3SlotToEid.entries()) {
+    eidToC3Slot.set(mappedEid, slot);
+  }
+
   const players: PlayerInfo[] = [];
   const eidToPlayer = new Map<number, PlayerInfo>();
   const povPlayerIds: string[] = [];
@@ -2041,7 +2126,11 @@ export function decodeCoreV1(
     if (isPov && !povPlayerIds.includes(rec.uid)) {
       povPlayerIds.push(rec.uid);
     }
-    const mt = movementByEid.get(eid);
+    const c3Slot = eidToC3Slot.get(eid);
+    const c3Mt = c3Slot !== undefined ? c3MovementBySlot.get(c3Slot) : undefined;
+    const c1Mt = movementByEid.get(eid);
+    // Prefer uniform ~30Hz 0xc3 tracking whenever active (>=20 packets), so POV recorder & teammates use the exact same physics/stance source
+    const mt = c3Mt && c3Mt.c3Samples >= 20 ? c3Mt : c1Mt;
     const movement: PlayerMovementSummary | undefined = mt
       ? {
           slides: mt.slides,

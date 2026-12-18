@@ -874,7 +874,6 @@ function evaluateAggregateScope(
       if (!matchOwner) continue;
       if (ue.kind === "operator") {
         skillUses += 1;
-        skillKills += ue.killsWithinWindow;
         if (ue.impact === "Wasted") skillWasted += 1;
       } else if (isUtilityProj) {
         nadeThrown += 1;
@@ -882,6 +881,12 @@ function evaluateAggregateScope(
         if (ue.impact === "Wasted") nadeVoid += 1;
         if (ue.impact === "Intercepted") nadeIntercepted += 1;
       }
+    }
+    if (playerFilterId) {
+      const pu = bundle.utility.players.find((up) => up.playerId === playerFilterId);
+      if (pu) skillKills += pu.operatorKills;
+    } else {
+      skillKills += bundle.utility.teams[fTeam]?.operatorKills ?? 0;
     }
 
     let mapHillSec: number | null = null;
@@ -1087,7 +1092,7 @@ function evaluateAggregateScope(
   const hillTimeSecPerMap =
     hpPlayerSlots > 0 ? Math.round(hillTimeMs / 1000 / hpPlayerSlots) : null;
   const dmgPerMap =
-    hpPlayerSlots > 0 ? Math.round(dmgHpSum / hpPlayerSlots) : null;
+    teamPlayerSlots > 0 ? Math.round(totalDamage / teamPlayerSlots) : null;
   const sndAdr = sndPlayerRounds > 0 ? Math.round(sndDmgSum / sndPlayerRounds) : null;
 
   return {

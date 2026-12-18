@@ -5,6 +5,7 @@ export interface C3FullRecord {
   y: number;
   z: number;
   yawDeg: number;
+  stanceByte?: number;
 }
 
 export interface C3DeltaRecord {
@@ -14,6 +15,7 @@ export interface C3DeltaRecord {
   dy: number;
   dz: number;
   yawDeg?: number;
+  stanceByte?: number;
 }
 
 export type C3Record = C3FullRecord | C3DeltaRecord;
@@ -69,12 +71,28 @@ export function decodeC3Packet(sub: Uint8Array): DecodedC3Packet | null {
       const z = ((sub[p + 6] | (sub[p + 7] << 8) | (sub[p + 8] << 16)) - 0x400000) / 100;
       const yawDeg = (sub[p + 15] * 360) / 256;
       const slot = sub[p + 22];
+      const stanceByte = (flg & 0x20) !== 0 ? sub[p + 23] : undefined;
 
-      records.push({ full: true, slot, x, y, z, yawDeg });
+      records.push({
+        full: true,
+        slot,
+        x,
+        y,
+        z,
+        yawDeg,
+        ...(stanceByte !== undefined ? { stanceByte } : {}),
+      });
       p += 23 + extra;
     } else {
       if (p + 12 > sub.byteLength) return null;
       const mask = sub[p + 11];
+      const stanceOffset =
+        p +
+        12 +
+        (mask & 1 ? 1 : 0) +
+        (mask & 2 ? 1 : 0) +
+        (mask & 4 ? 1 : 0) +
+        (mask & 8 ? 2 : 0);
       const extra =
         (mask & 1 ? 1 : 0) +
         (mask & 2 ? 1 : 0) +
@@ -90,8 +108,17 @@ export function decodeC3Packet(sub: Uint8Array): DecodedC3Packet | null {
       const dy = ((sub[p + 4] | ((sub[p + 5] & 0x0f) << 8)) - 0x800) / 100;
       const slot = sub[p + 10];
       const yawDeg = (mask & 1) !== 0 ? (sub[p + 12] * 360) / 256 : undefined;
+      const stanceByte = (mask & 32) !== 0 ? sub[stanceOffset] : undefined;
 
-      records.push({ full: false, slot, dx, dy, dz, yawDeg });
+      records.push({
+        full: false,
+        slot,
+        dx,
+        dy,
+        dz,
+        yawDeg,
+        ...(stanceByte !== undefined ? { stanceByte } : {}),
+      });
       p += 12 + extra;
     }
   }

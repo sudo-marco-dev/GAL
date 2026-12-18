@@ -1694,6 +1694,7 @@ export class AppDatabase {
         .prepare("UPDATE replays SET crep_path = ?, parsed_json = '' WHERE id = ?")
         .run(crepPath, id);
     }
+    this.db.prepare("DELETE FROM replay_analytics_cache WHERE replay_id = ?").run(id);
     this.bumpMutationVersion();
   }
 
