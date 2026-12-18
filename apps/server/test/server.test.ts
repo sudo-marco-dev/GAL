@@ -260,7 +260,7 @@ describe("@codm/server API", () => {
       expect(sndRes.statusCode).toBe(201);
       const sndId = sndRes.json().id as string;
 
-      // 5. Upload Training sample (271712512)
+      // 5. Reject Training sample (271712512) under custom-only scrim policy
       const trainBuf = fs.readFileSync(path.join(SAMPLES_DIR, TRAIN_FILE));
       const trainRes = await app.inject({
         method: "POST",
@@ -271,23 +271,10 @@ describe("@codm/server API", () => {
         },
         payload: trainBuf,
       });
-      expect(trainRes.statusCode).toBe(201);
-      expect(trainRes.json().summary.mode).toBe("training");
-      const trainId = trainRes.json().id as string;
+      expect(trainRes.statusCode).toBe(400);
+      expect(trainRes.json().code).toBe("NON_CUSTOM_ROOM_REJECTED");
 
-      // Training replay analytics auto-includes bots via snapshot cache, but ?includeBots=false respects explicit exclusion
-      const trainAutoAn = await app.inject({ method: "GET", url: `/api/analytics/replay/${trainId}` });
-      expect(trainAutoAn.statusCode).toBe(200);
-      expect(trainAutoAn.json().gunfights.includeBots).toBe(true);
-
-      const trainNoBotsAn = await app.inject({
-        method: "GET",
-        url: `/api/analytics/replay/${trainId}?includeBots=false`,
-      });
-      expect(trainNoBotsAn.statusCode).toBe(200);
-      expect(trainNoBotsAn.json().gunfights.includeBots).toBe(false);
-
-      // 6. Overview excludes training & isBot entities by default
+      // 6. Overview contains only the 2 uploaded custom matches (excludes bots by default)
       const overviewDefault = await app.inject({
         method: "GET",
         url: "/api/analytics/overview",
@@ -295,27 +282,8 @@ describe("@codm/server API", () => {
       expect(overviewDefault.statusCode).toBe(200);
       const ov = overviewDefault.json();
       expect(ov.matchCount).toBe(2);
-      expect(ov.includeTraining).toBe(false);
       expect(ov.includeBots).toBe(false);
       expect(ov.modeBreakdown.some((m: { mode: string }) => m.mode === "training")).toBe(false);
-
-      // Including training brings matchCount to 3
-      const overviewWithTrain = await app.inject({
-        method: "GET",
-        url: "/api/analytics/overview?includeTraining=true",
-      });
-      expect(overviewWithTrain.statusCode).toBe(200);
-      expect(overviewWithTrain.json().matchCount).toBe(3);
-
-      // Explicit mode=training returns training match even without includeTraining=true
-      const overviewModeTrain = await app.inject({
-        method: "GET",
-        url: "/api/analytics/overview?mode=training",
-      });
-      expect(overviewModeTrain.statusCode).toBe(200);
-      expect(overviewModeTrain.json().matchCount).toBe(1);
-      expect(overviewModeTrain.json().includeTraining).toBe(true);
-      expect(overviewModeTrain.json().modeBreakdown[0].mode).toBe("training");
 
       // Opponent filter works
       const overviewOpp = await app.inject({
@@ -376,7 +344,7 @@ describe("@codm/server API", () => {
       expect(exportRes.statusCode).toBe(200);
       const bundle = exportRes.json();
       expect(bundle.version).toBe(1);
-      expect(bundle.replays.length).toBe(3);
+      expect(bundle.replays.length).toBe(2);
 
       const { app: app2 } = await createTestServer();
       const importRes = await app2.inject({
@@ -385,7 +353,7 @@ describe("@codm/server API", () => {
         payload: bundle,
       });
       expect(importRes.statusCode).toBe(200);
-      expect(importRes.json().imported.replays).toBe(3);
+      expect(importRes.json().imported.replays).toBe(2);
     },
     60_000,
   );
@@ -879,7 +847,7 @@ describe("@codm/server API", () => {
     expect(getMapRes.json().calibration.transform.zoneOverrides[0].label).toBe("P1");
   });
 
-  it("filters replays and overview stats by roomType (custom vs ranked) and returns v5 replay telemetry", async () => {
+  it("rejects ranked .bin uploads cleanly, purges legacy non-custom rows, and returns v5 replay telemetry", async () => {
     const { app } = await createTestServer();
     const customBuf = buildSyntheticReplayBin({ playlistTag: 201101, mapId: 269549600, sessionId: 111n });
     const rankedBuf = buildSyntheticReplayBin({ playlistTag: 400008, mapId: 269549600, sessionId: 222n });
@@ -899,20 +867,72 @@ describe("@codm/server API", () => {
       headers: { "content-type": "application/octet-stream" },
       payload: Buffer.from(rankedBuf),
     });
-    expect(upRanked.statusCode).toBe(201);
-    expect(upRanked.json().summary.roomType).toBe("ranked");
+    expect(upRanked.statusCode).toBe(400);
+    expect(upRanked.json().code).toBe("NON_CUSTOM_ROOM_REJECTED");
 
-    const listCustom = await app.inject({ method: "GET", url: "/api/replays?roomType=custom" });
-    expect(listCustom.json().replays).toHaveLength(1);
-    expect(listCustom.json().replays[0].roomType).toBe("custom");
+    app.db.upsertReplay(
+      {
+        id: "legacy-ranked",
+        sha256: "sha-legacy-ranked",
+        filename: "legacy_ranked.bin",
+        rawPath: "nonexistent-ranked.bin",
+        region: "garena",
+        packageName: "com.garena.game.codm",
+        matchSessionId: "legacy-ranked-sess",
+        recordedAt: Date.now() - 5000,
+        mapId: 269549600,
+        mapName: "Summit",
+        mode: "hardpoint",
+        roomType: "ranked",
+        durationMs: 300_000,
+        scoreTeam0: 250,
+        scoreTeam1: 200,
+        scrimId: null,
+        notes: null,
+        createdAt: Date.now() - 5000,
+      },
+      {
+        ...upCustom.json().summary,
+        id: "legacy-ranked",
+        sha256: "sha-legacy-ranked",
+        roomType: "ranked",
+      },
+      {
+        meta: {
+          replayHash: "sha-legacy-ranked",
+          matchSessionId: "legacy-ranked-sess",
+          region: "garena",
+          recordedAt: Date.now() - 5000,
+          mapId: 269549600,
+          mapName: "Summit",
+          mode: "hardpoint",
+          roomType: "ranked",
+          durationMs: 300_000,
+          finalScore: [250, 200],
+          povPlayerIds: [],
+          formatVersion: 5002,
+          bounds: { minX: -50, maxX: 50, minY: 0, maxY: 10, minZ: -50, maxZ: 50 },
+        },
+        players: [],
+        ticks: [],
+        events: [],
+        rounds: [],
+        utilityProjectiles: [],
+        loadoutPresets: [],
+      },
+    );
 
-    const listRanked = await app.inject({ method: "GET", url: "/api/replays?roomType=ranked" });
-    expect(listRanked.json().replays).toHaveLength(1);
-    expect(listRanked.json().replays[0].roomType).toBe("ranked");
+    const purgeRes = await app.inject({ method: "POST", url: "/api/replays/purge-non-custom" });
+    expect(purgeRes.statusCode).toBe(200);
+    expect(purgeRes.json().deletedReplays).toBe(1);
+
+    const listAll = await app.inject({ method: "GET", url: "/api/replays" });
+    expect(listAll.json().replays).toHaveLength(1);
+    expect(listAll.json().replays[0].roomType).toBe("custom");
 
     const ovCustom = await app.inject({ method: "GET", url: "/api/analytics/overview?roomType=custom&includeBots=true" });
     expect(ovCustom.statusCode).toBe(200);
-    expect(ovCustom.json().roomCounts).toEqual({ custom: 1, ranked: 1, training: 0 });
+    expect(ovCustom.json().roomCounts).toEqual({ custom: 1, ranked: 0, training: 0 });
     expect(ovCustom.json().matchCount).toBe(1);
 
     const replayAnalytics = await app.inject({
@@ -922,6 +942,18 @@ describe("@codm/server API", () => {
     expect(replayAnalytics.statusCode).toBe(200);
     expect(replayAnalytics.json().mapControl).toBeDefined();
     expect(replayAnalytics.json().rating).toBeDefined();
+
+    const mDebriefUs = await app.inject({ method: "GET", url: `/api/analytics/debrief/${upCustom.json().id}` });
+    expect(mDebriefUs.statusCode).toBe(200);
+    expect(mDebriefUs.json().debrief.teamBrief).toBeDefined();
+    expect(Array.isArray(mDebriefUs.json().debrief.playerCards)).toBe(true);
+
+    const mDebriefOpp = await app.inject({
+      method: "GET",
+      url: `/api/analytics/debrief/${upCustom.json().id}?focusSide=opponent`,
+    });
+    expect(mDebriefOpp.statusCode).toBe(200);
+    expect(mDebriefOpp.json().debrief.focusTeam).not.toBe(mDebriefUs.json().debrief.focusTeam);
   });
 
   it("bulk-uploads multiple .bin files via POST /api/replays/upload-bulk, deduplicates, and isolates per-file errors", async () => {

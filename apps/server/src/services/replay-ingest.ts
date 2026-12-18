@@ -1,7 +1,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { mergePovReplays, parseReplay, type MatchReplayV1, type ReplayRegion } from "@codm/replay-parser";
+import {
+  mergePovReplays,
+  parseReplay,
+  ReplayDecodeError,
+  type MatchReplayV1,
+  type ReplayRegion,
+} from "@codm/replay-parser";
 import type { AppDatabase } from "../db.js";
 import type { ReplayRowMeta, ReplaySummary } from "../types.js";
 import {
@@ -144,6 +150,15 @@ export function ingestParsedReplay(
       id: existing.summary.id,
       summary: existing.summary,
     };
+  }
+
+  const resolvedRoomType =
+    parsed.meta.roomType ?? (parsed.meta.mode === "training" ? "training" : "custom");
+  if (resolvedRoomType !== "custom") {
+    throw new ReplayDecodeError(
+      `Only Custom Room competitive scrim replays are accepted (${resolvedRoomType} matches are excluded).`,
+      "NON_CUSTOM_ROOM_REJECTED",
+    );
   }
 
   const id = crypto.randomUUID();

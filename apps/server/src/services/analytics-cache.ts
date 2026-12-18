@@ -25,7 +25,7 @@ import type { MatchReplayV1, TeamId } from "@codm/replay-parser";
 import type { AppDatabase, ReplayQueryFilter } from "../db.js";
 import type { CachedReplayAnalyticsV1, ReplaySummary } from "../types.js";
 
-export const ANALYTICS_CACHE_SCHEMA_VERSION = 5;
+export const ANALYTICS_CACHE_SCHEMA_VERSION = 6;
 
 export function hasHumanPlayer(replay: MatchReplayV1): boolean {
   return replay.players.some((p) => !p.isSpectator && !p.isBot);

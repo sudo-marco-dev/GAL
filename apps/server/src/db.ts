@@ -1717,6 +1717,92 @@ export class AppDatabase {
     return false;
   }
 
+  public purgeNonCustomReplays(): {
+    deletedReplays: number;
+    deletedCrepFiles: number;
+    deletedRawFiles: number;
+  } {
+    const targets = this.db
+      .prepare(
+        "SELECT id, sha256, raw_path, crep_path FROM replays WHERE COALESCE(room_type, 'custom') != 'custom' OR mode = 'training'",
+      )
+      .all() as Array<{
+      id: string;
+      sha256: string;
+      raw_path: string;
+      crep_path: string | null;
+    }>;
+
+    if (targets.length === 0) {
+      return { deletedReplays: 0, deletedCrepFiles: 0, deletedRawFiles: 0 };
+    }
+
+    const ids = targets.map((t) => t.id);
+    const ph = ids.map(() => "?").join(", ");
+    const povRows = this.db
+      .prepare(`SELECT raw_path, sha256 FROM replay_povs WHERE replay_id IN (${ph})`)
+      .all(...ids) as Array<{ raw_path: string; sha256: string }>;
+
+    this.db.exec("BEGIN;");
+    try {
+      this.db
+        .prepare(
+          "DELETE FROM replays WHERE COALESCE(room_type, 'custom') != 'custom' OR mode = 'training'",
+        )
+        .run();
+      this.db.exec("COMMIT;");
+    } catch (err) {
+      this.db.exec("ROLLBACK;");
+      throw err;
+    }
+
+    this.bumpMutationVersion();
+
+    let deletedCrepFiles = 0;
+    let deletedRawFiles = 0;
+    const candidateRaw = new Set<string>();
+
+    for (const t of targets) {
+      if (t.crep_path && fs.existsSync(t.crep_path)) {
+        deleteCrepFile(t.crep_path);
+        deletedCrepFiles += 1;
+      }
+      if (t.raw_path) candidateRaw.add(t.raw_path);
+    }
+    for (const p of povRows) {
+      if (p.raw_path) candidateRaw.add(p.raw_path);
+    }
+
+    const stillInReplays = new Set(
+      (this.db.prepare("SELECT raw_path FROM replays").all() as Array<{ raw_path: string }>).map(
+        (r) => r.raw_path,
+      ),
+    );
+    const stillInPovs = new Set(
+      (
+        this.db.prepare("SELECT raw_path FROM replay_povs").all() as Array<{ raw_path: string }>
+      ).map((r) => r.raw_path),
+    );
+
+    for (const rp of candidateRaw) {
+      if (stillInReplays.has(rp) || stillInPovs.has(rp)) continue;
+      try {
+        if (fs.existsSync(rp)) {
+          fs.unlinkSync(rp);
+          deletedRawFiles += 1;
+        }
+      } catch {
+        // ignore missing/locked file
+      }
+    }
+
+    return {
+      deletedReplays: targets.length,
+      deletedCrepFiles,
+      deletedRawFiles,
+    };
+  }
+
   // --- Replay POVs ---
 
   public listReplayPovs(replayId?: string): ReplayPovRecord[] {

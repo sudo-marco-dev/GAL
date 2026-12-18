@@ -545,6 +545,11 @@ export const replaysRoutes: FastifyPluginAsync<ReplaysRouteDeps> = async (fastif
     };
   });
 
+  fastify.post("/api/replays/purge-non-custom", async () => {
+    const result = db.purgeNonCustomReplays();
+    return { ok: true, ...result };
+  });
+
   fastify.delete<{ Params: { id: string } }>("/api/replays/:id", async (request, reply) => {
     const deleted = db.deleteReplay(request.params.id);
     if (!deleted) {

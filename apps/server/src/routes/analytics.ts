@@ -18,6 +18,7 @@ import {
   analyzeUtility,
   buildHeatmap,
   formatDebriefMarkdown,
+  resolveFocusTeamForReplay,
   type CachedReplayAnalysis,
   type LoadoutMetaEntry,
   type MultiMatchUtilitySummary,
@@ -47,6 +48,48 @@ function toPrecomputedAnalysis(
     hardpoint: snapshot.hardpoint ?? null,
     snd: snapshot.snd ?? null,
     control: snapshot.control ?? null,
+    mapControl: snapshot.mapControl ?? null,
+    spawnRelay: snapshot.spawnRelay ?? null,
+  };
+}
+
+function resolveActiveFocusContext(
+  db: AppDatabase,
+  opts?: { teamTag?: string; rosterId?: string; focusPlayerId?: string },
+): {
+  focusPlayerIds: string[];
+  focusClanTag?: string;
+  focusRosterName?: string;
+} {
+  const persp = db.getActivePerspective();
+  const explicitRoster = opts?.rosterId ? db.getRosterById(opts.rosterId) : null;
+  const tagRoster =
+    opts?.teamTag?.startsWith("roster:") ? db.getRosterById(opts.teamTag.slice("roster:".length)) : null;
+  const activeRoster =
+    explicitRoster ??
+    tagRoster ??
+    (persp.rosterId ? db.getRosterById(persp.rosterId) : null) ??
+    db.listRosters().find((r) => r.isDefault) ??
+    null;
+
+  const focusPlayerIds = Array.from(
+    new Set(
+      [
+        ...(activeRoster?.anchorPlayerId ? [activeRoster.anchorPlayerId] : []),
+        ...(activeRoster?.memberIds ?? []),
+        ...(opts?.focusPlayerId ? [opts.focusPlayerId] : []),
+        ...(persp.playerId ? [persp.playerId] : []),
+      ].filter(Boolean),
+    ),
+  );
+
+  const focusClanTag =
+    opts?.teamTag && !opts.teamTag.startsWith("roster:") ? opts.teamTag : undefined;
+
+  return {
+    focusPlayerIds,
+    focusClanTag,
+    focusRosterName: activeRoster?.name ?? focusClanTag,
   };
 }
 
@@ -872,6 +915,9 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
       const q = z
         .object({
           focusTeam: z.coerce.number().int().min(0).max(1).optional(),
+          focusSide: z.enum(["us", "opponent"]).optional(),
+          teamTag: z.string().trim().min(1).optional(),
+          rosterId: z.string().trim().min(1).optional(),
           includeBots: z
             .enum(["true", "false", "1", "0"])
             .optional()
@@ -881,15 +927,39 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
         .parse(request.query);
 
       const id = request.params.id;
-      const cacheKey = `${db.getMutationVersion()}|debrief|${id}|${q.focusTeam ?? "auto"}|${q.includeBots ?? "auto"}`;
+      const cacheKey = `${db.getMutationVersion()}|debrief|${id}|${q.focusTeam ?? "auto"}|${q.focusSide ?? "us"}|${q.rosterId ?? "auto"}|${q.teamTag ?? "auto"}|${q.includeBots ?? "auto"}`;
 
       const data = responseCache.getOrCompute(cacheKey, () => {
         const summaryRec = db.getReplaySummaryById(id);
         const snapshot = getOrComputeReplaySnapshot(db, id);
-        const effectiveFocus = q.focusTeam ?? summaryRec?.summary.focusTeam ?? snapshot?.focusTeam;
+        const focusCtx = resolveActiveFocusContext(db, {
+          teamTag: q.teamTag ?? summaryRec?.meta.teamTag ?? undefined,
+          rosterId: q.rosterId,
+        });
+
+        let effectiveFocus: TeamId | undefined = q.focusTeam as TeamId | undefined;
+        if (effectiveFocus === undefined && summaryRec) {
+          const fakeReplayPlayers = summaryRec.summary.players;
+          const idSet = new Set(focusCtx.focusPlayerIds);
+          let t0 = 0;
+          let t1 = 0;
+          for (const pl of fakeReplayPlayers) {
+            if (!pl.isSpectator && idSet.has(pl.id)) {
+              if (pl.team === 0) t0 += 1;
+              else t1 += 1;
+            }
+          }
+          const baseT: TeamId =
+            t0 !== t1 ? (t0 > t1 ? 0 : 1) : (summaryRec.summary.focusTeam ?? snapshot?.focusTeam ?? 0);
+          effectiveFocus = q.focusSide === "opponent" ? (baseT === 0 ? 1 : 0) : baseT;
+        }
+
         if (
           summaryRec &&
           snapshot &&
+          !q.focusSide &&
+          q.focusTeam === undefined &&
+          !focusCtx.focusRosterName &&
           (q.includeBots === undefined || q.includeBots === Boolean(snapshot.includeBots)) &&
           (effectiveFocus === undefined || effectiveFocus === snapshot.focusTeam)
         ) {
@@ -904,8 +974,20 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
         const record = db.getReplayFullById(id);
         if (!record) return null;
 
+        const resolvedFocus = resolveFocusTeamForReplay(record.replay, {
+          focusTeam: q.focusTeam as TeamId | undefined,
+          focusSide: q.focusSide,
+          focusPlayerIds: focusCtx.focusPlayerIds,
+          focusClanTag: focusCtx.focusClanTag,
+        });
+
         const debrief = analyzeMatchDebrief(record.replay, {
-          focusTeam: (q.focusTeam as 0 | 1 | undefined) ?? record.summary.focusTeam,
+          replayId: id,
+          focusTeam: resolvedFocus,
+          focusSide: q.focusSide,
+          focusPlayerIds: focusCtx.focusPlayerIds,
+          focusClanTag: focusCtx.focusClanTag,
+          focusRosterName: focusCtx.focusRosterName,
           includeBots: q.includeBots,
         });
         return {
@@ -1193,6 +1275,8 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
         teamTag: z.string().trim().min(1).optional(),
         rosterId: z.string().trim().min(1).optional(),
         focusPlayerId: z.string().trim().min(1).optional(),
+        focusTeam: z.coerce.number().int().min(0).max(1).optional(),
+        focusSide: z.enum(["us", "opponent"]).optional().default("us"),
         includeBots: z
           .enum(["true", "false", "1", "0"])
           .optional()
@@ -1202,6 +1286,12 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
 
     const cacheKey = `${db.getMutationVersion()}|debrief-session|${JSON.stringify(q)}`;
     return responseCache.getOrCompute(cacheKey, () => {
+      const focusCtx = resolveActiveFocusContext(db, {
+        teamTag: q.teamTag,
+        rosterId: q.rosterId,
+        focusPlayerId: q.focusPlayerId,
+      });
+
       const groups = buildDebriefSessionSummaryGroups(db, {
         roomType: q.roomType,
         teamTag: q.teamTag,
@@ -1217,6 +1307,11 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
       if (!targetGroup) {
         const emptyDebrief = analyzeSessionDebrief([], {
           focusPlayerId: q.focusPlayerId,
+          focusTeam: q.focusTeam as TeamId | undefined,
+          focusSide: q.focusSide,
+          focusPlayerIds: focusCtx.focusPlayerIds,
+          focusClanTag: focusCtx.focusClanTag,
+          focusRosterName: focusCtx.focusRosterName,
           includeBots: q.includeBots,
         });
         return {
@@ -1277,6 +1372,11 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
 
       const debrief = analyzeSessionDebrief(sessionEntries, {
         focusPlayerId: q.focusPlayerId,
+        focusTeam: q.focusTeam as TeamId | undefined,
+        focusSide: q.focusSide,
+        focusPlayerIds: focusCtx.focusPlayerIds,
+        focusClanTag: focusCtx.focusClanTag,
+        focusRosterName: focusCtx.focusRosterName,
         baselineEntries,
         includeBots: q.includeBots,
       });
