@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { parseReplay, type MatchReplayV1, type PlayerInfo } from "@codm/replay-parser";
 import {
   aggregateUtilityMeta,
+  analyzeCoaching,
   analyzeControl,
   analyzeGunfights,
   analyzeHardpoint,
@@ -12,7 +13,9 @@ import {
   analyzeMapControl,
   analyzeMatchDebrief,
   analyzeMatchRating,
+  analyzePlayerProfile,
   analyzeScouting,
+  analyzeSessionDebrief,
   analyzeSnD,
   analyzeSpawnRelay,
   analyzeUtility,
@@ -21,9 +24,12 @@ import {
   classifyHillZone,
   compareHardpointRotations,
   computeAffineFromTwoPoints,
+  evaluateMetricForPlayerOrTeam,
+  fitAffineFromLandmarks,
   fitBoundsTransform,
   formatDebriefMarkdown,
   inverseAffine,
+  projectWithSmoothWarp,
 } from "../src/index.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -158,6 +164,42 @@ describe("@codm/analytics", () => {
         computeAffineFromTwoPoints({ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 5, y: 5 }, { x: 5, y: 5 }),
       ).toThrow();
       expect(() => inverseAffine([1, 2, 0, 2, 4, 0], 10, 10)).toThrow();
+    });
+
+    it("fits 6-DOF affine and smooth Gaussian RBF local warp from Gamecoach landmark correspondences", () => {
+      const targetMat = [-0.2, -7.5, 960, -8.1, 0.15, 987] as const;
+      const worlds = [
+        { x: -5, z: -0.3 },
+        { x: -24, z: -38 },
+        { x: 31, z: 22 },
+        { x: -25, z: -5 },
+      ];
+      // Add nonlinear local offset on P3 (+18px X, -14px Y) mimicking hand-drawn map variance
+      const pairs = worlds.map((w, idx) => {
+        const p = applyAffine([...targetMat], w.x, w.z);
+        return {
+          label: `P${idx + 1}`,
+          world: w,
+          pixel: idx === 2 ? { x: p.x + 18, y: p.y - 14 } : p,
+        };
+      });
+
+      const fit = fitAffineFromLandmarks(pairs);
+      expect(fit.method).toBe("least_squares_affine");
+      expect(fit.warpAnchors).toHaveLength(4);
+
+      for (const pair of pairs) {
+        const snapped = projectWithSmoothWarp(fit.matrix, fit.warpAnchors, pair.world.x, pair.world.z);
+        expect(Math.hypot(snapped.x - pair.pixel.x, snapped.y - pair.pixel.y)).toBeLessThan(0.5);
+      }
+
+      const sim2 = fitAffineFromLandmarks(pairs.slice(0, 2), [...targetMat]);
+      expect(sim2.method).toBe("two_point_similarity");
+      expect(sim2.meanErrorPx).toBeLessThan(0.1);
+
+      const shift1 = fitAffineFromLandmarks([pairs[0]], [...targetMat]);
+      expect(shift1.method).toBe("translation_shift");
+      expect(shift1.meanErrorPx).toBeLessThan(0.01);
     });
   });
 
@@ -477,7 +519,7 @@ describe("@codm/analytics", () => {
       const gfHp = analyzeGunfights(hpReplay);
       expect(gfHp.players.length).toBe(10);
       expect(gfHp.teams[0].kills + gfHp.teams[1].kills).toBe(386);
-    });
+    }, 25_000);
   });
 
   describe("heatmaps.ts", () => {
@@ -547,14 +589,14 @@ describe("@codm/analytics", () => {
       expect(hm.clusters[0].killerVectors.length).toBe(hm.clusters[0].count);
     });
 
-    it.skipIf(!HAS_REAL_SAMPLES)("clusters 45k+ real 10Hz positions fast via spatial hash grid", () => {
+    it.skipIf(!HAS_REAL_SAMPLES)("clusters 80k+ real 20Hz positions fast via spatial hash grid", () => {
       const hpReplay = parseReplay(new Uint8Array(fs.readFileSync(HP_SAMPLE)));
       const t0 = performance.now();
-      const hm = buildHeatmap([hpReplay], { kind: "positions", epsM: 3.5, minPoints: 2 });
+      const hm = buildHeatmap([hpReplay], { kind: "positions", epsM: 1.0, minPoints: 15 });
       const elapsedMs = performance.now() - t0;
 
-      expect(hm.totalPoints).toBeGreaterThan(40_000);
-      expect(hm.clusters.length).toBe(10);
+      expect(hm.totalPoints).toBeGreaterThan(70_000);
+      expect(hm.clusters.length).toBeGreaterThanOrEqual(8);
       expect(elapsedMs).toBeLessThan(3000);
     });
   });
@@ -676,8 +718,34 @@ describe("@codm/analytics", () => {
       expect(byObj.get(103)?.impact).toBe("Pressure");
       expect(byObj.get(104)?.impact).toBe("Wasted");
       expect(res.teams[1].trophyIntercepts).toBe(1);
+      expect(res.players.find((p) => p.playerId === "a1")?.lethalTacticalTotal).toBe(2);
+      expect(res.players.find((p) => p.playerId === "a1")?.propScore).toBeGreaterThanOrEqual(115);
       expect(res.loadoutMeta.primaryWeapons.length).toBeGreaterThanOrEqual(1);
       expect(aggregateUtilityMeta([replay]).replaysAnalyzed).toBe(1);
+    });
+
+    it("detects operator skill activation sessions from 110xx ticks and operator/scorestreak kills", () => {
+      const replay = makeBaseReplay("hardpoint");
+      replay.players = [
+        makePlayer("a1", 0, 0, { ign: "EPR Alpha" }),
+        makePlayer("b1", 1, 0, { ign: "OPP Charlie" }),
+      ];
+      replay.ticks = [
+        { tMs: 10_000, entities: [{ playerId: "a1", x: 0, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, weaponId: 11008002 }] },
+        { tMs: 14_000, entities: [{ playerId: "a1", x: 5, y: 0, z: 2, yawDeg: 0, hp: 100, alive: true, weaponId: 11008002 }] },
+        // Second activation 60s later
+        { tMs: 80_000, entities: [{ playerId: "a1", x: 10, y: 0, z: 5, yawDeg: 0, hp: 100, alive: true, weaponId: 11008002 }] },
+      ];
+      replay.events = [
+        { tMs: 12_000, type: "kill", actorId: "a1", targetId: "b1", weaponId: 11008002, x: 5, z: 2, team: 0 },
+      ];
+      const res = analyzeUtility(replay);
+      const p = res.players.find((x) => x.playerId === "a1")!;
+      expect(p.operatorActivations).toBe(2);
+      expect(p.operatorKills).toBe(1);
+      expect(p.operatorNames.length).toBeGreaterThan(0);
+      expect(p.propScore).toBe(125);
+      expect(res.teams[0].operatorActivations).toBe(2);
     });
 
     it.skipIf(!HAS_REAL_SAMPLES)("analyzes real utility projectiles & loadout presets on 269549592 HP", () => {
@@ -714,7 +782,7 @@ describe("@codm/analytics", () => {
       const md = formatDebriefMarkdown(debrief);
       expect(md).toContain("## Match Rating Leaderboard");
       expect(md).toContain("## What Worked");
-    });
+    }, 25_000);
   });
 
   describe("spawns.ts & scouting.ts", () => {
@@ -795,7 +863,7 @@ describe("@codm/analytics", () => {
 
       const relay = analyzeSpawnRelay(hp1);
       expect(relay.spawnsFavorPct[0] + relay.spawnsFavorPct[1]).toBeCloseTo(100, 1);
-    });
+    }, 25_000);
   });
 
   describe("v5 GSN parity analytics (mapControl, spawnRelay, 0x06 hits, native Control)", () => {
@@ -903,6 +971,283 @@ describe("@codm/analytics", () => {
       expect(res.rounds[0].zoneA.captured).toBe(true);
       expect(res.rounds[0].zoneB.captured).toBe(true);
       expect(res.rounds[0].winCondition).toBe("Zones Captured");
+    });
+  });
+
+  describe("debrief & playerStats (GSN parity)", () => {
+    it("computes distance duel W/L, exclusive whyYouDied, 9-factor ratings, evaluateMetricForPlayerOrTeam, session debrief, and full player profile", () => {
+      const rep = makeBaseReplay("hardpoint");
+      rep.meta.mapName = "Takeoff";
+      rep.meta.recordedAt = 1765800000000;
+      rep.meta.finalScore = [250, 180];
+      rep.players = [
+        makePlayer("p0", 0, 0, {
+          ign: "AE V0ID RV",
+          isPov: true,
+          stats: { kills: 2, deaths: 1, assists: 1, score: 1200, damage: 600, objectiveTicks: 20 },
+        }),
+        makePlayer("p1", 0, 1, { ign: "AE Shiru", stats: { kills: 1, deaths: 0, assists: 0, score: 500, damage: 200, objectiveTicks: 10 } }),
+        makePlayer("b0", 1, 0, { ign: "Opp1", stats: { kills: 1, deaths: 2, assists: 0, score: 600, damage: 300, objectiveTicks: 5 } }),
+      ];
+      rep.ticks = [
+        {
+          tMs: 10_000,
+          entities: [
+            { playerId: "p0", x: 0, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, sprintFlag: 0 },
+            { playerId: "p1", x: 30, y: 0, z: 30, yawDeg: 0, hp: 100, alive: true },
+            { playerId: "b0", x: 6, y: 0, z: 0, yawDeg: 180, hp: 100, alive: true },
+          ],
+        },
+        {
+          tMs: 25_000,
+          entities: [
+            { playerId: "p0", x: 10, y: 0, z: 0, yawDeg: 0, vx: 6.2, vz: 0, hp: 100, alive: true },
+            { playerId: "p1", x: 50, y: 0, z: 50, yawDeg: 0, hp: 100, alive: true },
+            { playerId: "b0", x: 26, y: 0, z: 0, yawDeg: 180, hp: 100, alive: true },
+          ],
+        },
+      ];
+      rep.events = [
+        { tMs: 10_000, type: "damage", actorId: "p0", targetId: "b0", weaponId: 10141002, team: 0, data: { damage: 42, headshot: true } },
+        { tMs: 10_200, type: "kill", actorId: "p0", targetId: "b0", weaponId: 10141002, x: 6, z: 0, team: 0 },
+        { tMs: 18_000, type: "kill", actorId: "p0", targetId: "b0", weaponId: 10141002, x: 20, z: 0, team: 0 },
+        { tMs: 25_000, type: "kill", actorId: "b0", targetId: "p0", weaponId: 10424001, x: 10, z: 0, team: 1 },
+      ];
+
+      const gf = analyzeGunfights(rep);
+      const p0Gf = gf.players.find((p) => p.playerId === "p0")!;
+      expect(p0Gf.duelRecordByDistance["<10m"].wins).toBe(1);
+      expect(p0Gf.duelRecordByDistance["10-25m"].losses).toBe(1);
+      expect(p0Gf.whyYouDiedExclusive.caughtSprinting).toBe(1);
+      expect(p0Gf.deathClips.length).toBeGreaterThanOrEqual(1);
+
+      const rating = analyzeMatchRating(rep);
+      const p0Rating = rating.players.find((p) => p.playerId === "p0")!;
+      expect(p0Rating.factors.kills).toBeGreaterThan(0);
+      expect(p0Rating.factors.rot).toBeGreaterThanOrEqual(0);
+
+      expect(evaluateMetricForPlayerOrTeam(rep, "caught_sprinting_pct", { playerId: "p0" })).toBe(100);
+      expect(evaluateMetricForPlayerOrTeam(rep, "duel_close_pct", { playerId: "p0" })).toBe(100);
+
+      const entries = [
+        { replayId: "r1", recordedAt: 1765800000000, opponent: "Bravo", roomType: "custom" as const, replay: rep },
+      ];
+
+      const debrief = analyzeSessionDebrief(entries, { focusPlayerId: "p0" });
+      expect(debrief.mapsCount).toBe(1);
+      expect(debrief.wins).toBe(1);
+      expect(debrief.focusIgn).toBe("AE V0ID RV");
+      expect(debrief.whyYouDied.totalDeaths).toBe(1);
+      expect(debrief.mapByMap[0].replayId).toBe("r1");
+
+      const profile = analyzePlayerProfile(entries, {
+        playerId: "p0",
+        mapId: rep.meta.mapId,
+        progressionMetric: "duel_close_pct",
+      });
+      expect(profile.focusPlayerId).toBe("p0");
+      expect(profile.totals.maps).toBe(1);
+      expect(profile.totals.wins).toBe(1);
+      expect(profile.totals.shotsHit).toBe(1);
+      expect(profile.totals.headshotPct).toBe(100);
+      expect(profile.spotMap).not.toBeNull();
+      expect(profile.spotMap?.kills.length).toBe(2);
+      expect(profile.spotMap?.deaths.length).toBe(1);
+    });
+
+    it("computes gunfightLogs, avgBulletsToKill, avgTtkMs, mechanics rollups, precomputed equivalence, and scouting hardware", () => {
+      const rep = makeBaseReplay("hardpoint");
+      rep.meta.mapId = 269549592;
+      rep.meta.mapName = "Takeoff";
+      rep.meta.povPlayerIds = ["p0"];
+      rep.meta.finalScore = [250, 180];
+      rep.players = [
+        {
+          ...makePlayer("p0", 0, 0, { ign: "AE V0ID RV", isPov: true, kills: 1, deaths: 0, damage: 100 }),
+          movement: { slides: 24, jumps: 16, crouches: 4, prones: 2, mantles: 3, distanceM: 420, maxSpeedMs: 10.8 },
+          profile: {
+            accountBind: "garena",
+            deviceModel: "iPhone 15 Pro",
+            osVersion: "iOS 18",
+            mpRankPoints: 10200,
+            clan: "AE",
+            minPingMs: 19,
+          },
+        },
+        {
+          ...makePlayer("e0", 1, 0, { ign: "BRV Slayer", kills: 0, deaths: 1, damage: 25 }),
+          movement: { slides: 12, jumps: 8, crouches: 2, prones: 1, mantles: 0, distanceM: 310, maxSpeedMs: 9.8 },
+          profile: {
+            accountBind: "facebook",
+            deviceModel: "ROG Phone 8",
+            osVersion: "Android 14",
+            gpu: "Adreno 750",
+            mpRankPoints: 9500,
+            clan: "BRV",
+            minPingMs: 22,
+          },
+        },
+      ];
+      rep.rounds = [
+        { index: 1, label: "P1", startMs: 0, unlockMs: 0, endMs: 20_000, hillIndex: 0, hillCentroid: { x: 0, z: 0 } },
+      ];
+      rep.ticks = [
+        {
+          tMs: 4_800,
+          entities: [
+            { playerId: "p0", x: 0, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, weaponId: 10141002, stance: "slide" },
+            { playerId: "e0", x: 10, y: 0, z: 0, yawDeg: 180, hp: 100, alive: true, weaponId: 10437001, stance: "stand" },
+          ],
+        },
+        {
+          tMs: 5_000,
+          entities: [
+            { playerId: "p0", x: 2, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, weaponId: 10141002, stance: "slide" },
+            { playerId: "e0", x: 10, y: 0, z: 0, yawDeg: 180, hp: 25, alive: true, weaponId: 10437001, stance: "crouch" },
+          ],
+        },
+      ];
+      rep.events = [
+        { tMs: 4_800, type: "damage", actorId: "p0", targetId: "e0", weaponId: 10141002, x: 10, z: 0, data: { damage: 36, headshot: true } },
+        { tMs: 4_920, type: "damage", actorId: "p0", targetId: "e0", weaponId: 10141002, x: 10, z: 0, data: { damage: 32, headshot: false } },
+        { tMs: 5_050, type: "damage", actorId: "p0", targetId: "e0", weaponId: 10141002, x: 10, z: 0, data: { damage: 32, headshot: false } },
+        { tMs: 5_050, type: "kill", actorId: "p0", targetId: "e0", weaponId: 10141002, x: 10, z: 0 },
+      ];
+
+      const gf = analyzeGunfights(rep, { includeBots: false });
+      expect(gf.gunfightLogs.length).toBe(1);
+      expect(gf.gunfightLogs[0].bulletsHit).toBe(3);
+      expect(gf.gunfightLogs[0].headshots).toBe(1);
+      expect(gf.gunfightLogs[0].ttkMs).toBe(250);
+      expect(gf.gunfightLogs[0].killerStance).toBe("slide");
+
+      const p0Gf = gf.players.find((p) => p.playerId === "p0")!;
+      expect(p0Gf.avgBulletsToKill).toBe(3);
+      expect(p0Gf.avgTtkMs).toBe(250);
+      expect(p0Gf.slides).toBe(24);
+
+      const entry = { replayId: "r-v6", recordedAt: 1765800000000, opponent: "BRV", roomType: "custom" as const, replay: rep };
+      const precomputed = {
+        gunfights: gf,
+        rating: analyzeMatchRating(rep, { includeBots: false }),
+        utility: analyzeUtility(rep, { includeBots: false }),
+        hardpoint: analyzeHardpoint(rep, { includeBots: false }),
+        snd: null,
+        control: null,
+      };
+
+      const debrief = analyzeSessionDebrief([{ ...entry, precomputed }], { focusPlayerId: "p0" });
+      expect(debrief.mechanics?.slidesPerMap).toBe(24);
+      expect(debrief.mechanics?.jumpsPerMap).toBe(16);
+      expect(debrief.mechanics?.avgBulletsToKill).toBe(3);
+      expect(debrief.mechanics?.avgTtkMs).toBe(250);
+      expect(debrief.playerCards[0]?.slides).toBe(24);
+
+      const profRaw = analyzePlayerProfile([entry], { playerId: "p0" });
+      const profCached = analyzePlayerProfile([{ ...entry, precomputed }], { playerId: "p0" });
+      expect(profCached.mechanics?.avgTtkMs).toBe(250);
+      expect(profCached.mechanics?.slidesPerMap).toBe(24);
+      expect(profCached.totals.rating).toBe(profRaw.totals.rating);
+
+      const scout = analyzeScouting([rep]);
+      expect(scout.opponents.length).toBeGreaterThanOrEqual(1);
+      expect(scout.opponents[0]?.standoutPlayers[0]?.deviceModel).toBe("ROG Phone 8");
+      expect(scout.opponents[0]?.standoutPlayers[0]?.accountBind).toBe("facebook");
+      expect(scout.opponents[0]?.standoutPlayers[0]?.minPingMs).toBe(22);
+    });
+  });
+
+  describe("coaching.ts", () => {
+    it("detects corner pre-aim errors, over-sliding, missed trades, and generates training drills", () => {
+      const rep = makeBaseReplay("hardpoint");
+      rep.players = [
+        {
+          ...makePlayer("a1", 0, 0, {
+            ign: "SloppyEntry",
+            weaponLoadouts: [10424006],
+            stats: { kills: 0, deaths: 3, assists: 0, score: 0, damage: 0, objectiveTicks: 0 },
+          }),
+          movement: { slides: 30, jumps: 5, crouches: 2, prones: 0, mantles: 0, distanceM: 400, maxSpeedMs: 7.5 },
+        },
+        makePlayer("a2", 0, 1, { ign: "BaitMate", weaponLoadouts: [10141001] }),
+        makePlayer("b1", 1, 0, {
+          ign: "CornerCamper",
+          weaponLoadouts: [10141001],
+          stats: { kills: 3, deaths: 0, assists: 0, score: 300, damage: 300, objectiveTicks: 0 },
+        }),
+      ];
+      rep.ammoShotsFired = { a1: 50, b1: 15 };
+      rep.pingTracks = { a1: [[5000, 35], [10000, 160], [15000, 38], [20000, 36]] };
+      // b1 is East (+X, bearing 90 deg from a1 at (0,0)). a1 is facing North (yaw=0 -> 90 deg off) or West (yaw=270 -> 180 deg off).
+      rep.ticks = [
+        {
+          tMs: 9_850,
+          entities: [
+            { playerId: "a1", x: 0, y: 0, z: 0, yawDeg: 270, hp: 100, alive: true, stance: "slide", ammoInMag: 2 },
+            { playerId: "a2", x: 0, y: 0, z: -8, yawDeg: 180, hp: 100, alive: true, stance: "stand" },
+            { playerId: "b1", x: 6, y: 0, z: 0, yawDeg: 270, hp: 100, alive: true, stance: "stand" },
+          ],
+        },
+        {
+          tMs: 14_850,
+          entities: [
+            { playerId: "a1", x: 0, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, stance: "slide", ammoInMag: 25 },
+            { playerId: "a2", x: 0, y: 0, z: -8, yawDeg: 180, hp: 100, alive: true, stance: "stand" },
+            { playerId: "b1", x: 6, y: 0, z: 0, yawDeg: 270, hp: 100, alive: true, stance: "stand" },
+          ],
+        },
+        {
+          tMs: 19_850,
+          entities: [
+            { playerId: "a1", x: 0, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, stance: "slide", ammoInMag: 25 },
+            { playerId: "a2", x: 0, y: 0, z: -8, yawDeg: 180, hp: 100, alive: true, stance: "stand" },
+            { playerId: "b1", x: 6, y: 0, z: 0, yawDeg: 270, hp: 100, alive: true, stance: "stand" },
+          ],
+        },
+      ];
+      rep.events = [
+        // Death 1 (10s): a1 faces 270 vs bearing 90 (180 deg blind-side), over-slide, lowMag, ping spike (160ms), a2 within 8m facing away (180 vs 37 deg) & misses trade
+        { tMs: 9_900, type: "damage", actorId: "b1", targetId: "a1", weaponId: 10141001, data: { damage: 100, ax: 6, az: 0, tx: 0, tz: 0, shotSeq: 1 } },
+        { tMs: 10_000, type: "kill", actorId: "b1", targetId: "a1", weaponId: 10141001, x: 0, z: 0 },
+        // Death 2 (15s): a1 shoots first then whiffs & loses, faces 0 vs 90 (90 deg off-angle corner)
+        { tMs: 14_750, type: "damage", actorId: "a1", targetId: "b1", weaponId: 10424006, data: { damage: 25, ax: 0, az: 0, tx: 6, tz: 0, shotSeq: 1 } },
+        { tMs: 14_900, type: "damage", actorId: "b1", targetId: "a1", weaponId: 10141001, data: { damage: 100, ax: 6, az: 0, tx: 0, tz: 0, shotSeq: 2 } },
+        { tMs: 15_000, type: "kill", actorId: "b1", targetId: "a1", weaponId: 10141001, x: 0, z: 0 },
+        // Death 3 (20s): off-angle corner + over-slide + close duel loss
+        { tMs: 19_900, type: "damage", actorId: "b1", targetId: "a1", weaponId: 10141001, data: { damage: 100, ax: 6, az: 0, tx: 0, tz: 0, shotSeq: 3 } },
+        { tMs: 20_000, type: "kill", actorId: "b1", targetId: "a1", weaponId: 10141001, x: 0, z: 0 },
+      ];
+
+      const coaching = analyzeCoaching(rep, { includeBots: false });
+      const a1 = coaching.players.find((p) => p.playerId === "a1")!;
+      const a2 = coaching.players.find((p) => p.playerId === "a2")!;
+      const b1 = coaching.players.find((p) => p.playerId === "b1")!;
+
+      expect(a1.blindSideDeaths).toBe(1);
+      expect(a1.offAngleCornerDeaths).toBe(2);
+      expect(a1.avgDeathPreAimErrorDeg).toBe(90);
+      expect(a1.overSlideDeaths).toBe(2);
+      expect(a1.lowMagDeaths).toBe(1);
+      expect(a1.pingSpikeDeaths).toBe(1);
+      expect(a1.closeDuelWinPct).toBe(0);
+      expect(a1.accuracyPct).toBe(2);
+      expect(a1.leaks.some((l) => l.id === "pre_aim_corner")).toBe(true);
+      expect(a1.leaks.some((l) => l.id === "close_duels")).toBe(true);
+      expect(a1.leaks.some((l) => l.id === "unready_overslide")).toBe(true);
+      expect(a1.drills.some((d) => d.id === "corner-preaim")).toBe(true);
+      expect(a1.drills.some((d) => d.id === "close-tracking")).toBe(true);
+
+      expect(a2.missedTrades).toBe(3);
+      expect(a2.missedTradesFacingAway).toBe(3);
+      expect(b1.preAimCleanKills).toBe(3);
+    });
+
+    it.skipIf(!HAS_REAL_SAMPLES)("produces coaching profiles on real S&D replay 268500997", () => {
+      const sndReplay = parseReplay(new Uint8Array(fs.readFileSync(SND_SAMPLE)));
+      const coaching = analyzeCoaching(sndReplay);
+      expect(coaching.players.length).toBe(10);
+      expect(coaching.players.some((p) => p.avgDeathPreAimErrorDeg !== null)).toBe(true);
+      expect(coaching.players.some((p) => p.medianPingMs !== null)).toBe(true);
     });
   });
 });

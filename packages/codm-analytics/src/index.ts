@@ -10,3 +10,5 @@ export * from "./debrief.js";
 export * from "./spawns.js";
 export * from "./scouting.js";
 export * from "./mapControl.js";
+export * from "./playerStats.js";
+export * from "./coaching.js";

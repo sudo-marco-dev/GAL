@@ -44,6 +44,13 @@ export interface PlayerUtilitySummary {
   trophies: number;
   operators: number;
   scorestreaks: number;
+  lethalTacticalTotal: number;
+  operatorActivations: number;
+  operatorKills: number;
+  operatorNames: string[];
+  scorestreakKills: number;
+  scorestreakNames: string[];
+  propScore: number;
   direct: number;
   pressure: number;
   intercepted: number;
@@ -63,6 +70,13 @@ export interface TeamUtilitySummary {
   trophies: number;
   operators: number;
   scorestreaks: number;
+  lethalTacticalTotal: number;
+  operatorActivations: number;
+  operatorKills: number;
+  operatorNames: string[];
+  scorestreakKills: number;
+  scorestreakNames: string[];
+  propScore: number;
   direct: number;
   pressure: number;
   intercepted: number;
@@ -149,6 +163,13 @@ function emptyTeamSummary(team: TeamId): TeamUtilitySummary {
     trophies: 0,
     operators: 0,
     scorestreaks: 0,
+    lethalTacticalTotal: 0,
+    operatorActivations: 0,
+    operatorKills: 0,
+    operatorNames: [],
+    scorestreakKills: 0,
+    scorestreakNames: [],
+    propScore: 0,
     direct: 0,
     pressure: 0,
     intercepted: 0,
@@ -245,6 +266,13 @@ export function analyzeUtility(
       trophies: 0,
       operators: 0,
       scorestreaks: 0,
+      lethalTacticalTotal: 0,
+      operatorActivations: 0,
+      operatorKills: 0,
+      operatorNames: [],
+      scorestreakKills: 0,
+      scorestreakNames: [],
+      propScore: 0,
       direct: 0,
       pressure: 0,
       intercepted: 0,
@@ -478,7 +506,12 @@ export function analyzeUtility(
         playerSummary.trophies += 1;
         playerSummary.trophyDeployments += 1;
       } else if (ev.kind === "operator") playerSummary.operators += 1;
-      else if (ev.kind === "scorestreak") playerSummary.scorestreaks += 1;
+      else if (ev.kind === "scorestreak") {
+        playerSummary.scorestreaks += 1;
+        if (!playerSummary.scorestreakNames.includes(ev.itemName)) {
+          playerSummary.scorestreakNames.push(ev.itemName);
+        }
+      }
 
       if (ev.impact === "Direct") playerSummary.direct += 1;
       else if (ev.impact === "Pressure") playerSummary.pressure += 1;
@@ -494,7 +527,12 @@ export function analyzeUtility(
       else if (ev.kind === "tactical") teamSummary.tacticals += 1;
       else if (ev.kind === "trophy") teamSummary.trophies += 1;
       else if (ev.kind === "operator") teamSummary.operators += 1;
-      else if (ev.kind === "scorestreak") teamSummary.scorestreaks += 1;
+      else if (ev.kind === "scorestreak") {
+        teamSummary.scorestreaks += 1;
+        if (!teamSummary.scorestreakNames.includes(ev.itemName)) {
+          teamSummary.scorestreakNames.push(ev.itemName);
+        }
+      }
 
       if (ev.impact === "Direct") teamSummary.direct += 1;
       else if (ev.impact === "Pressure") teamSummary.pressure += 1;
@@ -504,10 +542,141 @@ export function analyzeUtility(
     }
   }
 
+  // Operator Skill Activation Sessions (110xx held ticks + orphan operator projectiles)
+  const deathsByPlayer = new Map<string, number[]>();
+  for (const ev of killEvents) {
+    if (!ev.targetId) continue;
+    let dl = deathsByPlayer.get(ev.targetId);
+    if (!dl) {
+      dl = [];
+      deathsByPlayer.set(ev.targetId, dl);
+    }
+    dl.push(ev.tMs);
+  }
+  const hasDeathBetween = (playerId: string, afterMs: number, beforeMs: number): boolean => {
+    const dl = deathsByPlayer.get(playerId);
+    if (!dl) return false;
+    for (const dt of dl) {
+      if (dt > afterMs + 100 && dt < beforeMs - 2000) return true;
+    }
+    return false;
+  };
+
+  interface OpSession {
+    playerId: string;
+    family: number;
+    weaponId: number;
+    startMs: number;
+    endMs: number;
+  }
+  const opSessionsByPlayer = new Map<string, OpSession[]>();
+  const lastOpByKey = new Map<string, OpSession>();
+  const sortedTicks = [...replay.ticks].sort((a, b) => a.tMs - b.tMs);
+  for (const tk of sortedTicks) {
+    for (const ent of tk.entities) {
+      if (!ent.alive || ent.weaponId === undefined) continue;
+      if (Math.floor(ent.weaponId / 100000) !== 110) continue;
+      if (!playerSummaries.has(ent.playerId)) continue;
+      const fam = Math.floor(ent.weaponId / 1000);
+      const key = `${ent.playerId}:${fam}`;
+      const prev = lastOpByKey.get(key);
+      if (
+        !prev ||
+        tk.tMs - prev.endMs > 25_000 ||
+        hasDeathBetween(ent.playerId, prev.endMs, tk.tMs)
+      ) {
+        const sess: OpSession = {
+          playerId: ent.playerId,
+          family: fam,
+          weaponId: ent.weaponId,
+          startMs: tk.tMs,
+          endMs: tk.tMs,
+        };
+        lastOpByKey.set(key, sess);
+        let arr = opSessionsByPlayer.get(ent.playerId);
+        if (!arr) {
+          arr = [];
+          opSessionsByPlayer.set(ent.playerId, arr);
+        }
+        arr.push(sess);
+      } else {
+        prev.endMs = tk.tMs;
+      }
+    }
+  }
+
+  for (const ev of tempEvents) {
+    if (ev.kind !== "operator" || !ev.ownerId || !playerSummaries.has(ev.ownerId)) continue;
+    const arr = opSessionsByPlayer.get(ev.ownerId) ?? [];
+    const covered = arr.some(
+      (s) => ev.spawnMs >= s.startMs - 2000 && ev.spawnMs <= s.endMs + 25_000,
+    );
+    if (covered) continue;
+    const fam = Math.floor(ev.itemId / 1000);
+    const sameFamPrev = [...arr]
+      .reverse()
+      .find((s) => s.family === fam && ev.spawnMs - s.endMs <= 25_000 && !hasDeathBetween(ev.ownerId!, s.endMs, ev.spawnMs));
+    if (sameFamPrev) {
+      sameFamPrev.endMs = Math.max(sameFamPrev.endMs, ev.spawnMs);
+    } else {
+      arr.push({
+        playerId: ev.ownerId,
+        family: fam,
+        weaponId: ev.itemId,
+        startMs: ev.spawnMs,
+        endMs: ev.spawnMs,
+      });
+      opSessionsByPlayer.set(ev.ownerId, arr);
+    }
+  }
+
+  for (const [playerId, sessions] of opSessionsByPlayer.entries()) {
+    const ps = playerSummaries.get(playerId);
+    if (!ps) continue;
+    ps.operatorActivations = sessions.length;
+    for (const s of sessions) {
+      const name = buildItemLabel(s.weaponId, "operator");
+      if (!ps.operatorNames.includes(name)) ps.operatorNames.push(name);
+      if (!teams[ps.team].operatorNames.includes(name)) teams[ps.team].operatorNames.push(name);
+    }
+  }
+
+  // Operator & Scorestreak Kills from kill events
+  for (const k of killEvents) {
+    if (!k.actorId || k.weaponId === undefined || k.weaponId <= 0) continue;
+    const ps = playerSummaries.get(k.actorId);
+    if (!ps) continue;
+    const kKind = classifyUtilityKind(k.weaponId);
+    if (Math.floor(k.weaponId / 100000) === 110 || kKind === "operator") {
+      ps.operatorKills += 1;
+      const name = buildItemLabel(k.weaponId, "operator");
+      if (!ps.operatorNames.includes(name)) ps.operatorNames.push(name);
+      if (!teams[ps.team].operatorNames.includes(name)) teams[ps.team].operatorNames.push(name);
+    } else if (kKind === "scorestreak" || k.weaponId >= 60_000_000) {
+      ps.scorestreakKills += 1;
+      const name = buildItemLabel(k.weaponId, "scorestreak");
+      if (!ps.scorestreakNames.includes(name)) ps.scorestreakNames.push(name);
+      if (!teams[ps.team].scorestreakNames.includes(name)) teams[ps.team].scorestreakNames.push(name);
+    }
+  }
+
   for (const ps of playerSummaries.values()) {
+    ps.lethalTacticalTotal = ps.lethals + ps.smokes + ps.tacticals + ps.trophies;
+    ps.propScore =
+      ps.utilityKills * 100 +
+      ps.operatorKills * 125 +
+      ps.scorestreakKills * 100 +
+      ps.trophyIntercepts * 50 +
+      ps.pressure * 15;
     ps.pressurePct =
       ps.throwsTotal > 0 ? round2(((ps.direct + ps.pressure) / ps.throwsTotal) * 100) : 0;
-    teams[ps.team].trophyIntercepts += ps.trophyIntercepts;
+    const ts = teams[ps.team];
+    ts.trophyIntercepts += ps.trophyIntercepts;
+    ts.lethalTacticalTotal += ps.lethalTacticalTotal;
+    ts.operatorActivations += ps.operatorActivations;
+    ts.operatorKills += ps.operatorKills;
+    ts.scorestreakKills += ps.scorestreakKills;
+    ts.propScore += ps.propScore;
   }
   for (const ts of teams) {
     ts.pressurePct =

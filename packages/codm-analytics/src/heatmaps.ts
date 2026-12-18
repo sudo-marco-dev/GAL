@@ -172,111 +172,279 @@ export function buildHeatmap(replays: MatchReplayV1[], filter: HeatmapFilter): H
     }
   }
 
-  // Deterministic DBSCAN clustering with uniform 2D spatial hash grid (cell size = epsM)
+  // Deterministic exact DBSCAN clustering accelerated by epsM/sqrt(2) spatial cells:
+  // Any two points inside the same square cell of side epsM / sqrt(2) are strictly <= epsM apart,
+  // so dense cells (>= minPoints) are atomic core cliques explored at most once per neighbor cell.
   const n = samples.length;
   const labels = new Int32Array(n); // 0 = unvisited, -1 = noise, >0 = clusterId
-  const inQueueCluster = new Int32Array(n);
   let clusterCount = 0;
 
   const epsSq = epsM * epsM;
-  const cellSize = epsM > 0 ? epsM : 1e-6;
-  const grid = new Map<number, Map<number, number[]>>();
+  const cellSize = epsM > 0 ? epsM / Math.SQRT2 : 1e-6;
+
+  interface GridCell {
+    gx: number;
+    gz: number;
+    indices: number[];
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+    isDense: boolean;
+    claimedBy: number;
+  }
+
+  const grid = new Map<number, Map<number, GridCell>>();
+  const allCells: GridCell[] = [];
+  const pointCell: GridCell[] = new Array(n);
+
   for (let i = 0; i < n; i++) {
     const p = samples[i].point;
     const gx = Math.floor(p.x / cellSize);
     const gz = Math.floor(p.z / cellSize);
-    let col: Map<number, number[]> | undefined = grid.get(gx);
+    let col = grid.get(gx);
     if (!col) {
-      col = new Map<number, number[]>();
+      col = new Map<number, GridCell>();
       grid.set(gx, col);
     }
-    let cell: number[] | undefined = col.get(gz);
+    let cell = col.get(gz);
     if (!cell) {
-      cell = [];
+      cell = {
+        gx,
+        gz,
+        indices: [i],
+        minX: p.x,
+        maxX: p.x,
+        minZ: p.z,
+        maxZ: p.z,
+        isDense: false,
+        claimedBy: 0,
+      };
       col.set(gz, cell);
+      allCells.push(cell);
+    } else {
+      cell.indices.push(i);
+      if (p.x < cell.minX) cell.minX = p.x;
+      if (p.x > cell.maxX) cell.maxX = p.x;
+      if (p.z < cell.minZ) cell.minZ = p.z;
+      if (p.z > cell.maxZ) cell.maxZ = p.z;
     }
-    cell.push(i);
+    pointCell[i] = cell;
   }
 
-  const expandFrom = (idx: number, cid: number, queue: number[]): boolean => {
-    const p = samples[idx].point;
+  for (const cell of allCells) {
+    if (cell.indices.length >= minPoints) {
+      cell.isDense = true;
+    }
+  }
+
+  const isCore = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const cell = pointCell[i];
+    if (cell.isDense) {
+      isCore[i] = 1;
+      continue;
+    }
+    const p = samples[i].point;
     const px = p.x;
     const pz = p.z;
-    const gx = Math.floor(px / cellSize);
-    const gz = Math.floor(pz / cellSize);
-    let hitCount = 0;
-    const pending: number[] = [];
-
-    for (let dx = -1; dx <= 1; dx++) {
-      const gridCol: Map<number, number[]> | undefined = grid.get(gx + dx);
-      if (!gridCol) continue;
-      for (let dz = -1; dz <= 1; dz++) {
-        const gridCell: number[] | undefined = gridCol.get(gz + dz);
-        if (!gridCell) continue;
-        for (let k = 0; k < gridCell.length; k++) {
-          const j: number = gridCell[k];
-          const alreadyHandled = inQueueCluster[j] === cid || labels[j] > 0;
-          if (hitCount >= minPoints && alreadyHandled) {
-            continue;
-          }
-          const q = samples[j].point;
+    let hits = 0;
+    outer: for (let dx = -2; dx <= 2; dx++) {
+      const col = grid.get(cell.gx + dx);
+      if (!col) continue;
+      for (let dz = -2; dz <= 2; dz++) {
+        const nbCell = col.get(cell.gz + dz);
+        if (!nbCell) continue;
+        if (
+          px + epsM < nbCell.minX ||
+          px - epsM > nbCell.maxX ||
+          pz + epsM < nbCell.minZ ||
+          pz - epsM > nbCell.maxZ
+        ) {
+          continue;
+        }
+        const idxs = nbCell.indices;
+        for (let k = 0; k < idxs.length; k++) {
+          const q = samples[idxs[k]].point;
           const ddx = px - q.x;
           const ddz = pz - q.z;
           if (ddx * ddx + ddz * ddz <= epsSq) {
-            hitCount++;
-            if (!alreadyHandled) {
-              if (hitCount >= minPoints) {
-                if (pending.length > 0) {
-                  for (let pi = 0; pi < pending.length; pi++) {
-                    const pj = pending[pi];
-                    if (inQueueCluster[pj] !== cid) {
-                      inQueueCluster[pj] = cid;
-                      queue.push(pj);
-                    }
-                  }
-                  pending.length = 0;
-                }
-                inQueueCluster[j] = cid;
-                queue.push(j);
-              } else {
-                pending.push(j);
-              }
-            } else if (hitCount === minPoints && pending.length > 0) {
-              for (let pi = 0; pi < pending.length; pi++) {
-                const pj = pending[pi];
-                if (inQueueCluster[pj] !== cid) {
-                  inQueueCluster[pj] = cid;
-                  queue.push(pj);
-                }
-              }
-              pending.length = 0;
+            hits++;
+            if (hits >= minPoints) {
+              isCore[i] = 1;
+              break outer;
             }
           }
         }
       }
     }
-    return hitCount >= minPoints;
+  }
+
+  const cellsOverlapWithinEps = (a: GridCell, b: GridCell): boolean =>
+    !(
+      a.maxX + epsM < b.minX ||
+      b.maxX + epsM < a.minX ||
+      a.maxZ + epsM < b.minZ ||
+      b.maxZ + epsM < a.minZ
+    );
+
+  const anyPairWithinEps = (a: GridCell, b: GridCell): boolean => {
+    const ai = a.indices;
+    const bi = b.indices;
+    for (let u = 0; u < ai.length; u++) {
+      const p = samples[ai[u]].point;
+      const px = p.x;
+      const pz = p.z;
+      if (
+        px + epsM < b.minX ||
+        px - epsM > b.maxX ||
+        pz + epsM < b.minZ ||
+        pz - epsM > b.maxZ
+      ) {
+        continue;
+      }
+      for (let v = 0; v < bi.length; v++) {
+        const q = samples[bi[v]].point;
+        const ddx = px - q.x;
+        const ddz = pz - q.z;
+        if (ddx * ddx + ddz * ddz <= epsSq) {
+          return true;
+        }
+      }
+    }
+    return false;
   };
 
   for (let i = 0; i < n; i++) {
     if (labels[i] !== 0) continue;
-    const nextCid = clusterCount + 1;
-    const queue: number[] = [];
-    if (!expandFrom(i, nextCid, queue)) {
+    if (isCore[i] === 0) {
       labels[i] = -1;
       continue;
     }
-    clusterCount = nextCid;
-    labels[i] = clusterCount;
-    inQueueCluster[i] = clusterCount;
-    for (let qi = 0; qi < queue.length; qi++) {
-      const nb = queue[qi];
-      if (labels[nb] === -1) {
-        labels[nb] = clusterCount;
+
+    const cid = ++clusterCount;
+    const denseQueue: GridCell[] = [];
+    const sparseQueue: number[] = [];
+
+    const startCell = pointCell[i];
+    if (startCell.isDense) {
+      startCell.claimedBy = cid;
+      for (let k = 0; k < startCell.indices.length; k++) {
+        labels[startCell.indices[k]] = cid;
       }
-      if (labels[nb] !== 0) continue;
-      labels[nb] = clusterCount;
-      expandFrom(nb, clusterCount, queue);
+      denseQueue.push(startCell);
+    } else {
+      labels[i] = cid;
+      sparseQueue.push(i);
+    }
+
+    let dHead = 0;
+    let sHead = 0;
+    while (dHead < denseQueue.length || sHead < sparseQueue.length) {
+      if (dHead < denseQueue.length) {
+        const cellA = denseQueue[dHead++];
+        for (let dx = -2; dx <= 2; dx++) {
+          const col = grid.get(cellA.gx + dx);
+          if (!col) continue;
+          for (let dz = -2; dz <= 2; dz++) {
+            const cellB: GridCell | undefined = col.get(cellA.gz + dz);
+            if (!cellB || cellB.claimedBy === cid) continue;
+            if (!cellsOverlapWithinEps(cellA, cellB)) continue;
+
+            if (cellB.isDense) {
+              if (anyPairWithinEps(cellA, cellB)) {
+                cellB.claimedBy = cid;
+                for (let k = 0; k < cellB.indices.length; k++) {
+                  labels[cellB.indices[k]] = cid;
+                }
+                denseQueue.push(cellB);
+              }
+            } else {
+              const bi: number[] = cellB.indices;
+              const ai: number[] = cellA.indices;
+              for (let v = 0; v < bi.length; v++) {
+                const qIdx = bi[v];
+                if (labels[qIdx] > 0) continue;
+                const q = samples[qIdx].point;
+                const qx = q.x;
+                const qz = q.z;
+                if (
+                  qx + epsM < cellA.minX ||
+                  qx - epsM > cellA.maxX ||
+                  qz + epsM < cellA.minZ ||
+                  qz - epsM > cellA.maxZ
+                ) {
+                  continue;
+                }
+                for (let u = 0; u < ai.length; u++) {
+                  const p = samples[ai[u]].point;
+                  const ddx = p.x - qx;
+                  const ddz = p.z - qz;
+                  if (ddx * ddx + ddz * ddz <= epsSq) {
+                    labels[qIdx] = cid;
+                    if (isCore[qIdx] === 1) {
+                      sparseQueue.push(qIdx);
+                    }
+                    break;
+                  }
+                }
+              }
+            }
+          }
+        }
+      } else {
+        const uIdx = sparseQueue[sHead++];
+        const uCell = pointCell[uIdx];
+        const u = samples[uIdx].point;
+        const ux = u.x;
+        const uz = u.z;
+        for (let dx = -2; dx <= 2; dx++) {
+          const col = grid.get(uCell.gx + dx);
+          if (!col) continue;
+          for (let dz = -2; dz <= 2; dz++) {
+            const cellB: GridCell | undefined = col.get(uCell.gz + dz);
+            if (!cellB || cellB.claimedBy === cid) continue;
+            if (
+              ux + epsM < cellB.minX ||
+              ux - epsM > cellB.maxX ||
+              uz + epsM < cellB.minZ ||
+              uz - epsM > cellB.maxZ
+            ) {
+              continue;
+            }
+            const bi: number[] = cellB.indices;
+            if (cellB.isDense) {
+              for (let v = 0; v < bi.length; v++) {
+                const q = samples[bi[v]].point;
+                const ddx = ux - q.x;
+                const ddz = uz - q.z;
+                if (ddx * ddx + ddz * ddz <= epsSq) {
+                  cellB.claimedBy = cid;
+                  for (let k = 0; k < bi.length; k++) {
+                    labels[bi[k]] = cid;
+                  }
+                  denseQueue.push(cellB);
+                  break;
+                }
+              }
+            } else {
+              for (let v = 0; v < bi.length; v++) {
+                const qIdx = bi[v];
+                if (labels[qIdx] > 0) continue;
+                const q = samples[qIdx].point;
+                const ddx = ux - q.x;
+                const ddz = uz - q.z;
+                if (ddx * ddx + ddz * ddz <= epsSq) {
+                  labels[qIdx] = cid;
+                  if (isCore[qIdx] === 1) {
+                    sparseQueue.push(qIdx);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 

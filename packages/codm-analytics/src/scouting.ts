@@ -40,6 +40,14 @@ export interface ScoutingPlayerThreat {
   primaryWeapons: string[];
   preferredLethal?: string;
   preferredTactical?: string;
+  deviceModel?: string;
+  osVersion?: string;
+  gpu?: string;
+  accountBind?: string;
+  clan?: string;
+  mpRankPoints?: number;
+  minPingMs?: number;
+  weaponMastery?: string;
 }
 
 export interface OpponentScoutingReport {
@@ -69,6 +77,7 @@ export interface ScoutingAnalysis {
 
 export interface AnalyzeScoutingOptions {
   focusTeam?: TeamId;
+  focusPlayerIds?: string[];
   focusClanTag?: string;
   opponentKey?: string;
   mapId?: number;
@@ -96,7 +105,27 @@ function identifyTeamsForScouting(
 ): { focusTeam: TeamId; oppTeam: TeamId; opponentKey: string; opponentDisplay: string } {
   let focusTeam: TeamId = options?.focusTeam ?? 0;
   if (options?.focusTeam === undefined) {
-    if (options?.focusClanTag) {
+    if (options?.focusPlayerIds && options.focusPlayerIds.length > 0) {
+      const wanted = new Set(options.focusPlayerIds);
+      let t0 = 0;
+      let t1 = 0;
+      for (const p of replay.players) {
+        if (!p.isSpectator && wanted.has(p.id)) {
+          if (p.team === 0) t0++;
+          else t1++;
+        }
+      }
+      if (t0 !== t1) {
+        focusTeam = t0 > t1 ? 0 : 1;
+      } else if (t0 > 0) {
+        focusTeam = 0;
+      } else {
+        const pov = replay.players.find(
+          (p) => !p.isSpectator && (p.isPov || replay.meta.povPlayerIds.includes(p.id)),
+        );
+        if (pov) focusTeam = pov.team;
+      }
+    } else if (options?.focusClanTag) {
       const targetClan = options.focusClanTag.toLowerCase();
       const matchP = replay.players.find(
         (p) => !p.isSpectator && normalizeIgn(p.ign).toLowerCase().includes(targetClan),
@@ -285,7 +314,27 @@ export function analyzeScouting(
         const key = cleanIgn.toLowerCase();
         const gf = gfById.get(p.id);
         const rat = rating.players.find((r) => r.playerId === p.id);
-        let t = threatMap.get(key);
+        let t = threatMap.get(key) as
+          | {
+              playerId: string;
+              ign: string;
+              matches: number;
+              sumRating: number;
+              kills: number;
+              deaths: number;
+              weaponKills: Map<number, number>;
+              lethals: Map<number, number>;
+              tacticals: Map<number, number>;
+              deviceModel?: string;
+              osVersion?: string;
+              gpu?: string;
+              accountBind?: string;
+              clan?: string;
+              mpRankPoints?: number;
+              minPingMs?: number;
+              weaponMastery?: string;
+            }
+          | undefined;
         if (!t) {
           t = {
             playerId: p.id,
@@ -304,6 +353,20 @@ export function analyzeScouting(
         t.sumRating += rat?.rating ?? 1.0;
         t.kills += gf?.kills ?? p.stats.kills;
         t.deaths += gf?.deaths ?? p.stats.deaths;
+        if (p.profile) {
+          if (p.profile.deviceModel) t.deviceModel = p.profile.deviceModel;
+          if (p.profile.osVersion) t.osVersion = p.profile.osVersion;
+          if (p.profile.gpu) t.gpu = p.profile.gpu;
+          if (p.profile.accountBind && p.profile.accountBind !== "none") {
+            t.accountBind = p.profile.accountBind;
+          }
+          if (p.profile.clan || p.clan) t.clan = p.profile.clan || p.clan;
+          if (p.profile.mpRankPoints) t.mpRankPoints = p.profile.mpRankPoints;
+          if (p.profile.minPingMs) t.minPingMs = p.profile.minPingMs;
+          if (p.profile.weaponMastery?.customName) {
+            t.weaponMastery = p.profile.weaponMastery.customName;
+          }
+        }
       }
 
       // Tally opponent weapons & utility loadouts
@@ -375,6 +438,16 @@ export function analyzeScouting(
 
     const standoutPlayers: ScoutingPlayerThreat[] = Array.from(threatMap.values())
       .map((t) => {
+        const ext = t as typeof t & {
+          deviceModel?: string;
+          osVersion?: string;
+          gpu?: string;
+          accountBind?: string;
+          clan?: string;
+          mpRankPoints?: number;
+          minPingMs?: number;
+          weaponMastery?: string;
+        };
         const topWeapons = Array.from(t.weaponKills.entries())
           .sort((a, b) => b[1] - a[1])
           .slice(0, 2)
@@ -392,6 +465,14 @@ export function analyzeScouting(
           primaryWeapons: topWeapons,
           preferredLethal: topLethal ? lookupWeapon(topLethal[0]).name : undefined,
           preferredTactical: topTact ? lookupWeapon(topTact[0]).name : undefined,
+          ...(ext.deviceModel ? { deviceModel: ext.deviceModel } : {}),
+          ...(ext.osVersion ? { osVersion: ext.osVersion } : {}),
+          ...(ext.gpu ? { gpu: ext.gpu } : {}),
+          ...(ext.accountBind ? { accountBind: ext.accountBind } : {}),
+          ...(ext.clan ? { clan: ext.clan } : {}),
+          ...(ext.mpRankPoints !== undefined ? { mpRankPoints: ext.mpRankPoints } : {}),
+          ...(ext.minPingMs !== undefined ? { minPingMs: ext.minPingMs } : {}),
+          ...(ext.weaponMastery ? { weaponMastery: ext.weaponMastery } : {}),
         };
       })
       .sort((a, b) => b.avgRating - a.avgRating || b.kd - a.kd);

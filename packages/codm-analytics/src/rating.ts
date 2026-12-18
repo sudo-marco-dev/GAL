@@ -31,6 +31,18 @@ export interface RatingComponentBreakdown {
   utility: number;
 }
 
+export interface GsnRatingFactors {
+  kills: number;
+  dmg: number;
+  surv: number;
+  assists: number;
+  trades: number;
+  obj: number;
+  open: number;
+  util: number;
+  rot: number;
+}
+
 export interface PlayerMatchRating {
   rank: number;
   playerId: string;
@@ -44,6 +56,7 @@ export interface PlayerMatchRating {
   deaths: number;
   adjustedKd: number;
   components: RatingComponentBreakdown;
+  factors: GsnRatingFactors;
 }
 
 export interface MatchRatingAnalysis {
@@ -77,6 +90,7 @@ export function analyzeMatchRating(
   const sndSurvivalByPlayer = new Map<string, number>();
   const sndClutchesByPlayer = new Map<string, number>();
   const sndFirstBloodsByPlayer = new Map<string, number>();
+  const sndFirstDeathsByPlayer = new Map<string, number>();
   if (mode === "snd") {
     const snd = analyzeSnD(replay, { includeBots });
     for (const s of snd.playerSurvival) sndSurvivalByPlayer.set(s.playerId, s.survivalRate);
@@ -90,6 +104,12 @@ export function analyzeMatchRating(
           (sndFirstBloodsByPlayer.get(r.firstBlood.killerId) ?? 0) + 1,
         );
       }
+      if (r.firstBlood?.victimId) {
+        sndFirstDeathsByPlayer.set(
+          r.firstBlood.victimId,
+          (sndFirstDeathsByPlayer.get(r.firstBlood.victimId) ?? 0) + 1,
+        );
+      }
     }
   }
 
@@ -101,11 +121,22 @@ export function analyzeMatchRating(
     }
   }
 
-  let hpObjDurationMin = Math.max(1, replay.meta.durationMs / 60_000);
+  const hpDurationMin = Math.max(1, replay.meta.durationMs / 60_000);
+  const hpObjByPlayer = new Map<string, number>();
+  const rotCutsByPlayer = new Map<string, number>();
   if (mode === "hardpoint") {
-    // Run HP analysis to ensure consistency if needed later
-    void analyzeHardpoint;
+    const hp = analyzeHardpoint(replay, { includeBots });
+    for (const pz of hp.playerZonePresence ?? []) {
+      hpObjByPlayer.set(pz.playerId, pz.onHillMs / 1000);
+    }
+    const rotWindows = hp.rotations.slice(1).map((r) => ({ startMs: r.startMs, endMs: r.unlockMs + 2500 }));
+    for (const ev of replay.events) {
+      if (ev.type === "kill" && ev.actorId && rotWindows.some((w) => ev.tMs >= w.startMs && ev.tMs <= w.endMs)) {
+        rotCutsByPlayer.set(ev.actorId, (rotCutsByPlayer.get(ev.actorId) ?? 0) + 1);
+      }
+    }
   }
+  const hpObjDurationMin = hpDurationMin;
 
   const roundCount = Math.max(1, replay.rounds.length || 1);
   const bombActionCount = new Map<string, number>();
@@ -187,6 +218,17 @@ export function analyzeMatchRating(
       objectiveRaw * weights.objective +
       utilityRaw * weights.utility;
 
+    const rawObjMetric =
+      mode === "hardpoint"
+        ? hpObjByPlayer.get(p.id) ?? p.stats.objectiveTicks
+        : (bombActionCount.get(p.id) ?? 0) + (p.stats.objectiveTicks > 0 ? p.stats.objectiveTicks * 0.1 : 0);
+    const openRatio =
+      mode === "snd" || mode === "control"
+        ? ((sndFirstBloodsByPlayer.get(p.id) ?? 0) + 1) / ((sndFirstDeathsByPlayer.get(p.id) ?? 0) + 1)
+        : 1;
+    const utilScore = utDirect + utPressure * 0.5 + utTrophy;
+    const adjDeathsVal = Math.max(1, deaths - spawnKillsExcluded);
+
     return {
       playerId: p.id,
       ign: p.ign,
@@ -197,6 +239,17 @@ export function analyzeMatchRating(
       deaths,
       adjustedKd,
       rawImpact,
+      rawFactors: {
+        kills: rawKills,
+        dmg: gf?.damage ?? p.stats.damage ?? 0,
+        adjDeaths: adjDeathsVal,
+        assists,
+        trades,
+        obj: rawObjMetric,
+        open: openRatio,
+        util: utilScore,
+        rot: rotCutsByPlayer.get(p.id) ?? 0,
+      },
       components: {
         gunfight: round2(gunfightRaw),
         survival: round2(survivalRaw),
@@ -206,6 +259,23 @@ export function analyzeMatchRating(
       },
     };
   });
+
+  const nRows = Math.max(1, rawRows.length);
+  const avgF = (fn: (r: (typeof rawRows)[number]) => number) =>
+    rawRows.reduce((s, r) => s + fn(r), 0) / nRows;
+  const lobbyMeans = {
+    kills: avgF((r) => r.rawFactors.kills),
+    dmg: avgF((r) => r.rawFactors.dmg),
+    adjDeaths: avgF((r) => r.rawFactors.adjDeaths),
+    assists: avgF((r) => r.rawFactors.assists),
+    trades: avgF((r) => r.rawFactors.trades),
+    obj: avgF((r) => r.rawFactors.obj),
+    open: avgF((r) => r.rawFactors.open),
+    util: avgF((r) => r.rawFactors.util),
+    rot: avgF((r) => r.rawFactors.rot),
+  };
+  const ratioCap = (v: number, mean: number) =>
+    mean > 0 ? round2(Math.min(3, v / mean)) : 1;
 
   const meanRaw =
     rawRows.length > 0 ? rawRows.reduce((s, r) => s + r.rawImpact, 0) / rawRows.length : 1;
@@ -225,6 +295,17 @@ export function analyzeMatchRating(
       deaths: r.deaths,
       adjustedKd: r.adjustedKd,
       components: r.components,
+      factors: {
+        kills: ratioCap(r.rawFactors.kills, lobbyMeans.kills),
+        dmg: ratioCap(r.rawFactors.dmg, lobbyMeans.dmg),
+        surv: r.rawFactors.adjDeaths > 0 ? round2(Math.min(3, lobbyMeans.adjDeaths / r.rawFactors.adjDeaths)) : 1,
+        assists: ratioCap(r.rawFactors.assists, lobbyMeans.assists),
+        trades: ratioCap(r.rawFactors.trades, lobbyMeans.trades),
+        obj: ratioCap(r.rawFactors.obj, lobbyMeans.obj),
+        open: mode === "snd" || mode === "control" ? ratioCap(r.rawFactors.open, lobbyMeans.open) : 1,
+        util: ratioCap(r.rawFactors.util, lobbyMeans.util),
+        rot: mode === "hardpoint" ? ratioCap(r.rawFactors.rot, lobbyMeans.rot) : 1,
+      },
     }))
     .sort((a, b) => b.rating - a.rating || b.adjustedKd - a.adjustedKd || b.effectiveKills - a.effectiveKills);
 
