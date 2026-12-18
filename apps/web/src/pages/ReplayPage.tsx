@@ -36,6 +36,11 @@ import {
 import { MapCalibrator } from "../components/MapCalibrator";
 import { CoachingInsightsPanel } from "../components/CoachingInsightsPanel";
 import { ReplayCanvas } from "../components/ReplayCanvas";
+import {
+  RosterDebriefGrid,
+  TeamBriefOverviewPanel,
+  TeamSideSwitcher,
+} from "../components/TeamRosterDebriefSection";
 import { BroadcastTopBar } from "../components/broadcast/BroadcastTopBar";
 import {
   buildBroadcastHudIndex,
@@ -68,8 +73,10 @@ import {
 } from "../lib/api";
 import {
   getCachedReplayBundle,
+  getMemoryCache,
   invalidateClientCache,
   setCachedReplayBundle,
+  setMemoryCache,
 } from "../lib/clientCache";
 import { formatClockMs, formatModeLabel } from "../lib/telemetry";
 
@@ -106,6 +113,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [swapTeams, setSwapTeams] = useState(false);
+  const [debriefSide, setDebriefSide] = useState<"us" | "opponent">("us");
 
   const [timeMs, setTimeMs] = useState<number>(initialTimeMs);
   const [viewMode, setViewMode] = useState<ReplayViewMode>(initialViewMode);
@@ -156,6 +164,15 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
 
     if (cachedBundle?.detail) {
       setDetail(cachedBundle.detail);
+      const cachedMap = getMemoryCache<{ calibration: MapCalibrationRecord | null; userImageUrl: string | null }>(
+        `map-detail:${cachedBundle.detail.replay.meta.mapId}`,
+      );
+      if (cachedMap) {
+        setCalibration(cachedMap.calibration);
+        setUserImageUrl(cachedMap.userImageUrl);
+      } else {
+        setCalibration(null);
+      }
       if (initialTimeMs <= 0 && (cachedBundle.detail.replay.meta.liveStartMs ?? 0) > 3500) {
         setTimeMs(Math.max(0, (cachedBundle.detail.replay.meta.liveStartMs ?? 0) - 3000));
       }
@@ -211,8 +228,14 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
       }).catch(() => null);
       if (controller.signal.aborted) return;
 
-      setCalibration(mapRes?.calibration ?? null);
-      setUserImageUrl(mapRes?.userImageUrl ?? null);
+      const mapCal = mapRes?.calibration ?? null;
+      const mapImg = mapRes?.userImageUrl ?? null;
+      setCalibration(mapCal);
+      setUserImageUrl(mapImg);
+      setMemoryCache(`map-detail:${det.replay.meta.mapId}`, {
+        calibration: mapCal,
+        userImageUrl: mapImg,
+      });
       setLoadStages((prev) => ({ ...prev, map: "done" }));
       setLoading(false);
 
@@ -908,6 +931,12 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               onCalibrationSaved={(cal, imgUrl) => {
                 setCalibration(cal);
                 if (imgUrl) setUserImageUrl(imgUrl);
+                if (replay?.meta?.mapId) {
+                  setMemoryCache(`map-detail:${replay.meta.mapId}`, {
+                    calibration: cal,
+                    userImageUrl: imgUrl ?? userImageUrl,
+                  });
+                }
               }}
               onOpenCalibrator={() => setShowCalibrator((v) => !v)}
               onOpenMergePov={() => setShowMergeModal((v) => !v)}
@@ -1657,11 +1686,25 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                     Automated post-match debrief · {debrief.nextSessionGoal}
                   </p>
                 </div>
-                <div className="no-print flex items-center gap-2 text-xs">
+                <div className="no-print flex flex-wrap items-center gap-2 text-xs">
+                  <TeamSideSwitcher
+                    focusSide={debriefSide}
+                    focusTeamLabel={debrief.focusTeamLabel}
+                    opponentTeamLabel={debrief.opponentTeamLabel}
+                    onChangeSide={async (nextSide) => {
+                      setDebriefSide(nextSide);
+                      try {
+                        const res = await fetchReplayDebrief(replayId, { focusSide: nextSide });
+                        if (res?.debrief) setDebrief(res.debrief);
+                      } catch {
+                        // ignore transient switch error
+                      }
+                    }}
+                  />
                   <button
                     type="button"
                     onClick={async () => {
-                      const md = await fetchReplayDebriefMarkdown(replayId, debrief.focusTeam);
+                      const md = await fetchReplayDebriefMarkdown(replayId, debrief.focusTeam, debriefSide);
                       const blob = new Blob([md], { type: "text/markdown" });
                       const url = URL.createObjectURL(blob);
                       const a = document.createElement("a");
@@ -1685,6 +1728,16 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   </button>
                 </div>
               </div>
+
+              {debrief.teamBrief && <TeamBriefOverviewPanel teamBrief={debrief.teamBrief} />}
+
+              {debrief.playerCards && debrief.playerCards.length > 0 && (
+                <RosterDebriefGrid
+                  cards={debrief.playerCards}
+                  teamLabel={debrief.focusTeamLabel}
+                  onWatchClip={(_rid, tMs) => watchAtTime(tMs)}
+                />
+              )}
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
                 <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5">

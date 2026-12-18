@@ -73,7 +73,7 @@ const DEFAULT_LIBRARY_FILTERS: LibraryFilterState = {
   teamTag: "",
   scrimId: "",
   mode: "",
-  roomType: "all",
+  roomType: "custom",
   includeTraining: false,
 };
 
@@ -1148,31 +1148,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 {perspective.playerId || rosters.length > 0 ? "Team / IGN" : "+ Set My IGN"}
               </button>
             </div>
-            <div className="flex items-center gap-1">
-              {(
-                [
-                  ["all", "All Rooms"],
-                  ["custom", "Custom Rooms"],
-                  ["ranked", "Ranked"],
-                ] as const
-              ).map(([rt, label]) => (
-                <button
-                  key={rt}
-                  type="button"
-                  onClick={() => setDraftFilters((prev) => ({ ...prev, roomType: rt }))}
-                  className={`px-2.5 py-1 rounded border transition-colors ${
-                    draftFilters.roomType === rt
-                      ? rt === "custom"
-                        ? "bg-teal-500/20 border-teal-500/50 text-teal-200 font-medium"
-                        : rt === "ranked"
-                          ? "bg-amber-500/20 border-amber-500/50 text-amber-200 font-medium"
-                          : "bg-white/10 border-white/25 text-white font-medium"
-                      : "bg-[#0b0d11] border-white/10 text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 font-medium">
+              Custom Competitive Scrims
             </div>
             <div className="flex items-center gap-1">
               {(
@@ -1200,17 +1177,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs">
             {!initialLoading && isRefreshing && <UpdatingBadge />}
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={draftFilters.includeTraining}
-                onChange={(e) =>
-                  setDraftFilters((prev) => ({ ...prev, includeTraining: e.target.checked }))
-                }
-                className="accent-teal-400"
-              />
-              Show Training
-            </label>
             {isFiltersDirty && (
               <span className="px-2 py-0.5 rounded border border-amber-500/40 bg-amber-500/15 text-amber-200 font-medium">
                 Pending changes
@@ -1279,15 +1245,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       <td className="px-4 py-3" title={r.filename}>
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-slate-100">{resolvedMapName}</span>
-                          {r.roomType === "ranked" ? (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 font-mono text-[10px] uppercase text-amber-300">
-                              RANKED
-                            </span>
-                          ) : r.roomType !== "training" ? (
-                            <span className="px-1.5 py-0.5 rounded bg-teal-500/15 border border-teal-500/30 font-mono text-[10px] uppercase text-teal-300">
-                              CUSTOM ROOM
-                            </span>
-                          ) : null}
+                          <span className="px-1.5 py-0.5 rounded bg-teal-500/15 border border-teal-500/30 font-mono text-[10px] uppercase text-teal-300">
+                            CUSTOM ROOM
+                          </span>
                           <span className="px-1.5 py-0.5 rounded bg-white/5 font-mono text-[10px] uppercase text-slate-400">
                             {r.region}
                           </span>

@@ -32,6 +32,11 @@ import {
   type DebriefSessionResponse,
   type SessionReviewRecord,
 } from "../lib/api";
+import {
+  RosterDebriefGrid,
+  TeamBriefOverviewPanel,
+  TeamSideSwitcher,
+} from "../components/TeamRosterDebriefSection";
 import { formatModeLabel } from "../lib/telemetry";
 
 export interface DebriefPageProps {
@@ -148,7 +153,7 @@ const ReviewRadarChart: React.FC<{
 };
 
 export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
-  const [roomType, setRoomType] = useState<"custom" | "ranked" | "all">("custom");
+  const [focusSide, setFocusSide] = useState<"us" | "opponent">("us");
   const [sessions, setSessions] = useState<DebriefSessionItem[]>([]);
   const [selectedSessionKey, setSelectedSessionKey] = useState<string>("");
   const [focusPlayerId, setFocusPlayerId] = useState<string>("");
@@ -185,7 +190,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
       setRefreshing(true);
       setErrorMsg(null);
       try {
-        const sRes = await fetchDebriefSessions({ roomType, signal: controller.signal });
+        const sRes = await fetchDebriefSessions({ roomType: "custom", signal: controller.signal });
         if (controller.signal.aborted) return;
         setSessions(sRes.sessions);
 
@@ -203,7 +208,8 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
 
         const dRes = await fetchSessionDebrief({
           sessionKey: targetKey || undefined,
-          roomType,
+          roomType: "custom",
+          focusSide,
           focusPlayerId: (explicitPlayerId ?? focusPlayerId) || undefined,
           signal: controller.signal,
         });
@@ -219,7 +225,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
         }
       }
     },
-    [roomType, focusPlayerId],
+    [focusSide, focusPlayerId],
   );
 
   useEffect(() => {
@@ -374,29 +380,16 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           </div>
 
           <div className="md:col-span-3">
-            <label className="block text-[11px] text-slate-400 mb-1">Room Scope</label>
-            <div className="grid grid-cols-3 gap-1">
-              {(
-                [
-                  ["custom", "Custom"],
-                  ["ranked", "Ranked"],
-                  ["all", "All"],
-                ] as const
-              ).map(([rt, lbl]) => (
-                <button
-                  key={rt}
-                  type="button"
-                  onClick={() => setRoomType(rt)}
-                  className={`py-1.5 rounded border font-medium transition-colors ${
-                    roomType === rt
-                      ? "bg-teal-500/20 border-teal-500/50 text-teal-200"
-                      : "bg-[#0b0d11] border-white/[0.08] text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
+            <label className="block text-[11px] text-slate-400 mb-1">Team View (Custom Scrims)</label>
+            <TeamSideSwitcher
+              focusSide={focusSide}
+              focusTeamLabel={debrief?.focusTeamLabel ?? "Team 1"}
+              opponentTeamLabel={debrief?.opponentTeamLabel ?? "Team 2"}
+              onChangeSide={(side) => {
+                setFocusSide(side);
+                setFocusPlayerId("");
+              }}
+            />
           </div>
         </div>
       </div>
@@ -424,10 +417,12 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
         </div>
       ) : !debrief || debrief.mapsCount === 0 ? (
         <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-8 text-center text-xs text-slate-400">
-          No replays found for this room filter. Import scrim `.bin` files or switch Room Scope to All.
+          No custom scrim replays found yet. Import custom scrim `.bin` files in Matches to generate team and roster debriefs.
         </div>
       ) : (
         <>
+          <TeamBriefOverviewPanel teamBrief={debrief.teamBrief} />
+
           {/* 6 KPI Tiles */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
             {[
@@ -975,61 +970,13 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
             </div>
           </div>
 
-          {/* Per-Player Coach Cards */}
-          {debrief.playerCards.length > 0 && (
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-card">
-              <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-teal-400" />
-                Roster Coach Cards
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {debrief.playerCards.map((pc) => (
-                  <div
-                    key={pc.playerId}
-                    className="rounded border border-white/[0.08] bg-[#0b0d11] p-3 space-y-2"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="text-xs font-semibold text-slate-100">{pc.ign}</div>
-                        <div className="text-[11px] text-slate-400">
-                          {pc.maps} maps · Hill {formatHillMmSs(pc.hillTimeSec)}
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-sm font-bold font-mono text-teal-300 tabular-nums">
-                          {pc.rating.toFixed(2)}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-400 tabular-nums">
-                          {pc.kills}/{pc.deaths} ({pc.kd.toFixed(2)})
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-400 flex flex-wrap gap-x-2">
-                      <span>{pc.slides} slides</span>
-                      <span>{pc.jumps} jumps</span>
-                      {pc.avgTtkMs !== null && (
-                        <span className="text-amber-300">{Math.round(pc.avgTtkMs)}ms TTK</span>
-                      )}
-                    </div>
-                    {pc.goodNotes.length > 0 && (
-                      <div className="text-[11px] text-teal-300 space-y-0.5">
-                        {pc.goodNotes.map((g, i) => (
-                          <div key={i}>+ {g}</div>
-                        ))}
-                      </div>
-                    )}
-                    {pc.fixNotes.length > 0 && (
-                      <div className="text-[11px] text-amber-300 space-y-0.5">
-                        {pc.fixNotes.map((f, i) => (
-                          <div key={i}>! {f}</div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* Full Roster Individual Debriefs (Pros / Cons / What Worked / Focus Next) */}
+          <RosterDebriefGrid
+            cards={debrief.playerCards}
+            focusedPlayerId={debrief.focusPlayerId}
+            teamLabel={debrief.focusTeamLabel}
+            onWatchClip={onOpenReplay}
+          />
 
           {/* Rate This Session + SVG Radar + Reviews Feed */}
           <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-card">

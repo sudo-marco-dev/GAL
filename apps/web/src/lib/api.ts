@@ -1059,10 +1059,20 @@ export async function syncRemoteDrive(
 
 export async function fetchReplayDebrief(
   id: string,
-  params?: { focusTeam?: TeamId; includeBots?: boolean; signal?: AbortSignal },
+  params?: {
+    focusTeam?: TeamId;
+    focusSide?: "us" | "opponent";
+    teamTag?: string;
+    rosterId?: string;
+    includeBots?: boolean;
+    signal?: AbortSignal;
+  },
 ): Promise<{ id: string; debrief: MatchDebrief }> {
   const q = buildQuery({
     focusTeam: params?.focusTeam,
+    focusSide: params?.focusSide,
+    teamTag: params?.teamTag,
+    rosterId: params?.rosterId,
     includeBots: params?.includeBots,
   });
   return requestJson(
@@ -1074,8 +1084,9 @@ export async function fetchReplayDebrief(
 export async function fetchReplayDebriefMarkdown(
   id: string,
   focusTeam?: TeamId,
+  focusSide?: "us" | "opponent",
 ): Promise<string> {
-  const q = buildQuery({ focusTeam, format: "markdown" });
+  const q = buildQuery({ focusTeam, focusSide, format: "markdown" });
   const res = await fetch(`/api/analytics/debrief/${encodeURIComponent(id)}${q}`);
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
@@ -1430,6 +1441,8 @@ export async function fetchSessionDebrief(params?: {
   teamTag?: string;
   rosterId?: string;
   focusPlayerId?: string;
+  focusTeam?: TeamId;
+  focusSide?: "us" | "opponent";
   includeBots?: boolean;
   signal?: AbortSignal;
 }): Promise<DebriefSessionResponse> {

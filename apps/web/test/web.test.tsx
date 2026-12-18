@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MatchReplayV1 } from "@codm/replay-parser";
 import { MapCalibrator } from "../src/components/MapCalibrator";
 import { ReplayCanvas } from "../src/components/ReplayCanvas";
+import { DebriefPage } from "../src/pages/DebriefPage";
 import { DevelopmentPage } from "../src/pages/DevelopmentPage";
 import { LibraryPage } from "../src/pages/LibraryPage";
 import { PlaybookPage } from "../src/pages/PlaybookPage";
@@ -969,20 +970,22 @@ describe("StatsPage", () => {
     });
 
     render(<StatsPage />);
-    fireEvent.click(screen.getByRole("button", { name: "Team Heatmaps" }));
 
+    // Default Team Overview renders Player Gunfight Telemetry + Win Rate right away
     await waitFor(() => {
       expect(screen.getByText("AlphaOne")).toBeInTheDocument();
       expect(screen.getByText("66.67%")).toBeInTheDocument();
+      expect(screen.getByText(/Player Gunfight Telemetry/i)).toBeInTheDocument();
+    });
+
+    // Switch to Team Heatmaps sub-tab for Heatmap Explorer
+    fireEvent.click(screen.getByRole("button", { name: "Team Heatmaps" }));
+    await waitFor(() => {
       expect(heatmapCalls).toBeGreaterThanOrEqual(1);
     });
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Update Heatmap" })).not.toBeDisabled();
     });
-
-    // Include Training defaults off
-    const includeTrainingCb = screen.getByLabelText("Include Training") as HTMLInputElement;
-    expect(includeTrainingCb.checked).toBe(false);
 
     // Switch heatmap kind to kills and confirm with Update Heatmap
     fireEvent.click(screen.getByRole("button", { name: "kills" }));
@@ -1104,15 +1107,13 @@ describe("v5 GSN Parity UI (Room Type, -0:03 Trim, Map Control, Spawn Relay & Co
 
     const lib = render(<LibraryPage onOpenReplay={() => {}} />);
     await waitFor(() => {
-      expect(screen.getByText("CUSTOM ROOM")).toBeInTheDocument();
-      expect(screen.getByText("RANKED")).toBeInTheDocument();
+      expect(screen.getAllByText("CUSTOM ROOM").length).toBeGreaterThan(0);
+      expect(screen.getByText("Custom Competitive Scrims")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Ranked" })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/Show Training/i)).not.toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole("button", { name: "Custom Rooms" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hardpoint" }));
     expect(screen.getByText("Pending changes")).toBeInTheDocument();
-    expect(globalThis.fetch).not.toHaveBeenCalledWith(
-      expect.stringContaining("roomType=custom"),
-      expect.anything(),
-    );
     fireEvent.click(screen.getByRole("button", { name: "Apply Filters" }));
     await waitFor(() => {
       expect(globalThis.fetch).toHaveBeenCalledWith(
@@ -1357,7 +1358,6 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
     });
 
     render(<StatsPage />);
-    fireEvent.click(screen.getByRole("button", { name: "Team Heatmaps" }));
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent("Overview timeout");
     });
@@ -1400,14 +1400,12 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
     });
 
     const first = render(<StatsPage />);
-    fireEvent.click(screen.getByRole("button", { name: "Team Heatmaps" }));
     await waitFor(() => {
       expect(screen.getByText("83.3%")).toBeInTheDocument();
     });
     const initialCalls = overviewUrls.length;
 
     // Select multiple draft filters; no fetch should trigger yet
-    fireEvent.click(screen.getByRole("button", { name: /^Ranked/i }));
     fireEvent.change(screen.getByLabelText("Filter by mode"), { target: { value: "hardpoint" } });
     fireEvent.change(screen.getByLabelText("Filter by team"), { target: { value: "MainRoster" } });
     expect(screen.getByText("Pending changes")).toBeInTheDocument();
@@ -1419,14 +1417,13 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
       expect(overviewUrls.length).toBe(initialCalls + 1);
     });
     const lastUrl = overviewUrls[overviewUrls.length - 1];
-    expect(lastUrl).toContain("roomType=ranked");
+    expect(lastUrl).toContain("roomType=custom");
     expect(lastUrl).toContain("mode=hardpoint");
     expect(lastUrl).toContain("teamTag=MainRoster");
     first.unmount();
 
     // Re-mounting hydrates immediately from clientCache without flashing empty state
     render(<StatsPage />);
-    fireEvent.click(screen.getByRole("button", { name: "Team Heatmaps" }));
     expect(screen.getByText("83.3%")).toBeInTheDocument();
   });
 
@@ -1889,10 +1886,296 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
     });
 
     render(<StatsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Player Profile" }));
     expect(await screen.findByRole("heading", { name: /My Stats · AlphaOne/i })).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByLabelText(/Loading analytics/i)).not.toBeInTheDocument();
     });
     expect(myStatsCalls).toBe(1);
+  });
+
+  it("renders DebriefPage whole-team summary, per-player Pros/Cons without POV switching, and flips team perspective", async () => {
+    const requestedSides: string[] = [];
+    const onOpenReplay = vi.fn();
+
+    mockFetchJson({
+      "GET /api/analytics/debrief/sessions": () => ({
+        sessions: [
+          {
+            sessionKey: "date:2026-12-16:custom",
+            label: "2026-12-16 · Scrim Block",
+            date: "2026-12-16",
+            scrimId: null,
+            roomType: "custom",
+            opponent: "BRV",
+            mapCount: 2,
+            wins: 2,
+            losses: 0,
+            draws: 0,
+            modes: ["hardpoint"],
+            replayIds: ["r1", "r2"],
+            latestAt: 1765800000000,
+          },
+        ],
+      }),
+      "GET /api/analytics/debrief/session": (_init, url) => {
+        const u = String(url ?? "");
+        const isOpp = u.includes("focusSide=opponent");
+        requestedSides.push(isOpp ? "opponent" : "us");
+        return {
+          sessionKey: "date:2026-12-16:custom",
+          session: {
+            sessionKey: "date:2026-12-16:custom",
+            label: "2026-12-16 · Scrim Block",
+            date: "2026-12-16",
+            scrimId: null,
+            roomType: "custom",
+            opponent: "BRV",
+            mapCount: 2,
+            latestAt: 1765800000000,
+          },
+          reviews: [],
+          debrief: {
+            mapsCount: 2,
+            wins: isOpp ? 0 : 2,
+            losses: isOpp ? 2 : 0,
+            draws: 0,
+            focusTeam: isOpp ? 1 : 0,
+            focusTeamLabel: isOpp ? "BRV" : "AE",
+            opponentTeamLabel: isOpp ? "AE" : "BRV",
+            focusPlayerId: null,
+            focusIgn: isOpp ? "BRV" : "AE",
+            availablePlayers: [
+              { playerId: "p1", ign: isOpp ? "BRV Lead" : "AE Star", maps: 2, isPov: true },
+              { playerId: "p2", ign: isOpp ? "BRV Anchor" : "AE Leaky", maps: 2, isPov: false },
+            ],
+            kpis: {
+              rating: 1.15,
+              ratingDelta: null,
+              ratingFactors: { kills: 1.1, dmg: 1.1, surv: 1.0, assists: 1.0, trades: 1.1, obj: 1.1, open: 1.0, util: 1.0, rot: 1.15 },
+              kills: 80,
+              deaths: 60,
+              kd: 1.33,
+              kdDelta: null,
+              dmgPerMap: 3100,
+              sndAdr: null,
+              hillTimeSecPerMap: 68,
+              hillTimeDeltaSec: null,
+              deathsTradedPct: 48,
+              avgAliveSecPerLife: 21,
+              hasHp: true,
+              hasSnd: false,
+            },
+            verdict: {
+              summaryLine: "Strong rotation & trade discipline.",
+              bestFactor: { key: "rot", label: "Rotation cuts", value: 1.15 },
+              weakestFactor: { key: "util", label: "Utility", value: 0.92 },
+              comparedMaps: 0,
+            },
+            teamBrief: {
+              focusTeam: isOpp ? 1 : 0,
+              focusTeamLabel: isOpp ? "BRV" : "AE",
+              opponentTeamLabel: isOpp ? "AE" : "BRV",
+              verdictTitle: isOpp ? "BRV trailed 0–2 vs AE" : "AE 2–0 over BRV (1.33 Team K/D)",
+              verdictDetail: "Rotated faster on 70% of hills.",
+              teamKd: 1.33,
+              oppKd: 0.75,
+              teamAdr: 3100,
+              oppAdr: 2200,
+              teamTrades: 28,
+              deathsTradedPct: 48,
+              untradedIsolatedPct: 26,
+              noGunDeaths: 2,
+              caughtSprintingPct: 18,
+              hasHardpoint: true,
+              rotTotal: 8,
+              rotFasterPct: 70,
+              rotLatePct: 12,
+              rotDiedPct: 10,
+              teamAvg1stArrivalSec: -1.5,
+              oppAvg1stArrivalSec: 2.3,
+              teamAvg3rdArrivalSec: 1.8,
+              oppAvg3rdArrivalSec: 4.9,
+              rotationVerdict: "Rotated faster than BRV on 70% of hills.",
+              utilityThrowsPerMap: 11.5,
+              oppUtilityThrowsPerMap: 14.0,
+              utilityPressurePct: 58,
+              utilityVoidPct: 25,
+              oppUtilityVoidPct: 44,
+              trophyIntercepts: 6,
+              interceptedByEnemyTrophy: 2,
+              operatorUses: 4,
+              operatorKills: 6,
+              operatorWasted: 0,
+              utilityVerdict: "Purposeful utility (11.5/map · 58% pressure/hit · 6 Trophy denials).",
+              mapControlPct: 57,
+              oppMapControlPct: 43,
+              spawnFavorPct: 62,
+              firstBloodWinPct: null,
+              firstBloodSharePct: null,
+              firstBloodsFor: 0,
+              firstBloodsAgainst: 0,
+              livesUsedFor: null,
+              livesUsedAgainst: null,
+              standoutPlayer: {
+                playerId: "p1",
+                ign: isOpp ? "BRV Lead" : "AE Star",
+                roleTag: "Slayer",
+                headline: `${isOpp ? "BRV Lead" : "AE Star"} led team (1.38 Rating)`,
+                detail: "1.65 K/D across 2 map(s).",
+                rating: 1.38,
+                metric: "1.38 MR · 1.65 K/D",
+              },
+              needsImprovementPlayer: {
+                playerId: "p2",
+                ign: isOpp ? "BRV Anchor" : "AE Leaky",
+                roleTag: "Hill Anchor",
+                headline: `${isOpp ? "BRV Anchor" : "AE Leaky"}: High isolated deaths (52%)`,
+                detail: "Play within 12m trade range.",
+                rating: 0.82,
+                metric: "52% alone",
+              },
+              teamStrengths: [{ title: "Faster hill rotations", detail: "Beat opponent on 70% of transitions." }],
+              teamLeaks: [{ title: "Use slightly more break utility", detail: "11.5/map vs 14.0/map." }],
+            },
+            whatWorked: [{ title: "Crisp rotations", detail: "70% faster 1st arrival.", metric: "70%" }],
+            focusNext: [{ title: "More break utility", detail: "Open hills with nades.", metricText: "11.5/map", clips: [] }],
+            whyYouDied: { totalDeaths: 60, rows: [], tradedPct: 48, killedMostlyBy: [] },
+            yourFights: { duels: [], killCategories: [], topWeapon: { name: "BAL-27", kills: 40 } },
+            hillPositioning: null,
+            mapByMap: [],
+            playerCards: [
+              {
+                playerId: "p1",
+                ign: isOpp ? "BRV Lead" : "AE Star",
+                team: isOpp ? 1 : 0,
+                maps: 2,
+                roleTag: "Slayer",
+                isStandout: true,
+                needsFocus: false,
+                rating: 1.38,
+                kills: 45,
+                deaths: 27,
+                assists: 10,
+                kd: 1.67,
+                adr: 3500,
+                dmgPerMap: 3500,
+                hillTimeSec: 52,
+                mapControlPct: 58,
+                trades: 16,
+                deathsTradedPct: 55,
+                untradedIsolatedPct: 22,
+                firstBloods: 0,
+                firstDeaths: 0,
+                rotTotal: 8,
+                rotLatePct: 12,
+                rotDiedPct: 0,
+                avgRotArrivalSec: -1.2,
+                utilityThrows: 12,
+                utilityPressurePct: 65,
+                utilityVoidPct: 20,
+                trophyStops: 3,
+                operatorKills: 4,
+                operatorWasted: 0,
+                noGunDeaths: 0,
+                caughtSprintingPct: 14,
+                slides: 40,
+                jumps: 20,
+                avgTtkMs: 220,
+                topWeapon: "BAL-27",
+                duels: { closePct: 68, midPct: 62, longPct: 55 },
+                pros: [{ title: "High overall impact (1.38 Rating)", detail: "1.67 K/D across 2 maps.", metric: "1.38 MR" }],
+                cons: [{ title: "Watch Utility output", detail: "Keep nades rolling.", metric: "12 throws" }],
+                whatWorked: [{ title: "High overall impact (1.38 Rating)", detail: "1.67 K/D across 2 maps.", metric: "1.38 MR" }],
+                focusNext: [{ title: "Watch Utility output", detail: "Keep nades rolling.", metric: "12 throws" }],
+                goodNotes: ["High overall impact"],
+                fixNotes: ["Watch Utility output"],
+              },
+              {
+                playerId: "p2",
+                ign: isOpp ? "BRV Anchor" : "AE Leaky",
+                team: isOpp ? 1 : 0,
+                maps: 2,
+                roleTag: "Hill Anchor",
+                isStandout: false,
+                needsFocus: true,
+                rating: 0.82,
+                kills: 20,
+                deaths: 31,
+                assists: 8,
+                kd: 0.65,
+                adr: 2200,
+                dmgPerMap: 2200,
+                hillTimeSec: 84,
+                mapControlPct: 56,
+                trades: 8,
+                deathsTradedPct: 32,
+                untradedIsolatedPct: 52,
+                firstBloods: 0,
+                firstDeaths: 0,
+                rotTotal: 8,
+                rotLatePct: 38,
+                rotDiedPct: 25,
+                avgRotArrivalSec: 3.4,
+                utilityThrows: 10,
+                utilityPressurePct: 50,
+                utilityVoidPct: 45,
+                trophyStops: 3,
+                operatorKills: 2,
+                operatorWasted: 1,
+                noGunDeaths: 2,
+                caughtSprintingPct: 35,
+                slides: 24,
+                jumps: 12,
+                avgTtkMs: 280,
+                topWeapon: "Switchblade X9",
+                duels: { closePct: 36, midPct: 48, longPct: 40 },
+                pros: [{ title: "Anchored active Hardpoint hills", detail: "1:24/map on hill.", metric: "1:24/map" }],
+                cons: [
+                  {
+                    title: "High isolated untraded deaths (52%)",
+                    detail: "16 deaths away from trade support.",
+                    metric: "52% alone",
+                    clip: { replayId: "r1", mapName: "Takeoff", tMs: 42000, timeLabel: "0:42" },
+                  },
+                ],
+                whatWorked: [{ title: "Anchored active Hardpoint hills", detail: "1:24/map on hill.", metric: "1:24/map" }],
+                focusNext: [
+                  {
+                    title: "Tighten bait-and-switch pairing",
+                    detail: "Play within 12–15m of buddy.",
+                    metric: "52% -> <=35%",
+                    clip: { replayId: "r1", mapName: "Takeoff", tMs: 42000, timeLabel: "0:42" },
+                  },
+                ],
+                goodNotes: ["Anchored active hills"],
+                fixNotes: ["High isolated untraded deaths (52%)"],
+              },
+            ],
+          },
+        };
+      },
+    });
+
+    render(<DebriefPage onOpenReplay={onOpenReplay} />);
+    await waitFor(() => {
+      expect(screen.getByText(/AE 2–0 over BRV/i)).toBeInTheDocument();
+      expect(screen.getByText("AE Star")).toBeInTheDocument();
+      expect(screen.getByText("AE Leaky")).toBeInTheDocument();
+      expect(screen.getByText(/High isolated untraded deaths \(52%\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Rotated faster than BRV on 70% of hills/i)).toBeInTheDocument();
+    });
+
+    // Clicking clip jump button on an individual player card jumps straight to replay timestamp
+    fireEvent.click(screen.getByRole("button", { name: "0:42" }));
+    expect(onOpenReplay).toHaveBeenCalledWith("r1", 42000);
+
+    // Flip perspective to Opponent squad cleanly
+    fireEvent.click(screen.getByRole("button", { name: /Flip/i }));
+    await waitFor(() => {
+      expect(requestedSides).toContain("opponent");
+      expect(screen.getByText(/BRV trailed 0–2 vs AE/i)).toBeInTheDocument();
+      expect(screen.getByText("BRV Lead")).toBeInTheDocument();
+    });
   });
 });

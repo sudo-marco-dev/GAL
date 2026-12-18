@@ -1,10 +1,10 @@
 const L1_MAX_ENTRIES = 64;
 const l1Cache = new Map<string, { data: unknown; updatedAt: number }>();
 
-const LS_PREFIX = "codm-tactical:v1:";
+const LS_PREFIX = "codm-tactical:v2:";
 const IDB_NAME = "codm-tactical-cache";
 const IDB_STORE = "replays";
-const IDB_VERSION = 1;
+const IDB_VERSION = 2;
 const IDB_MAX_REPLAYS = 4;
 
 export function getMemoryCache<T>(key: string, maxAgeMs = 120_000): T | null {
@@ -58,9 +58,10 @@ function openReplayIdb(): Promise<IDBDatabase | null> {
       const req = indexedDB.open(IDB_NAME, IDB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
-        if (!db.objectStoreNames.contains(IDB_STORE)) {
-          db.createObjectStore(IDB_STORE, { keyPath: "id" });
+        if (db.objectStoreNames.contains(IDB_STORE)) {
+          db.deleteObjectStore(IDB_STORE);
         }
+        db.createObjectStore(IDB_STORE, { keyPath: "id" });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);

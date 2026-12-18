@@ -378,18 +378,10 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
             </select>
           </div>
 
-          <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Room Scope</label>
-            <select
-              aria-label="Room scope"
-              value={roomType}
-              onChange={(e) => setRoomType(e.target.value as typeof roomType)}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
-            >
-              <option value="custom">Custom Rooms</option>
-              <option value="ranked">Ranked</option>
-              <option value="all">All Rooms</option>
-            </select>
+          <div className="flex items-end">
+            <span className="inline-flex items-center px-2.5 py-1.5 rounded border border-teal-500/35 bg-teal-500/10 text-teal-200 font-medium text-[11px]">
+              Custom Scrims Only
+            </span>
           </div>
 
           <div>

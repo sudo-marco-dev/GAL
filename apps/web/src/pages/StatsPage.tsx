@@ -49,7 +49,7 @@ import {
 } from "../lib/clientCache";
 import { formatModeLabel } from "../lib/telemetry";
 
-export type StatsSubTab = "profile" | "overview" | "utility" | "spawns" | "scouting";
+export type StatsSubTab = "overview" | "heatmaps" | "profile" | "utility" | "spawns" | "scouting";
 
 interface StatsFilterState {
   roomType: "custom" | "ranked" | "all";
@@ -82,7 +82,7 @@ function filtersEqual<T>(a: T, b: T): boolean {
 }
 
 export const StatsPage: React.FC = () => {
-  const [subTab, setSubTab] = useState<StatsSubTab>("profile");
+  const [subTab, setSubTab] = useState<StatsSubTab>("overview");
   const initialSavedFilters = useMemo(
     () => getLocalSnapshot<StatsFilterState>("stats:appliedFilters") ?? DEFAULT_STATS_FILTERS,
     [],
@@ -416,7 +416,7 @@ export const StatsPage: React.FC = () => {
   }, [appliedHeatmap, replays, appliedFilters, scrims]);
 
   useEffect(() => {
-    if (subTab !== "overview") {
+    if (subTab !== "heatmaps") {
       setLoadingHeatmap(false);
       return;
     }
@@ -429,7 +429,7 @@ export const StatsPage: React.FC = () => {
 
   // Load v2 sub-tabs cleanly on demand with L1 cache
   useEffect(() => {
-    if (subTab === "overview" || subTab === "profile") {
+    if (subTab === "overview" || subTab === "heatmaps" || subTab === "profile") {
       setLoadingSubTab(false);
       return;
     }
@@ -663,6 +663,7 @@ export const StatsPage: React.FC = () => {
 
   // Draw Heatmap Canvas
   useEffect(() => {
+    if (subTab !== "heatmaps") return;
     const canvas = heatmapCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -744,7 +745,7 @@ export const StatsPage: React.FC = () => {
         }
       }
     }
-  }, [bgImg, bgDims, activeMapMatrix, heatmapResult, appliedHeatmap.kind]);
+  }, [subTab, bgImg, bgDims, activeMapMatrix, heatmapResult, appliedHeatmap.kind]);
 
   // Draw Hardpoint Spawn Probability Clusters
   useEffect(() => {
@@ -854,9 +855,10 @@ export const StatsPage: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.08] bg-[#12161d] p-2 text-xs font-medium">
         {(
           [
+            { id: "overview", label: "Team Overview", Icon: BarChart3 },
+            { id: "heatmaps", label: "Team Heatmaps", Icon: Flame },
             { id: "profile", label: "Player Profile", Icon: Award },
-            { id: "overview", label: "Team Heatmaps", Icon: BarChart3 },
-            { id: "utility", label: "Utility Meta", Icon: Flame },
+            { id: "utility", label: "Utility Meta", Icon: Shield },
             { id: "spawns", label: "HP Spawns", Icon: Target },
             { id: "scouting", label: "Opponent Scouting", Icon: Compass },
           ] as const
@@ -901,7 +903,7 @@ export const StatsPage: React.FC = () => {
         />
       )}
 
-      {subTab === "overview" && (
+      {(subTab === "overview" || subTab === "heatmaps") && (
         <>
       {/* Filters Bar */}
       <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
@@ -911,44 +913,11 @@ export const StatsPage: React.FC = () => {
               <Filter className="w-4 h-4 text-teal-400" />
               Multi-Match Filters
             </h2>
-            <div className="flex items-center gap-1 text-xs">
-              {(
-                [
-                  ["custom", `Custom Rooms (Scrims)${overview?.roomCounts ? ` · ${overview.roomCounts.custom}` : ""}`],
-                  ["ranked", `Ranked${overview?.roomCounts ? ` · ${overview.roomCounts.ranked}` : ""}`],
-                  ["all", "All"],
-                ] as const
-              ).map(([rt, label]) => (
-                <button
-                  key={rt}
-                  type="button"
-                  onClick={() => setDraftFilters((prev) => ({ ...prev, roomType: rt }))}
-                  className={`px-2.5 py-1 rounded border transition-colors ${
-                    draftFilters.roomType === rt
-                      ? rt === "custom"
-                        ? "bg-teal-500/20 border-teal-500/50 text-teal-200 font-medium"
-                        : rt === "ranked"
-                          ? "bg-amber-500/20 border-amber-500/50 text-amber-200 font-medium"
-                          : "bg-white/10 border-white/25 text-white font-medium"
-                      : "bg-[#0b0d11] border-white/[0.08] text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <span className="px-2.5 py-1 rounded border bg-teal-500/20 border-teal-500/50 text-teal-200 font-medium text-xs">
+              Custom Rooms (Scrims){overview?.roomCounts ? ` · ${overview.roomCounts.custom}` : ""}
+            </span>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs">
-            <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-200">
-              <input
-                type="checkbox"
-                checked={draftFilters.includeTraining}
-                onChange={(e) =>
-                  setDraftFilters((prev) => ({ ...prev, includeTraining: e.target.checked }))
-                }
-              />
-              Include Training
-            </label>
             <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-200">
               <input
                 type="checkbox"
@@ -1057,7 +1026,6 @@ export const StatsPage: React.FC = () => {
               <option value="hardpoint">Hardpoint</option>
               <option value="snd">Search &amp; Destroy</option>
               <option value="control">Control</option>
-              <option value="training">Training</option>
             </select>
           </label>
 
@@ -1111,6 +1079,8 @@ export const StatsPage: React.FC = () => {
         </div>
       </div>
 
+      {subTab === "overview" && (
+      <>
       {/* KPI Summary & Mode/Map Breakdowns */}
       <div className={`grid grid-cols-1 lg:grid-cols-12 gap-4 transition-opacity ${overview && loadingOverview ? "opacity-60" : ""}`}>
         {!overview && loadingOverview ? (
@@ -1140,7 +1110,7 @@ export const StatsPage: React.FC = () => {
           </div>
           <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4">
             <div className="text-xs text-slate-400 font-mono uppercase">W - L - D</div>
-            <div className="text-lg font-bold font-mono tabular-nums text-slate-200 mt-2">
+            <div className="text-base font-bold font-mono tabular-nums whitespace-nowrap text-slate-200 mt-2">
               {overview?.wins ?? 0}-{overview?.losses ?? 0}-{overview?.draws ?? 0}
             </div>
           </div>
@@ -1263,7 +1233,11 @@ export const StatsPage: React.FC = () => {
           </table>
         </div>
       </div>
+      </>
+      )}
 
+      {subTab === "heatmaps" && (
+      <>
       {/* Zone W-L % Breakdown (Hardpoint P1-P4 / Control Zone A-B) */}
       {(overview?.zoneBreakdown ?? []).length > 0 && (
         <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
@@ -1453,6 +1427,8 @@ export const StatsPage: React.FC = () => {
           </div>
         </div>
       </div>
+      </>
+      )}
         </>
       )}
 
