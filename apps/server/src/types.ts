@@ -42,6 +42,7 @@ export interface AdbDevice {
 export interface AdbRunner {
   devices(): Promise<AdbDevice[]>;
   listReplayFiles(packageName: string, serial?: string): Promise<string[]>;
+  pullReplayHeader?(remotePath: string, maxBytes?: number, serial?: string): Promise<Uint8Array>;
   pullReplayFile(remotePath: string, serial?: string): Promise<Uint8Array>;
 }
 

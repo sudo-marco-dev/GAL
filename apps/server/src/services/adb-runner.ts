@@ -46,6 +46,10 @@ export function parseAdbDevicesOutput(stdout: string): AdbDevice[] {
   return devices;
 }
 
+function quotePosixShellArg(arg: string): string {
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
 export class DefaultAdbRunner implements AdbRunner {
   private readonly adbBin: string;
 
@@ -79,7 +83,7 @@ export class DefaultAdbRunner implements AdbRunner {
     const remoteDir = `/sdcard/Android/data/${packageName}/${REPLAY_SUBDIR}`;
     const prefix = serial ? ["-s", serial] : [];
     const out = (await this.runAdb(
-      [...prefix, "shell", "ls", "-1", remoteDir],
+      [...prefix, "shell", "ls", "-1", quotePosixShellArg(remoteDir)],
       "utf8",
     )) as string;
     return out
@@ -89,10 +93,25 @@ export class DefaultAdbRunner implements AdbRunner {
       .map((name) => `${remoteDir}/${name}`);
   }
 
+  /** Strictly read-only prefix read via `exec-out head -c` to classify roomType before full pull. */
+  public async pullReplayHeader(
+    remotePath: string,
+    maxBytes = 65_536,
+    serial?: string,
+  ): Promise<Uint8Array> {
+    const prefix = serial ? ["-s", serial] : [];
+    const out = (await this.runAdb(
+      [...prefix, "exec-out", "head", "-c", String(Math.max(1024, Math.floor(maxBytes))), quotePosixShellArg(remotePath)],
+      "buffer",
+    )) as Buffer;
+    return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+  }
+
+  /** Strictly read-only stream pull via `exec-out cat` (never mutates device files). */
   public async pullReplayFile(remotePath: string, serial?: string): Promise<Uint8Array> {
     const prefix = serial ? ["-s", serial] : [];
     const out = (await this.runAdb(
-      [...prefix, "exec-out", "cat", remotePath],
+      [...prefix, "exec-out", "cat", quotePosixShellArg(remotePath)],
       "buffer",
     )) as Buffer;
     return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);

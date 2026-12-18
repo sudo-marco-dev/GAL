@@ -88,10 +88,22 @@ export function inferRegionFromVoiceUri(
   return fallback;
 }
 
-export function previewReplayHeader(
+export interface HeaderPrefixInspection extends ParsedHeaderPreview {
+  mapId: number;
+  mode: MatchReplayV1["meta"]["mode"];
+  roomType: "custom" | "ranked" | "training";
+  matchSessionId: string;
+  recordedAt: number;
+  playlistTag: number;
+  hasRules: boolean;
+  roomFlag: number;
+}
+
+function parseReplayHeaderEnvelope(
   buffer: Uint8Array,
   supportedVersions: number[] = DEFAULT_SUPPORTED_VERSIONS,
-): ParsedHeaderPreview {
+  allowPrefix = false,
+) {
   if (buffer.byteLength < 28) {
     throw new ReplayDecodeError(
       `Replay file too small (${buffer.byteLength} bytes, minimum 28)`,
@@ -100,7 +112,8 @@ export function previewReplayHeader(
   }
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   const headerLen = view.getUint32(0, true);
-  if (headerLen < 16 || 4 + headerLen > buffer.byteLength - 8) {
+  const maxAllowed = allowPrefix ? buffer.byteLength : buffer.byteLength - 8;
+  if (headerLen < 16 || 4 + headerLen > maxAllowed) {
     throw new ReplayDecodeError(
       `Invalid header length ${headerLen} for buffer of ${buffer.byteLength} bytes`,
       "INVALID_HEADER_LEN",
@@ -126,11 +139,96 @@ export function previewReplayHeader(
     );
   }
   const voiceUri = getProtoString(f2, 23, "");
+  return { headerLen, formatVersion, voiceUri, f1, f2 };
+}
+
+function resolveRoomTypeFromHeader(
+  mode: MatchReplayV1["meta"]["mode"],
+  f41: number,
+  playlistTag: number,
+  roomFlag: number,
+  hasRules: boolean,
+  f39: number,
+): "custom" | "ranked" | "training" {
+  if (mode === "training" || f41 === 1 || playlistTag === 106101 || roomFlag === 0) {
+    return "training";
+  }
+  if (
+    roomFlag === 1 ||
+    hasRules ||
+    playlistTag === 200101 ||
+    playlistTag === 201101 ||
+    playlistTag === 210001
+  ) {
+    return "custom";
+  }
+  if (
+    roomFlag === 2 ||
+    f39 === 8 ||
+    playlistTag === 400002 ||
+    playlistTag === 400008 ||
+    playlistTag === 400032
+  ) {
+    return "ranked";
+  }
+  return "custom";
+}
+
+export function previewReplayHeader(
+  buffer: Uint8Array,
+  supportedVersions: number[] = DEFAULT_SUPPORTED_VERSIONS,
+): ParsedHeaderPreview {
+  const { headerLen, formatVersion, voiceUri } = parseReplayHeaderEnvelope(
+    buffer,
+    supportedVersions,
+    false,
+  );
   return {
     headerLen,
     formatVersion,
     voiceUri,
     inferredRegion: inferRegionFromVoiceUri(voiceUri, "garena"),
+  };
+}
+
+/**
+ * Inspects just the protobuf header prefix (no trailing chunks needed) to identify
+ * match mode and custom/ranked/training room type before pulling a full file.
+ */
+export function inspectReplayHeaderPrefix(
+  buffer: Uint8Array,
+  supportedVersions: number[] = DEFAULT_SUPPORTED_VERSIONS,
+): HeaderPrefixInspection {
+  const { headerLen, formatVersion, voiceUri, f2 } = parseReplayHeaderEnvelope(
+    buffer,
+    supportedVersions,
+    true,
+  );
+  const mapId = getProtoNumber(f2, 7, 0);
+  const matchSessionId = getProtoVarint(f2, 19, 0n).toString();
+  const modeEnum = getProtoNumber(f2, 28, 0);
+  const recordedAt = Number(getProtoVarint(f2, 30, 0n));
+  const rulesBytes = getProtoBytes(f2, 32);
+  const hasRules = Boolean(rulesBytes && rulesBytes.byteLength > 0);
+  const playlistTag = getProtoNumber(f2, 42, 0);
+  const roomFlag = getProtoNumber(f2, 17, -1);
+  const f39 = getProtoNumber(f2, 39, 0);
+  const f41 = getProtoNumber(f2, 41, 0);
+  const mode = lookupMode(playlistTag, modeEnum).mode;
+  const roomType = resolveRoomTypeFromHeader(mode, f41, playlistTag, roomFlag, hasRules, f39);
+  return {
+    headerLen,
+    formatVersion,
+    voiceUri,
+    inferredRegion: inferRegionFromVoiceUri(voiceUri, "garena"),
+    mapId,
+    mode,
+    roomType,
+    matchSessionId,
+    recordedAt,
+    playlistTag,
+    hasRules,
+    roomFlag,
   };
 }
 
@@ -491,14 +589,7 @@ export function decodeCoreV1(
   const mode = modeEntry.mode;
   const mapEntry = lookupMap(mapId);
 
-  const roomType: "custom" | "ranked" | "training" =
-    mode === "training" || f41 === 1 || playlistTag === 106101 || roomFlag === 0
-      ? "training"
-      : roomFlag === 1 || hasRules || playlistTag === 200101 || playlistTag === 201101 || playlistTag === 210001
-        ? "custom"
-        : roomFlag === 2 || f39 === 8 || playlistTag === 400002 || playlistTag === 400008 || playlistTag === 400032
-          ? "ranked"
-          : "custom";
+  const roomType = resolveRoomTypeFromHeader(mode, f41, playlistTag, roomFlag, hasRules, f39);
 
   const roster: RosterEntry[] = [];
   const uidToRoster = new Map<string, RosterEntry>();

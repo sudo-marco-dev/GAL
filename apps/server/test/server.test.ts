@@ -397,15 +397,29 @@ describe("@codm/server API", () => {
 
   it("supports mocked ADB status and sync for Garena default and Global secondary packages", async () => {
     const garenaBin = buildSyntheticReplayBin({
+      playlistTag: 201101,
       voiceUri: "udp://sg.voice.gcloudcs.com:8700",
       sessionId: 111111n,
     });
+    const rankedBin = buildSyntheticReplayBin({
+      playlistTag: 400008,
+      voiceUri: "udp://sg.voice.gcloudcs.com:8700",
+      sessionId: 333333n,
+    });
+    const trainingBin = buildSyntheticReplayBin({
+      playlistTag: 106101,
+      modeEnum: 0,
+      voiceUri: "udp://sg.voice.gcloudcs.com:8700",
+      sessionId: 444444n,
+    });
     const globalBin = buildSyntheticReplayBin({
+      playlistTag: 201101,
       voiceUri: "udp://us.voice.activision.com:8700",
       sessionId: 222222n,
     });
 
     const listedPackages: string[] = [];
+    const pulledFullPaths: string[] = [];
     const mockAdb: AdbRunner = {
       async devices() {
         return [{ serial: "emulator-5554", state: "device", model: "Pixel_8" }];
@@ -415,13 +429,28 @@ describe("@codm/server API", () => {
         if (packageName === "com.garena.game.codm") {
           return [
             "/sdcard/Android/data/com.garena.game.codm/files/RecordFiles/HistoryFiles/garena_1.bin",
+            "/sdcard/Android/data/com.garena.game.codm/files/RecordFiles/HistoryFiles/ranked_1.bin",
+            "/sdcard/Android/data/com.garena.game.codm/files/RecordFiles/HistoryFiles/practice_1.bin",
           ];
         }
         return [
           "/sdcard/Android/data/com.activision.callofduty.shooter/files/RecordFiles/HistoryFiles/global_1.bin",
         ];
       },
+      async pullReplayHeader(remotePath, maxBytes = 65_536) {
+        const src = remotePath.includes("ranked")
+          ? rankedBin
+          : remotePath.includes("practice")
+            ? trainingBin
+            : remotePath.includes("garena")
+              ? garenaBin
+              : globalBin;
+        return src.subarray(0, Math.min(maxBytes, src.byteLength));
+      },
       async pullReplayFile(remotePath) {
+        pulledFullPaths.push(remotePath);
+        if (remotePath.includes("ranked")) return rankedBin;
+        if (remotePath.includes("practice")) return trainingBin;
         return remotePath.includes("garena") ? garenaBin : globalBin;
       },
     };
@@ -434,7 +463,7 @@ describe("@codm/server API", () => {
     expect(statusRes.json().defaultPackage).toBe("com.garena.game.codm");
     expect(statusRes.json().devices).toHaveLength(1);
 
-    // Default package sync -> com.garena.game.codm
+    // Default package sync -> com.garena.game.codm: pulls ONLY custom replay, skips ranked & practice at header!
     const syncDefault = await app.inject({
       method: "POST",
       url: "/api/adb/sync",
@@ -442,10 +471,20 @@ describe("@codm/server API", () => {
     });
     expect(syncDefault.statusCode).toBe(200);
     expect(syncDefault.json().packageName).toBe("com.garena.game.codm");
+    expect(syncDefault.json().readOnly).toBe(true);
+    expect(syncDefault.json().customOnly).toBe(true);
+    expect(syncDefault.json().found).toBe(3);
     expect(syncDefault.json().imported).toBe(1);
+    expect(syncDefault.json().skippedRanked).toBe(1);
+    expect(syncDefault.json().skippedTraining).toBe(1);
+    expect(syncDefault.json().skippedNonCustom).toBe(2);
+    expect(syncDefault.json().errors).toEqual([]);
     expect(syncDefault.json().replays[0].region).toBe("garena");
+    expect(pulledFullPaths).toEqual([
+      "/sdcard/Android/data/com.garena.game.codm/files/RecordFiles/HistoryFiles/garena_1.bin",
+    ]);
 
-    // Re-syncing deduplicates
+    // Re-syncing deduplicates without re-pulling full file
     const syncDup = await app.inject({
       method: "POST",
       url: "/api/adb/sync",
@@ -454,6 +493,8 @@ describe("@codm/server API", () => {
     expect(syncDup.statusCode).toBe(200);
     expect(syncDup.json().imported).toBe(0);
     expect(syncDup.json().duplicates).toBe(1);
+    expect(syncDup.json().skippedNonCustom).toBe(2);
+    expect(pulledFullPaths).toHaveLength(1);
 
     // Secondary package sync -> com.activision.callofduty.shooter
     const syncGlobal = await app.inject({

@@ -384,9 +384,15 @@ describe("LibraryPage", () => {
           packageName: "com.garena.game.codm",
           serial: null,
           remoteDir: "/sdcard/Android/data/com.garena.game.codm/files/RecordFiles/HistoryFiles",
-          found: 1,
+          readOnly: true,
+          customOnly: true,
+          found: 3,
           imported: 1,
           duplicates: 0,
+          skippedRanked: 1,
+          skippedTraining: 1,
+          skippedOther: 0,
+          skippedNonCustom: 2,
           errors: [],
           replays: [makeSummary()],
         };
@@ -422,9 +428,11 @@ describe("LibraryPage", () => {
 
     expect(screen.getByText("1rdQmkHZ6d5G1yCe9n5w8mIrxlHxQoZpq")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Sync from Android (USB)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pull Custom Scrims (Read-Only)" }));
     await waitFor(() => {
       expect(adbSyncBody?.packageName).toBe("com.garena.game.codm");
+      expect(adbSyncBody?.customOnly).toBe(true);
+      expect(screen.getByText(/skipped 2 ranked\/practice/i)).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Import Local Drive Samples" }));

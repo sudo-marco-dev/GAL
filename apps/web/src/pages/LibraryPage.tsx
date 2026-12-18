@@ -420,22 +420,25 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
     setBusyAction("adb");
     setBanner(null);
     const controller = startCancelableOp(
-      "Syncing Replays via Android USB ADB",
-      `Pulling replays from ${selectedPackage}...`,
+      "Pulling Custom Room Replays via ADB (Read-Only)",
+      `Inspecting ${selectedPackage} headers read-only and skipping ranked/practice...`,
     );
     try {
       const res = await syncAdbReplays(
         {
           packageName: selectedPackage,
           scrimId: uploadScrimId || null,
+          customOnly: true,
         },
         { signal: controller.signal },
       );
       invalidateClientCache("all");
       await refreshAll();
+      const skipped = res.skippedNonCustom ?? 0;
+      const skipTxt = skipped > 0 ? ` · skipped ${skipped} ranked/practice` : "";
       setBanner({
         kind: "ok",
-        text: `ADB sync (${res.packageName}): found ${res.found}, imported ${res.imported}, duplicates ${res.duplicates}.`,
+        text: `ADB read-only pull (${res.packageName}): found ${res.found}, imported ${res.imported} custom${skipTxt}, duplicates ${res.duplicates}.`,
       });
     } catch (err) {
       if (isAbortError(err)) {
@@ -858,7 +861,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 <div className="flex items-center justify-between">
                   <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-2">
                     <Smartphone className="w-4 h-4 text-teal-400" />
-                    Android USB ADB Sync
+                    Android ADB Pull (Read-Only)
                   </h2>
                   <span className="text-[11px] font-mono text-slate-400">
                     {adbStatus?.available
@@ -866,6 +869,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       : "ADB check"}
                   </span>
                 </div>
+                <p className="text-[11px] text-slate-400">
+                  Pulls Custom Rooms only via read-only stream (ranked &amp; practice skipped at header; zero writes to game files).
+                </p>
                 <label className="block space-y-1 text-xs">
                   <span className="text-slate-400">CODM Package</span>
                   <select
@@ -887,9 +893,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   type="button"
                   disabled={busyAction === "adb"}
                   onClick={handleAdbSync}
-                  className="w-full py-2 px-3 rounded border border-white/10 bg-[#12161d] text-slate-200 font-medium text-xs hover:border-teal-500/60 disabled:opacity-50"
+                  className="w-full py-2 px-3 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 font-medium text-xs hover:bg-teal-500/25 disabled:opacity-50"
                 >
-                  {busyAction === "adb" ? "Syncing ADB..." : "Sync from Android (USB)"}
+                  {busyAction === "adb" ? "Pulling Custom Replays..." : "Pull Custom Scrims (Read-Only)"}
                 </button>
               </div>
             </div>

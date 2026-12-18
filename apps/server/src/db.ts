@@ -1208,6 +1208,39 @@ export class AppDatabase {
     };
   }
 
+  /** Lightweight read-only duplicate check before pulling full .bin payloads over ADB. */
+  public findReplaySummaryByFilenameAndHeader(
+    filename: string,
+    matchSessionId?: string,
+    recordedAt?: number,
+  ): ReplaySummary | null {
+    const customNames = this.getMapCustomNames();
+    const rows = this.db
+      .prepare("SELECT * FROM replays WHERE filename = ?")
+      .all(filename) as unknown as RawReplayRow[];
+    for (const row of rows) {
+      const sameSession =
+        !matchSessionId ||
+        matchSessionId === "0" ||
+        !row.match_session_id ||
+        row.match_session_id === matchSessionId;
+      const sameRecordedAt =
+        !recordedAt || !row.recorded_at || Math.abs(row.recorded_at - recordedAt) <= 5000;
+      if (sameSession && sameRecordedAt) {
+        return this.enrichSummaryWithFocus(
+          hydrateSummary(
+            row.summary_json,
+            row.map_id,
+            row.room_type,
+            row.team_tag ?? null,
+            customNames,
+          ),
+        );
+      }
+    }
+    return null;
+  }
+
   private resolveFilterRoster(filter?: ReplayQueryFilter): TeamRosterRecord | null {
     const rid =
       filter?.rosterId ??

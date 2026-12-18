@@ -371,9 +371,15 @@ export interface AdbSyncResponse {
   packageName: string;
   serial: string | null;
   remoteDir: string;
+  readOnly?: boolean;
+  customOnly?: boolean;
   found: number;
   imported: number;
   duplicates: number;
+  skippedRanked?: number;
+  skippedTraining?: number;
+  skippedOther?: number;
+  skippedNonCustom?: number;
   errors: Array<{ file: string; error: string }>;
   replays: ReplaySummary[];
 }
@@ -1002,13 +1008,14 @@ export async function syncAdbReplays(
     packageName?: SupportedCodmPackage;
     serial?: string;
     scrimId?: string | null;
+    customOnly?: boolean;
   },
   opts?: { signal?: AbortSignal },
 ): Promise<AdbSyncResponse> {
   return requestJson("/api/adb/sync", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body ?? { packageName: DEFAULT_CODM_PACKAGE }),
+    body: JSON.stringify({ customOnly: true, ...(body ?? { packageName: DEFAULT_CODM_PACKAGE }) }),
     signal: opts?.signal,
   });
 }
