@@ -15,6 +15,18 @@ export type ReportExportFormat = "pdf" | "png";
 
 export interface RenderHtmlOptions {
   forImage?: boolean;
+  chunked?: boolean;
+}
+
+export interface PngChunkItem {
+  index: number;
+  total: number;
+  title: string;
+  filename: string;
+  width: number;
+  height: number;
+  mimeType: "image/png";
+  base64: string;
 }
 
 export interface PdfReportInput {
@@ -203,9 +215,18 @@ export function renderDebriefPdfHtml(
       gap: 10px;
     }
     .page-break { break-before: page; page-break-before: always; }
+    .png-chunk {
+      width: 794px;
+      padding: 18px 20px;
+      background: #0b0d11;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
     ${
-      opts.forImage
-        ? `html, body { width: 794px; margin: 0; overflow: hidden; }
+      opts.forImage || opts.chunked
+        ? `html, body { width: 794px; margin: 0; overflow: hidden; background: #0b0d11; }
+           body { display: flex; flex-direction: column; gap: 28px; }
            .sheet-page { min-height: auto; padding-bottom: 18px; }
            .sheet-page + .sheet-page { padding-top: 6px; }`
         : ""
@@ -370,18 +391,9 @@ export function renderDebriefPdfHtml(
   `;
 
   if (input.preset === "one_page") {
-    const use3Cols = cards.length >= 7;
-    const rowsCap = cards.length >= 7 ? 1 : 2;
-    return `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8" />
-<title>${esc(buildPdfFilename(input))}</title>
-<style>${styles}</style>
-</head>
-<body>
-  <div class="sheet-one">
-    <!-- Header -->
+    const use3Cols = !opts.chunked && cards.length >= 7;
+    const rowsCap = opts.chunked ? 2 : cards.length >= 7 ? 1 : 2;
+    const headerBlock = `
     <div class="hdr">
       <div>
         <div class="kicker">CODM TACTICAL · 1-PAGE EXECUTIVE SCRIM SHEET (${esc(focusLabel)} VS ${esc(oppLabel)})</div>
@@ -392,9 +404,8 @@ export function renderDebriefPdfHtml(
         <div class="verdict-pill">${esc(tb.verdictTitle)}</div>
         <div class="stamp mono">${esc(new Date().toLocaleDateString())} · Custom Competitive</div>
       </div>
-    </div>
-
-    <!-- 6-Box KPI Strip -->
+    </div>`;
+    const kpiStripBlock = `
     <div class="kpi-grid-6">
       <div class="kpi-card">
         <div class="kpi-lbl">Team Rating</div>
@@ -426,9 +437,8 @@ export function renderDebriefPdfHtml(
         <div class="kpi-val mono sky">${tb.mapControlPct !== null ? `${tb.mapControlPct}%` : "—"}</div>
         <div class="kpi-sub mono">${tb.spawnFavorPct !== null ? `Spawn ${tb.spawnFavorPct}% favor` : `Isolated ${tb.untradedIsolatedPct}%`}</div>
       </div>
-    </div>
-
-    <!-- Synthesis Strip: Standout / Watchlist + Team Worked / Focus Next -->
+    </div>`;
+    const synGridBlock = `
     <div class="syn-grid">
       <div style="display:flex;flex-direction:column;gap:6px;">
         ${
@@ -483,75 +493,61 @@ export function renderDebriefPdfHtml(
           ${tb.utilityVerdict ? `<div style="font-size:8.8px;color:#94a3b8;margin-top:auto;">${esc(tb.utilityVerdict)}</div>` : ""}
         </div>
       </div>
-    </div>
-
-    <!-- Roster Player Cards (Fills Remainder of Page Cleanly!) -->
-    <div class="roster-wrap">
-      <div class="roster-hdr">
-        <span>Roster Roles &amp; Individual Takeaways (${esc(focusLabel)} · ${cards.length} Players)</span>
-        <span class="mono muted" style="font-weight:500;text-transform:none;font-size:9px;">Role · Rating · K/D/A · Duel Distance Bars · Top Pros &amp; Fixes</span>
-      </div>
-      <div class="roster-grid-one ${use3Cols ? "roster-grid-3" : ""}">
-        ${cards
-          .map((pc) => {
-            const rc = roleColors(pc.roleTag);
-            const consList = (pc.cons.length > 0 ? pc.cons : pc.focusNext).slice(0, rowsCap);
-            const prosList = pc.pros.slice(0, rowsCap);
-            return `<div class="player-card ${pc.isStandout ? "standout" : pc.needsFocus ? "watch" : ""}">
-              <div>
-                <div class="pc-top">
-                  <div>
-                    <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-                      <span class="pc-ign">${esc(pc.ign)}</span>
-                      <span class="badge mono" style="background:${rc.bg};border-color:${rc.border};color:${rc.text};">${esc(rc.short)}</span>
-                      ${pc.isStandout ? `<span class="badge mono" style="background:#0f766e;color:#f0fdfa;">MVP</span>` : ""}
-                      ${pc.needsFocus ? `<span class="badge mono" style="background:#b45309;color:#fffbeb;">FOCUS</span>` : ""}
-                    </div>
-                    <div class="pc-sub">
-                      ${pc.maps}m${pc.topWeapon ? ` · ${esc(pc.topWeapon)}` : ""}${pc.hillTimeSec > 0 ? ` · Hill ${fmtMmSs(pc.hillTimeSec)}` : ""}${pc.avgTtkMs !== null ? ` · ${Math.round(pc.avgTtkMs)}ms` : ""}
-                    </div>
-                  </div>
-                  <div class="pc-rating mono">
-                    <div class="pc-mr ${pc.rating >= 1.12 ? "teal" : pc.rating < 0.9 ? "rose" : ""}">${pc.rating.toFixed(2)}</div>
-                    <div class="pc-kda">${pc.kills}/${pc.deaths}/${pc.assists} (${pc.kd.toFixed(2)})</div>
-                  </div>
-                </div>
+    </div>`;
+    const renderCompactCard = (pc: RosterPlayerDebriefCard) => {
+      const rc = roleColors(pc.roleTag);
+      const consList = (pc.cons.length > 0 ? pc.cons : pc.focusNext).slice(0, rowsCap);
+      const prosList = pc.pros.slice(0, rowsCap);
+      return `<div class="player-card ${pc.isStandout ? "standout" : pc.needsFocus ? "watch" : ""}">
+        <div>
+          <div class="pc-top">
+            <div>
+              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                <span class="pc-ign">${esc(pc.ign)}</span>
+                <span class="badge mono" style="background:${rc.bg};border-color:${rc.border};color:${rc.text};">${esc(rc.short)}</span>
+                ${pc.isStandout ? `<span class="badge mono" style="background:#0f766e;color:#f0fdfa;">MVP</span>` : ""}
+                ${pc.needsFocus ? `<span class="badge mono" style="background:#b45309;color:#fffbeb;">FOCUS</span>` : ""}
               </div>
-
-              <div class="stat-strip-5 mono">
-                <div><div class="st-k">DMG/M</div><div class="st-v">${pc.dmgPerMap}</div></div>
-                <div><div class="st-k">TRADES</div><div class="st-v emerald">${pc.trades} (${pc.deathsTradedPct ?? 0}%)</div></div>
-                <div><div class="st-k">ISOLATED</div><div class="st-v ${pc.untradedIsolatedPct >= 45 ? "rose" : ""}">${pc.untradedIsolatedPct}%</div></div>
-                <div><div class="st-k">${pc.rotTotal > 0 ? "LATE ROT" : "FB / FD"}</div><div class="st-v">${pc.rotTotal > 0 ? `${pc.rotLatePct ?? 0}%` : `${pc.firstBloods}/${pc.firstDeaths}`}</div></div>
-                <div><div class="st-k">SPR / NG</div><div class="st-v">${pc.caughtSprintingPct}% / ${pc.noGunDeaths}</div></div>
+              <div class="pc-sub">
+                ${pc.maps}m${pc.topWeapon ? ` · ${esc(pc.topWeapon)}` : ""}${pc.hillTimeSec > 0 ? ` · Hill ${fmtMmSs(pc.hillTimeSec)}` : ""}${pc.avgTtkMs !== null ? ` · ${Math.round(pc.avgTtkMs)}ms` : ""}
               </div>
+            </div>
+            <div class="pc-rating mono">
+              <div class="pc-mr ${pc.rating >= 1.12 ? "teal" : pc.rating < 0.9 ? "rose" : ""}">${pc.rating.toFixed(2)}</div>
+              <div class="pc-kda">${pc.kills}/${pc.deaths}/${pc.assists} (${pc.kd.toFixed(2)})</div>
+            </div>
+          </div>
+        </div>
 
-              ${buildInlineDuelBarSvg(pc.duels)}
+        <div class="stat-strip-5 mono">
+          <div><div class="st-k">DMG/M</div><div class="st-v">${pc.dmgPerMap}</div></div>
+          <div><div class="st-k">TRADES</div><div class="st-v emerald">${pc.trades} (${pc.deathsTradedPct ?? 0}%)</div></div>
+          <div><div class="st-k">ISOLATED</div><div class="st-v ${pc.untradedIsolatedPct >= 45 ? "rose" : ""}">${pc.untradedIsolatedPct}%</div></div>
+          <div><div class="st-k">${pc.rotTotal > 0 ? "LATE ROT" : "FB / FD"}</div><div class="st-v">${pc.rotTotal > 0 ? `${pc.rotLatePct ?? 0}%` : `${pc.firstBloods}/${pc.firstDeaths}`}</div></div>
+          <div><div class="st-k">SPR / NG</div><div class="st-v">${pc.caughtSprintingPct}% / ${pc.noGunDeaths}</div></div>
+        </div>
 
-              <div class="fb-stack">
-                ${prosList
-                  .map(
-                    (p) => `<div class="fb-pro">
-                      <div class="fb-title"><span>+ ${esc(p.title)}</span>${p.metric ? `<span class="mono">${esc(p.metric)}</span>` : ""}</div>
-                    </div>`,
-                  )
-                  .join("")}
-                ${consList
-                  .map(
-                    (c) => `<div class="fb-con">
-                      <div class="fb-title"><span>! ${esc(c.title)}</span>${c.metric ? `<span class="mono">${esc(c.metric)}</span>` : ""}</div>
-                    </div>`,
-                  )
-                  .join("")}
-              </div>
-            </div>`;
-          })
-          .join("")}
-      </div>
-    </div>
+        ${buildInlineDuelBarSvg(pc.duels)}
 
-    <!-- Bottom Maps / Moments Strip -->
-    ${
+        <div class="fb-stack">
+          ${prosList
+            .map(
+              (p) => `<div class="fb-pro">
+                <div class="fb-title"><span>+ ${esc(p.title)}</span>${p.metric ? `<span class="mono">${esc(p.metric)}</span>` : ""}</div>
+              </div>`,
+            )
+            .join("")}
+          ${consList
+            .map(
+              (c) => `<div class="fb-con">
+                <div class="fb-title"><span>! ${esc(c.title)}</span>${c.metric ? `<span class="mono">${esc(c.metric)}</span>` : ""}</div>
+              </div>`,
+            )
+            .join("")}
+        </div>
+      </div>`;
+    };
+    const footerStrip =
       isSession && sess && sess.mapByMap.length > 0
         ? `<div class="maps-footer mono">
             <strong class="teal">MAPS:</strong>
@@ -572,8 +568,67 @@ export function renderDebriefPdfHtml(
                 .map((m) => `<span><strong class="mono teal">[${esc(m.timeLabel)}]</strong> ${esc(m.title)}</span>`)
                 .join("")}
             </div>`
-          : ""
+          : "";
+
+    if (opts.chunked) {
+      const cardGroups: RosterPlayerDebriefCard[][] = [];
+      for (let i = 0; i < cards.length; i += 4) {
+        cardGroups.push(cards.slice(i, i + 4));
+      }
+      return `<!doctype html>
+<html>
+<head><meta charset="utf-8" /><title>${esc(buildPdfFilename(input, "png"))}</title><style>${styles}</style></head>
+<body>
+  <div class="png-chunk" data-title="Part 1 · Team Executive Summary">
+    ${headerBlock}
+    ${kpiStripBlock}
+    ${synGridBlock}
+    ${cardGroups.length === 0 ? footerStrip : ""}
+  </div>
+  ${cardGroups
+    .map((group, gi) => {
+      const startNum = gi * 4 + 1;
+      const endNum = startNum + group.length - 1;
+      const isLast = gi === cardGroups.length - 1;
+      return `<div class="png-chunk" data-title="Part ${gi + 2} · Roster Players ${startNum}–${endNum}">
+        <div class="roster-hdr">
+          <span>${esc(focusLabel)} Roster (${startNum}–${endNum} of ${cards.length})</span>
+          <span class="mono muted" style="font-weight:500;text-transform:none;font-size:9px;">${esc(titleText)}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;align-content:start;">
+          ${group.map(renderCompactCard).join("")}
+        </div>
+        ${isLast ? footerStrip : ""}
+      </div>`;
+    })
+    .join("")}
+</body>
+</html>`;
     }
+
+    return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>${esc(buildPdfFilename(input))}</title>
+<style>${styles}</style>
+</head>
+<body>
+  <div class="sheet-one">
+    ${headerBlock}
+    ${kpiStripBlock}
+    ${synGridBlock}
+    <!-- Roster Player Cards (Fills Remainder of Page Cleanly!) -->
+    <div class="roster-wrap">
+      <div class="roster-hdr">
+        <span>Roster Roles &amp; Individual Takeaways (${esc(focusLabel)} · ${cards.length} Players)</span>
+        <span class="mono muted" style="font-weight:500;text-transform:none;font-size:9px;">Role · Rating · K/D/A · Duel Distance Bars · Top Pros &amp; Fixes</span>
+      </div>
+      <div class="roster-grid-one ${use3Cols ? "roster-grid-3" : ""}">
+        ${cards.map(renderCompactCard).join("")}
+      </div>
+    </div>
+    ${footerStrip}
   </div>
 </body>
 </html>`;
@@ -649,16 +704,7 @@ export function renderDebriefPdfHtml(
     </div>`;
   };
 
-  return `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8" />
-<title>${esc(buildPdfFilename(input))}</title>
-<style>${styles}</style>
-</head>
-<body>
-  <!-- PAGE 1: FULL TEAM INTELLIGENCE & SESSION LOG -->
-  <div class="sheet-page">
+  const fullHdrBlock = `
     <div class="hdr">
       <div>
         <div class="kicker">CODM TACTICAL · COMPREHENSIVE SCRIM &amp; MATCH REPORT (${esc(focusLabel)} VS ${esc(oppLabel)})</div>
@@ -823,8 +869,9 @@ export function renderDebriefPdfHtml(
             </div>
           </div>`
         : ""
-    }
+    }`;
 
+  const diagAndLogBlock = `
     <div class="diag-3">
       <div class="card" style="display:flex;flex-direction:column;gap:5px;">
         <div style="font-size:9.5px;font-weight:800;color:#2dd4bf;text-transform:uppercase;">What Worked &amp; Strengths</div>
@@ -994,7 +1041,91 @@ export function renderDebriefPdfHtml(
               }
             </div>`
           : ""
+    }`;
+
+  const reviewsBlock =
+    reviews.length > 0
+      ? `<div class="card" style="margin-top:4px;">
+          <div style="font-size:9.5px;font-weight:800;text-transform:uppercase;color:#fbbf24;margin-bottom:5px;">
+            Saved Coach &amp; Player Reviews (${reviews.length})
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;">
+            ${reviews
+              .map(
+                (rev) => `<div class="card-inset">
+                  <div style="display:flex;justify-content:space-between;font-size:9.5px;font-weight:700;">
+                    <span>${esc(rev.reviewerName)}</span>
+                    <span class="mono amber">${rev.stars}★ (C${rev.comms} TW${rev.teamwork} M${rev.mental} A${rev.aim})</span>
+                  </div>
+                  ${rev.notes ? `<div style="font-size:9px;color:#cbd5e1;margin-top:2px;">${esc(rev.notes)}</div>` : ""}
+                </div>`,
+              )
+              .join("")}
+          </div>
+        </div>`
+      : "";
+
+  if (opts.chunked) {
+    const rosterPairs: RosterPlayerDebriefCard[][] = [];
+    for (let i = 0; i < cards.length; i += 2) {
+      rosterPairs.push(cards.slice(i, i + 2));
     }
+    return `<!doctype html>
+<html>
+<head><meta charset="utf-8" /><title>${esc(buildPdfFilename(input, "png"))}</title><style>${styles}</style></head>
+<body>
+  <div class="png-chunk" data-title="Part 1 · Team Overview, KPIs &amp; Verdict">
+    ${fullHdrBlock}
+  </div>
+  <div class="png-chunk" data-title="Part 2 · Diagnostics, Duels &amp; Map Log">
+    <div class="hdr" style="padding-bottom:6px;">
+      <div>
+        <div class="kicker">COACHING DIAGNOSTICS · DUELS · ${esc(isSession ? "SESSION LOG" : "LEADERBOARD")} (${esc(focusLabel)})</div>
+        <div class="h1" style="font-size:15px;">${esc(titleText)}</div>
+      </div>
+      <div class="hdr-right"><div class="stamp mono">Part 2</div></div>
+    </div>
+    ${diagAndLogBlock}
+  </div>
+  ${rosterPairs
+    .map((pair, pi) => {
+      const namesLabel = pair.map((p) => p.ign).join(" & ");
+      const partNum = pi + 3;
+      return `<div class="png-chunk" data-title="Part ${partNum} · ${esc(namesLabel)}">
+        <div class="hdr" style="padding-bottom:6px;">
+          <div>
+            <div class="kicker">INDIVIDUAL TELEMETRY · ROLES · PROS · CONS &amp; DRILLS (${esc(focusLabel)})</div>
+            <div class="h1" style="font-size:15px;">${esc(namesLabel)}</div>
+          </div>
+          <div class="hdr-right"><div class="stamp mono">Roster ${pi * 2 + 1}–${pi * 2 + pair.length} of ${cards.length}</div></div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;align-content:start;">
+          ${pair.map(renderRosterCardFull).join("")}
+        </div>
+      </div>`;
+    })
+    .join("")}
+  ${
+    reviewsBlock
+      ? `<div class="png-chunk" data-title="Part ${rosterPairs.length + 3} · Coach &amp; Player Reviews">${reviewsBlock}</div>`
+      : ""
+  }
+</body>
+</html>`;
+  }
+
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>${esc(buildPdfFilename(input))}</title>
+<style>${styles}</style>
+</head>
+<body>
+  <!-- PAGE 1: FULL TEAM INTELLIGENCE & SESSION LOG -->
+  <div class="sheet-page">
+    ${fullHdrBlock}
+    ${diagAndLogBlock}
   </div>
 
   <!-- PAGE 2+: COMPLETE INDIVIDUAL ROSTER DEBRIEFS -->
@@ -1015,28 +1146,7 @@ export function renderDebriefPdfHtml(
             ${cards.map(renderRosterCardFull).join("")}
           </div>
 
-          ${
-            reviews.length > 0
-              ? `<div class="card" style="margin-top:4px;">
-                  <div style="font-size:9.5px;font-weight:800;text-transform:uppercase;color:#fbbf24;margin-bottom:5px;">
-                    Saved Coach &amp; Player Reviews (${reviews.length})
-                  </div>
-                  <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;">
-                    ${reviews
-                      .map(
-                        (rev) => `<div class="card-inset">
-                          <div style="display:flex;justify-content:space-between;font-size:9.5px;font-weight:700;">
-                            <span>${esc(rev.reviewerName)}</span>
-                            <span class="mono amber">${rev.stars}★ (C${rev.comms} TW${rev.teamwork} M${rev.mental} A${rev.aim})</span>
-                          </div>
-                          ${rev.notes ? `<div style="font-size:9px;color:#cbd5e1;margin-top:2px;">${esc(rev.notes)}</div>` : ""}
-                        </div>`,
-                      )
-                      .join("")}
-                  </div>
-                </div>`
-              : ""
-          }
+          ${reviewsBlock}
         </div>`
       : ""
   }
@@ -1082,15 +1192,13 @@ export function findChromiumBinary(): string | null {
   return null;
 }
 
-export async function renderDebriefPngBuffer(
-  input: PdfReportInput,
-  browserBin = findChromiumBinary(),
-): Promise<{ buffer: Buffer; filename: string }> {
-  if (!browserBin) {
-    throw new Error("PDF_BROWSER_NOT_FOUND");
-  }
-  const html = renderDebriefPdfHtml(input, { forImage: true });
-  const filename = buildPdfFilename(input, "png");
+async function withCdpSession<T>(
+  html: string,
+  browserBin: string,
+  fn: (
+    sendCdp: <R = unknown>(method: string, params?: Record<string, unknown>) => Promise<R>,
+  ) => Promise<T>,
+): Promise<T> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codm-png-"));
   const profileDir = path.join(tmpDir, "profile");
   const htmlPath = path.join(tmpDir, "report.html");
@@ -1175,7 +1283,7 @@ export async function renderDebriefPngBuffer(
     });
 
     let msgId = 1;
-    const sendCdp = <T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> =>
+    const sendCdp = <R = unknown>(method: string, params: Record<string, unknown> = {}): Promise<R> =>
       new Promise((resolve, reject) => {
         const id = msgId++;
         const timer = setTimeout(() => {
@@ -1186,13 +1294,13 @@ export async function renderDebriefPngBuffer(
           const parsed = JSON.parse(String(ev.data)) as {
             id?: number;
             error?: { message?: string };
-            result?: T;
+            result?: R;
           };
           if (parsed.id !== id) return;
           clearTimeout(timer);
           socket.removeEventListener("message", onMessage);
           if (parsed.error) reject(new Error(parsed.error.message ?? `CDP ${method} failed`));
-          else resolve(parsed.result as T);
+          else resolve(parsed.result as R);
         };
         socket.addEventListener("message", onMessage);
         socket.send(JSON.stringify({ id, method, params }));
@@ -1212,31 +1320,7 @@ export async function renderDebriefPngBuffer(
       returnByValue: true,
     });
 
-    let heightPx = 1122;
-    if (input.preset === "full") {
-      const evalRes = await sendCdp<{ result?: { value?: number } }>("Runtime.evaluate", {
-        expression: "Math.min(16384, Math.max(1122, Math.ceil(document.documentElement.scrollHeight)))",
-        returnByValue: true,
-      });
-      if (typeof evalRes?.result?.value === "number" && Number.isFinite(evalRes.result.value)) {
-        heightPx = evalRes.result.value;
-      }
-    }
-
-    await sendCdp("Emulation.setDeviceMetricsOverride", {
-      width: 794,
-      height: heightPx,
-      deviceScaleFactor: 2,
-      mobile: false,
-    });
-    const shot = await sendCdp<{ data: string }>("Page.captureScreenshot", {
-      format: "png",
-      fromSurface: true,
-    });
-    return {
-      buffer: Buffer.from(shot.data, "base64"),
-      filename,
-    };
+    return await fn(sendCdp);
   } finally {
     try {
       ws?.close();
@@ -1260,6 +1344,123 @@ export async function renderDebriefPngBuffer(
       // ignore temp cleanup failure on locked files
     }
   }
+}
+
+export async function renderDebriefPngBuffer(
+  input: PdfReportInput,
+  browserBin = findChromiumBinary(),
+): Promise<{ buffer: Buffer; filename: string }> {
+  if (!browserBin) {
+    throw new Error("PDF_BROWSER_NOT_FOUND");
+  }
+  const html = renderDebriefPdfHtml(input, { forImage: true });
+  const filename = buildPdfFilename(input, "png");
+  return withCdpSession(html, browserBin, async (sendCdp) => {
+    let heightPx = 1122;
+    if (input.preset === "full") {
+      const evalRes = await sendCdp<{ result?: { value?: number } }>("Runtime.evaluate", {
+        expression: "Math.min(16384, Math.max(1122, Math.ceil(document.documentElement.scrollHeight)))",
+        returnByValue: true,
+      });
+      if (typeof evalRes?.result?.value === "number" && Number.isFinite(evalRes.result.value)) {
+        heightPx = evalRes.result.value;
+      }
+    }
+    await sendCdp("Emulation.setDeviceMetricsOverride", {
+      width: 794,
+      height: heightPx,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+    const shot = await sendCdp<{ data: string }>("Page.captureScreenshot", {
+      format: "png",
+      fromSurface: true,
+    });
+    return {
+      buffer: Buffer.from(shot.data, "base64"),
+      filename,
+    };
+  });
+}
+
+/**
+ * Splits a debrief report into Messenger-sized retina PNG chunks (each ~1588px wide and <= 2048px
+ * longest side so chat platforms preserve legible text without blurry downscaling).
+ */
+export async function renderDebriefPngChunks(
+  input: PdfReportInput,
+  browserBin = findChromiumBinary(),
+): Promise<PngChunkItem[]> {
+  if (!browserBin) {
+    throw new Error("PDF_BROWSER_NOT_FOUND");
+  }
+  const html = renderDebriefPdfHtml(input, { forImage: true, chunked: true });
+  const baseName = buildPdfFilename(input, "png").replace(/\.png$/i, "");
+
+  return withCdpSession(html, browserBin, async (sendCdp) => {
+    const layoutRes = await sendCdp<{
+      result?: {
+        value?: {
+          totalHeight: number;
+          boxes: Array<{ title: string; y: number; h: number }>;
+        };
+      };
+    }>("Runtime.evaluate", {
+      expression: `(() => {
+        const totalHeight = Math.min(16384, Math.max(1122, Math.ceil(document.documentElement.scrollHeight)));
+        const boxes = Array.from(document.querySelectorAll(".png-chunk")).map((el, i) => {
+          const r = el.getBoundingClientRect();
+          return {
+            title: el.getAttribute("data-title") || ("Part " + (i + 1)),
+            y: Math.max(0, Math.floor(r.top)),
+            h: Math.max(120, Math.ceil(r.height)),
+          };
+        });
+        return { totalHeight, boxes };
+      })()`,
+      returnByValue: true,
+    });
+
+    const layout = layoutRes?.result?.value;
+    if (!layout || layout.boxes.length === 0) {
+      throw new Error("No PNG chunks found in rendered layout");
+    }
+
+    const total = layout.boxes.length;
+    const chunks: PngChunkItem[] = [];
+
+    for (let i = 0; i < total; i++) {
+      const box = layout.boxes[i];
+      // Keep longest edge <= 2048px so Messenger/Discord don't crush text resolution
+      const scale = box.h * 2 > 2048 ? Math.max(1, Math.floor((2048 / box.h) * 100) / 100) : 2;
+      await sendCdp("Emulation.setDeviceMetricsOverride", {
+        width: 794,
+        height: layout.totalHeight,
+        deviceScaleFactor: scale,
+        mobile: false,
+      });
+      const shot = await sendCdp<{ data: string }>("Page.captureScreenshot", {
+        format: "png",
+        fromSurface: true,
+        clip: { x: 0, y: box.y, width: 794, height: box.h, scale: 1 },
+      });
+      const buf = Buffer.from(shot.data, "base64");
+      const width = buf.byteLength >= 24 ? buf.readUInt32BE(16) : Math.round(794 * scale);
+      const height = buf.byteLength >= 24 ? buf.readUInt32BE(20) : Math.round(box.h * scale);
+      chunks.push({
+        index: i + 1,
+        total,
+        title: box.title,
+        filename: `${baseName}-Part${i + 1}of${total}.png`,
+        width,
+        height,
+        mimeType: "image/png",
+        base64: shot.data,
+      });
+    }
+
+    return chunks;
+  });
 }
 
 export async function renderDebriefReportBuffer(

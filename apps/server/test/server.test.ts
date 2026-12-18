@@ -1026,6 +1026,29 @@ describe("@codm/server API", () => {
       expect(pngRes.headers["content-type"]).toContain("image/png");
       expect(pngRes.rawPayload.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
     }
+
+    const chunksRes = await app.inject({
+      method: "POST",
+      url: "/api/analytics/debrief/png-chunks",
+      payload: {
+        kind: "match",
+        preset: "full",
+        replayId: upCustom.json().id,
+      },
+    });
+    expect([200, 501]).toContain(chunksRes.statusCode);
+    if (chunksRes.statusCode === 200) {
+      const chBody = chunksRes.json() as {
+        total: number;
+        chunks: Array<{ width: number; height: number; base64: string; mimeType: string }>;
+      };
+      expect(chBody.total).toBeGreaterThanOrEqual(2);
+      for (const ch of chBody.chunks) {
+        expect(ch.mimeType).toBe("image/png");
+        expect(Math.max(ch.width, ch.height)).toBeLessThanOrEqual(2048);
+        expect(Buffer.from(ch.base64, "base64").subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+      }
+    }
   });
 
   it("bulk-uploads multiple .bin files via POST /api/replays/upload-bulk, deduplicates, and isolates per-file errors", async () => {

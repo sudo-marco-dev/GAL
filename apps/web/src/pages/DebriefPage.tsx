@@ -29,14 +29,17 @@ import {
   DebriefPdfUnavailableError,
   deleteSessionReview,
   downloadDebriefPdf,
+  downloadDebriefPngChunks,
   fetchDebriefSessions,
   fetchSessionDebrief,
   saveSessionReview,
   triggerBlobDownload,
+  type DebriefPngChunk,
   type DebriefSessionItem,
   type DebriefSessionResponse,
   type SessionReviewRecord,
 } from "../lib/api";
+import { PngChunksModal } from "../components/PngChunksModal";
 import {
   RosterDebriefGrid,
   TeamBriefOverviewPanel,
@@ -175,6 +178,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
       : "full",
   );
   const [exportingPdf, setExportingPdf] = useState<string | null>(null);
+  const [pngChunks, setPngChunks] = useState<DebriefPngChunk[] | null>(null);
   const [data, setData] = useState<DebriefSessionResponse | null>(null);
   const [expandedMaps, setExpandedMaps] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
@@ -330,18 +334,27 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
     setExportingPdf(key);
     setErrorMsg(null);
     try {
-      const { blob, filename } = await downloadDebriefPdf({
-        kind: "session",
+      const req = {
+        kind: "session" as const,
         preset,
-        format,
         sessionKey: selectedSessionKey || data?.sessionKey || undefined,
-        roomType: "custom",
+        roomType: "custom" as const,
         focusPlayerId: focusPlayerId || undefined,
         focusSide,
-      });
+      };
+      if (format === "png") {
+        const res = await downloadDebriefPngChunks(req);
+        setPngChunks(res.chunks);
+        setToastMsg(
+          `Split ${preset === "one_page" ? "1-Page" : "Full"} debrief into ${res.chunks.length} Messenger HD PNG chunks`,
+        );
+        setTimeout(() => setToastMsg(null), 3500);
+        return;
+      }
+      const { blob, filename } = await downloadDebriefPdf({ ...req, format: "pdf" });
       triggerBlobDownload(blob, filename);
       setToastMsg(
-        `Exported ${preset === "one_page" ? "1-Page" : "Full"} dark ${format.toUpperCase()} (${filename})`,
+        `Exported ${preset === "one_page" ? "1-Page" : "Full"} dark PDF (${filename})`,
       );
       setTimeout(() => setToastMsg(null), 3500);
     } catch (err) {
@@ -1222,6 +1235,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           reviews={reviews}
         />
       )}
+      <PngChunksModal chunks={pngChunks} onClose={() => setPngChunks(null)} />
     </div>
   );
 };

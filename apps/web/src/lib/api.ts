@@ -1577,3 +1577,54 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+export interface DebriefPngChunk {
+  index: number;
+  total: number;
+  title: string;
+  filename: string;
+  width: number;
+  height: number;
+  mimeType: "image/png";
+  base64: string;
+}
+
+export interface DebriefPngChunksResponse {
+  total: number;
+  chunks: DebriefPngChunk[];
+}
+
+export function base64PngToBlob(base64: string): Blob {
+  const raw = atob(base64);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    bytes[i] = raw.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: "image/png" });
+}
+
+export async function downloadDebriefPngChunks(
+  body: Omit<DebriefPdfRequest, "format">,
+): Promise<DebriefPngChunksResponse> {
+  const res = await fetch("/api/analytics/debrief/png-chunks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let errCode = "";
+    let errMsg = `HTTP ${res.status} ${res.statusText}`;
+    try {
+      const json = (await res.json()) as { error?: string; code?: string };
+      if (json?.error) errMsg = json.error;
+      if (json?.code) errCode = json.code;
+    } catch {
+      // ignore non-json error response
+    }
+    if (res.status === 501 || errCode === "PDF_BROWSER_NOT_FOUND") {
+      throw new DebriefPdfUnavailableError(errMsg, errCode || "PDF_BROWSER_NOT_FOUND");
+    }
+    throw new Error(errMsg);
+  }
+  return (await res.json()) as DebriefPngChunksResponse;
+}

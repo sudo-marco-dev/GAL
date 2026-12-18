@@ -2205,6 +2205,38 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith("/api/analytics/debrief/png-chunks")) {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as { preset?: string; kind?: string };
+        exportRequests.push({ preset: parsed.preset ?? "", kind: parsed.kind ?? "", format: "png-chunks" });
+        return new Response(
+          JSON.stringify({
+            total: 2,
+            chunks: [
+              {
+                index: 1,
+                total: 2,
+                title: "Part 1 · Team Executive Summary",
+                filename: "AE-vs-BRV-1Page-Part1of2.png",
+                width: 1588,
+                height: 840,
+                mimeType: "image/png",
+                base64: "iVBORw0KGgo=",
+              },
+              {
+                index: 2,
+                total: 2,
+                title: "Part 2 · Roster Players 1–2",
+                filename: "AE-vs-BRV-1Page-Part2of2.png",
+                width: 1588,
+                height: 1120,
+                mimeType: "image/png",
+                base64: "iVBORw0KGgo=",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
       if (url.startsWith("/api/analytics/debrief/pdf") || url.startsWith("/api/analytics/debrief/png")) {
         const parsed = JSON.parse(String(init?.body ?? "{}")) as {
           preset?: string;
@@ -2231,7 +2263,7 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
     });
 
     try {
-      // Primary path: direct vector dark PDF & retina PNG download
+      // Primary path: direct vector dark PDF + Messenger chunked PNG modal
       fireEvent.click(screenView.getByRole("button", { name: /1-Page PDF/i }));
       await waitFor(() => {
         expect(exportRequests).toContainEqual({ preset: "one_page", kind: "session", format: "pdf" });
@@ -2239,9 +2271,11 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
       });
       fireEvent.click(screenView.getByRole("button", { name: /1-Page PNG/i }));
       await waitFor(() => {
-        expect(exportRequests).toContainEqual({ preset: "one_page", kind: "session", format: "png" });
-        expect(clickSpy).toHaveBeenCalledTimes(2);
+        expect(exportRequests).toContainEqual({ preset: "one_page", kind: "session", format: "png-chunks" });
+        expect(screen.getByText(/Messenger HD PNG Chunks \(2 parts\)/i)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /Download All \(2 PNGs\)/i })).toBeInTheDocument();
       });
+      fireEvent.click(screen.getByRole("button", { name: /Close PNG chunks/i }));
       expect(printSpy).not.toHaveBeenCalled();
 
       // Fallback path when HTTP 501 PDF_BROWSER_NOT_FOUND occurs -> dark window.print() sheet

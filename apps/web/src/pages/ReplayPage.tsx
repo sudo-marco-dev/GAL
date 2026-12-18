@@ -64,6 +64,7 @@ import {
   DebriefPdfUnavailableError,
   deleteAnnotation,
   downloadDebriefPdf,
+  downloadDebriefPngChunks,
   fetchAnnotations,
   fetchMapDetail,
   fetchReplayAnalytics,
@@ -77,11 +78,13 @@ import {
   triggerBlobDownload,
   type AnnotationGeometry,
   type AnnotationRecord,
+  type DebriefPngChunk,
   type MapCalibrationRecord,
   type ReplayAnalyticsResponse,
   type ReplayDetailResponse,
   type ReplaySummary,
 } from "../lib/api";
+import { PngChunksModal } from "../components/PngChunksModal";
 import {
   getCachedReplayBundle,
   getMemoryCache,
@@ -127,6 +130,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   const [debriefSide, setDebriefSide] = useState<"us" | "opponent">("us");
   const [pdfPreset, setPdfPreset] = useState<PdfReportPreset>("full");
   const [exportingPdf, setExportingPdf] = useState<string | null>(null);
+  const [pngChunks, setPngChunks] = useState<DebriefPngChunk[] | null>(null);
 
   const handleExportMatchPdf = async (
     preset: PdfReportPreset,
@@ -135,14 +139,19 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   ) => {
     setExportingPdf(`${preset}:${format}`);
     try {
-      const { blob, filename } = await downloadDebriefPdf({
-        kind: "match",
+      const req = {
+        kind: "match" as const,
         preset,
-        format,
         replayId,
         focusTeam: meta.focusTeam,
         focusSide: debriefSide,
-      });
+      };
+      if (format === "png") {
+        const res = await downloadDebriefPngChunks(req);
+        setPngChunks(res.chunks);
+        return;
+      }
+      const { blob, filename } = await downloadDebriefPdf({ ...req, format: "pdf" });
       triggerBlobDownload(blob, filename);
     } catch (err) {
       if (err instanceof DebriefPdfUnavailableError && format === "pdf") {
@@ -2220,6 +2229,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
             utilityAnalysis={utilityAnalysis}
           />
         )}
+        <PngChunksModal chunks={pngChunks} onClose={() => setPngChunks(null)} />
         </div>
       )}
     </div>

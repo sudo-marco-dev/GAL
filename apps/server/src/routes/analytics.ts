@@ -36,7 +36,11 @@ import {
   queryCachedSnapshots,
   ServerResponseCache,
 } from "../services/analytics-cache.js";
-import { renderDebriefReportBuffer, type PdfReportInput } from "../services/pdf-report.js";
+import {
+  renderDebriefPngChunks,
+  renderDebriefReportBuffer,
+  type PdfReportInput,
+} from "../services/pdf-report.js";
 
 function toPrecomputedAnalysis(
   snapshot: CachedReplayAnalyticsV1 | null | undefined,
@@ -1531,6 +1535,105 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
   fastify.post("/api/analytics/debrief/png", (request, reply) =>
     handleDebriefExport(request, reply, "png"),
   );
+
+  fastify.post("/api/analytics/debrief/png-chunks", async (request, reply) => {
+    const body = z
+      .object({
+        kind: z.enum(["session", "match"]),
+        preset: z.enum(["one_page", "full"]).default("full"),
+        replayId: z.string().trim().min(1).optional(),
+        sessionKey: z.string().trim().min(1).optional(),
+        roomType: z.enum(["custom", "ranked", "training", "all"]).optional().default("custom"),
+        teamTag: z.string().trim().min(1).optional(),
+        rosterId: z.string().trim().min(1).optional(),
+        focusPlayerId: z.string().trim().min(1).optional(),
+        focusTeam: z.coerce.number().int().min(0).max(1).optional(),
+        focusSide: z.enum(["us", "opponent"]).optional().default("us"),
+        includeBots: z.boolean().optional(),
+      })
+      .parse(request.body ?? {});
+
+    let pdfInput: PdfReportInput;
+    if (body.kind === "match") {
+      if (!body.replayId) {
+        return reply.code(400).send({ error: "replayId is required when kind=match" });
+      }
+      const qp = new URLSearchParams();
+      if (body.focusTeam !== undefined) qp.set("focusTeam", String(body.focusTeam));
+      if (body.focusSide) qp.set("focusSide", body.focusSide);
+      if (body.teamTag) qp.set("teamTag", body.teamTag);
+      if (body.rosterId) qp.set("rosterId", body.rosterId);
+      if (body.includeBots !== undefined) qp.set("includeBots", String(body.includeBots));
+      const qs = qp.toString();
+
+      const [debriefRes, analyticsRes] = await Promise.all([
+        fastify.inject({
+          method: "GET",
+          url: `/api/analytics/debrief/${encodeURIComponent(body.replayId)}${qs ? `?${qs}` : ""}`,
+        }),
+        fastify.inject({
+          method: "GET",
+          url: `/api/analytics/replay/${encodeURIComponent(body.replayId)}${
+            body.includeBots !== undefined ? `?includeBots=${String(body.includeBots)}` : ""
+          }`,
+        }),
+      ]);
+      if (debriefRes.statusCode === 404) return reply.code(404).send({ error: "Replay not found" });
+      if (debriefRes.statusCode >= 400) return reply.code(debriefRes.statusCode).send(debriefRes.json());
+      const debriefPayload = debriefRes.json() as { debrief?: PdfReportInput["matchDebrief"] };
+      const analyticsPayload =
+        analyticsRes.statusCode < 400
+          ? (analyticsRes.json() as { utility?: PdfReportInput["utilityAnalysis"] })
+          : null;
+      pdfInput = {
+        preset: body.preset,
+        kind: "match",
+        matchDebrief: debriefPayload.debrief ?? null,
+        utilityAnalysis: analyticsPayload?.utility ?? null,
+      };
+    } else {
+      const qp = new URLSearchParams();
+      if (body.sessionKey) qp.set("sessionKey", body.sessionKey);
+      if (body.roomType) qp.set("roomType", body.roomType);
+      if (body.teamTag) qp.set("teamTag", body.teamTag);
+      if (body.rosterId) qp.set("rosterId", body.rosterId);
+      if (body.focusPlayerId) qp.set("focusPlayerId", body.focusPlayerId);
+      if (body.focusTeam !== undefined) qp.set("focusTeam", String(body.focusTeam));
+      if (body.focusSide) qp.set("focusSide", body.focusSide);
+      if (body.includeBots !== undefined) qp.set("includeBots", String(body.includeBots));
+      const sessionRes = await fastify.inject({
+        method: "GET",
+        url: `/api/analytics/debrief/session?${qp.toString()}`,
+      });
+      if (sessionRes.statusCode >= 400) return reply.code(sessionRes.statusCode).send(sessionRes.json());
+      const payload = sessionRes.json() as {
+        session?: PdfReportInput["sessionMeta"];
+        debrief?: PdfReportInput["sessionDebrief"];
+        reviews?: PdfReportInput["reviews"];
+      };
+      pdfInput = {
+        preset: body.preset,
+        kind: "session",
+        sessionDebrief: payload.debrief ?? null,
+        sessionMeta: payload.session ?? null,
+        reviews: payload.reviews ?? [],
+      };
+    }
+
+    try {
+      const chunks = await renderDebriefPngChunks(pdfInput);
+      return { total: chunks.length, chunks };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message === "PDF_BROWSER_NOT_FOUND") {
+        return reply.code(501).send({
+          error: "Headless Chromium/Edge binary not found for dark PNG chunk rendering",
+          code: "PDF_BROWSER_NOT_FOUND",
+        });
+      }
+      throw err;
+    }
+  });
 
   fastify.get("/api/analytics/my-stats", async (request) => {
     const q = z
