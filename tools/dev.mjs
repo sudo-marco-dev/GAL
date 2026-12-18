@@ -48,12 +48,17 @@ function shutdown(exitCode = 0) {
 }
 
 for (const svc of services) {
-  const child = spawn(npmCmd, svc.args, {
-    cwd: rootDir,
-    stdio: "inherit",
-    shell: isWin,
-    env: process.env,
-  });
+  const child = isWin
+    ? spawn("cmd.exe", ["/d", "/s", "/c", `npm ${svc.args.join(" ")}`], {
+        cwd: rootDir,
+        stdio: "inherit",
+        env: process.env,
+      })
+    : spawn(npmCmd, svc.args, {
+        cwd: rootDir,
+        stdio: "inherit",
+        env: process.env,
+      });
 
   children.set(svc.name, child);
 

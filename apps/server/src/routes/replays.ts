@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import zlib from "node:zlib";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import {
@@ -289,12 +290,25 @@ export const replaysRoutes: FastifyPluginAsync<ReplaysRouteDeps> = async (fastif
     if (!rec) {
       return reply.code(404).send({ error: "Replay not found" });
     }
-    return {
+    const body = {
       replay: rec.replay,
       metaRow: rec.meta,
       summary: rec.summary,
       povs: rec.povs,
     };
+    const acceptEnc = String(request.headers["accept-encoding"] ?? "");
+    if (acceptEnc.includes("gzip")) {
+      const jsonStr = JSON.stringify(body);
+      if (jsonStr.length > 65_536) {
+        const gz = zlib.gzipSync(Buffer.from(jsonStr, "utf8"));
+        return reply
+          .header("Content-Type", "application/json; charset=utf-8")
+          .header("Content-Encoding", "gzip")
+          .header("Vary", "Accept-Encoding")
+          .send(gz);
+      }
+    }
+    return body;
   });
 
   fastify.post("/api/replays/upload", async (request, reply) => {

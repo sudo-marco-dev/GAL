@@ -331,7 +331,7 @@ export function extractZonePolygonFromImage(
     const canvas = document.createElement("canvas");
     canvas.width = gridSize;
     canvas.height = gridSize;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx || typeof ctx.getImageData !== "function") return null;
     ctx.drawImage(img, 0, 0, gridSize, gridSize);
     const data = ctx.getImageData(0, 0, gridSize, gridSize).data;

@@ -87,7 +87,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
   useEffect(() => {
     const canvas = trackRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return;
 
     const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
@@ -167,7 +167,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
   useEffect(() => {
     const canvas = trackRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return;
 
     const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
@@ -233,8 +233,18 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
               onTimeChange(t);
             }
           }}
-          onPointerUp={() => {
+          onPointerUp={(e) => {
+            if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+              e.currentTarget.releasePointerCapture?.(e.pointerId);
+            }
             draggingRef.current = false;
+          }}
+          onPointerCancel={(e) => {
+            if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+              e.currentTarget.releasePointerCapture?.(e.pointerId);
+            }
+            draggingRef.current = false;
+            setHoverTimeMs(null);
           }}
           onPointerLeave={() => {
             setHoverTimeMs(null);

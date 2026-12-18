@@ -1,4 +1,4 @@
-import type { EntitySample, MatchReplayV1, PlayerStance, TickSample } from "./types.js";
+import { ReplayDecodeError, type EntitySample, type MatchReplayV1, type PlayerStance, type TickSample } from "./types.js";
 
 const CREP_MAGIC = [0x43, 0x52, 0x45, 0x50] as const; // "CREP"
 const CREP_VERSION = 1;
@@ -79,7 +79,7 @@ export function encodeCrepV1(
   // jsonLen
   // tickTimes: tickCount * 4B (Uint32LE)
   // tickCounts: tickCount * 2B (Uint16LE)
-  // Per entity (stride 28B):
+  // Per entity (stride 32B):
   //   0..1: playerIdx Uint16LE
   //   2..5: xCm Int32LE
   //   6..9: yCm Int32LE
@@ -193,24 +193,42 @@ export function decodeCrepV1(
     raw = buf.subarray(8);
   }
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  if (raw.byteLength < 4) {
+    throw new ReplayDecodeError("Invalid .crep payload: missing JSON header length", "TRUNCATED_CREP");
+  }
 
   const jsonLen = view.getUint32(0, true);
+  if (!Number.isFinite(jsonLen) || jsonLen < 2 || 4 + jsonLen > raw.byteLength) {
+    throw new ReplayDecodeError(`Invalid .crep JSON header length (${jsonLen})`, "CORRUPT_CREP");
+  }
   const headerObj = JSON.parse(
     new TextDecoder().decode(raw.subarray(4, 4 + jsonLen)),
   ) as CrepHeaderJson;
 
   let tickMetaPos = 4 + jsonLen;
   const tickCount = headerObj.tickCount;
+  if (!Number.isInteger(tickCount) || tickCount < 0 || tickMetaPos + tickCount * 6 > raw.byteLength) {
+    throw new ReplayDecodeError(`Invalid .crep tickCount (${tickCount})`, "CORRUPT_CREP");
+  }
   const tickTimes = new Uint32Array(tickCount);
   const tickEntityCounts = new Uint16Array(tickCount);
+  let totalEntities = 0;
   for (let i = 0; i < tickCount; i++) {
     tickTimes[i] = view.getUint32(tickMetaPos, true);
-    tickEntityCounts[i] = view.getUint16(tickMetaPos + 4, true);
+    const cnt = view.getUint16(tickMetaPos + 4, true);
+    tickEntityCounts[i] = cnt;
+    totalEntities += cnt;
     tickMetaPos += 6;
   }
 
   let entPos = tickMetaPos;
   const ENTITY_STRIDE = 32;
+  if (entPos + totalEntities * ENTITY_STRIDE > raw.byteLength) {
+    throw new ReplayDecodeError(
+      `Truncated .crep entity stream (needed ${entPos + totalEntities * ENTITY_STRIDE}B, got ${raw.byteLength}B)`,
+      "TRUNCATED_CREP",
+    );
+  }
   const ticks: TickSample[] = new Array(tickCount);
 
   for (let i = 0; i < tickCount; i++) {

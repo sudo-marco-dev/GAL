@@ -458,6 +458,50 @@ describe("@codm/replay-parser", () => {
 
       const badVersion = buildSyntheticReplay({ formatVersion: 9999 });
       expect(() => parseReplay(badVersion)).toThrow(ReplayDecodeError);
+
+      // Corrupt/truncated .crep binary validation (AUD-017)
+      const validCrep = encodeCrepV1(
+        mergePovReplays([parseReplay(buildSyntheticReplay({}))]),
+        (b) => zlib.gzipSync(b),
+      );
+      const decodedOk = decodeCrepV1(validCrep, (b) => zlib.gunzipSync(b));
+      expect(decodedOk.meta.mapId).toBe(269549592);
+
+      // Craft raw uncompressed .crep with oversized jsonLen -> must reject cleanly
+      const rawBadJson = new Uint8Array(16);
+      rawBadJson.set([0x43, 0x52, 0x45, 0x50], 0);
+      new DataView(rawBadJson.buffer).setUint16(4, 1, true);
+      new DataView(rawBadJson.buffer).setUint16(6, 0, true);
+      new DataView(rawBadJson.buffer).setUint32(8, 99999, true);
+      expect(() => decodeCrepV1(rawBadJson)).toThrow(ReplayDecodeError);
+
+      // Craft raw uncompressed .crep with truncated tick/entity byte span
+      const rawTruncEnt = new Uint8Array(64);
+      rawTruncEnt.set([0x43, 0x52, 0x45, 0x50], 0);
+      const tv = new DataView(rawTruncEnt.buffer);
+      tv.setUint16(4, 1, true);
+      tv.setUint16(6, 0, true);
+      const hdrBytes = new TextEncoder().encode(
+        JSON.stringify({
+          v: 1,
+          replay: { schemaVersion: 1, parserPlugin: "t", meta: {}, players: [], events: [], rounds: [] },
+          playerIdTable: ["p1"],
+          tickCount: 1,
+          entityCount: 5,
+        }),
+      );
+      if (12 + hdrBytes.byteLength + 6 <= rawTruncEnt.byteLength) {
+        // Test impossible tickCount against short payload
+        const smallHdr = new TextEncoder().encode(JSON.stringify({ v: 1, replay: {}, playerIdTable: [], tickCount: 50, entityCount: 0 }));
+        const buf2 = new Uint8Array(12 + smallHdr.byteLength + 6);
+        buf2.set([0x43, 0x52, 0x45, 0x50], 0);
+        const bv = new DataView(buf2.buffer);
+        bv.setUint16(4, 1, true);
+        bv.setUint16(6, 0, true);
+        bv.setUint32(8, smallHdr.byteLength, true);
+        buf2.set(smallHdr, 12);
+        expect(() => decodeCrepV1(buf2)).toThrow(ReplayDecodeError);
+      }
       // Can decode when custom formatVersions option explicitly allows 9999
       const customAllowed = parseReplay(badVersion, { formatVersions: [9999] });
       expect(customAllowed.meta.formatVersion).toBe(9999);

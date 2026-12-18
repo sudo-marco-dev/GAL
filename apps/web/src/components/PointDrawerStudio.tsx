@@ -158,7 +158,7 @@ function buildImageFloorMask(img: HTMLImageElement, size = 250): Uint8Array | nu
     const cvs = document.createElement("canvas");
     cvs.width = size;
     cvs.height = size;
-    const ctx = cvs.getContext("2d");
+    const ctx = cvs.getContext("2d", { willReadFrequently: true });
     if (!ctx || typeof ctx.getImageData !== "function") return null;
     ctx.drawImage(img, 0, 0, size, size);
     const data = ctx.getImageData(0, 0, size, size).data;
@@ -221,6 +221,8 @@ export const PointDrawerStudio: React.FC = () => {
   const [pins, setPins] = useState<PointPinRecord[]>([]);
   const [pinUndoStack, setPinUndoStack] = useState<PointPinRecord[][]>([]);
   const [shapes, setShapes] = useState<PointGeometryShape[]>([]);
+  const shapesRef = useRef(shapes);
+  shapesRef.current = shapes;
   const [undoStack, setUndoStack] = useState<PointGeometryShape[][]>([]);
   const [redoStack, setRedoStack] = useState<PointGeometryShape[][]>([]);
   const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
@@ -413,12 +415,11 @@ export const PointDrawerStudio: React.FC = () => {
   );
 
   const commitShapes = useCallback((updater: (prev: PointGeometryShape[]) => PointGeometryShape[]) => {
-    setShapes((prev) => {
-      const next = updater(prev);
-      setUndoStack((u) => [...u.slice(-39), prev]);
-      setRedoStack([]);
-      return next;
-    });
+    const prev = shapesRef.current;
+    const next = updater(prev);
+    setUndoStack((u) => [...u.slice(-39), prev]);
+    setRedoStack([]);
+    setShapes(next);
   }, []);
 
   const handleUndo = useCallback(() => {
@@ -431,28 +432,22 @@ export const PointDrawerStudio: React.FC = () => {
       if (nextSlot) setActiveSlot(nextSlot);
       return;
     }
-    setUndoStack((u) => {
-      if (u.length === 0) return u;
-      const prev = u[u.length - 1];
-      setShapes((curr) => {
-        setRedoStack((r) => [...r.slice(-39), curr]);
-        return prev;
-      });
-      return u.slice(0, -1);
-    });
-  }, [tool, pinUndoStack, applyDynamicPinFit, findNextUnpinnedSlot]);
+    if (undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    const curr = shapesRef.current;
+    setUndoStack((u) => u.slice(0, -1));
+    setRedoStack((r) => [...r.slice(-39), curr]);
+    setShapes(prev);
+  }, [tool, pinUndoStack, undoStack, applyDynamicPinFit, findNextUnpinnedSlot]);
 
   const handleRedo = useCallback(() => {
-    setRedoStack((r) => {
-      if (r.length === 0) return r;
-      const next = r[r.length - 1];
-      setShapes((curr) => {
-        setUndoStack((u) => [...u.slice(-39), curr]);
-        return next;
-      });
-      return r.slice(0, -1);
-    });
-  }, []);
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    const curr = shapesRef.current;
+    setRedoStack((r) => r.slice(0, -1));
+    setUndoStack((u) => [...u.slice(-39), curr]);
+    setShapes(next);
+  }, [redoStack]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -1741,6 +1736,12 @@ export const PointDrawerStudio: React.FC = () => {
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
+              onPointerCancel={(e) => {
+                if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture?.(e.pointerId);
+                }
+                dragRef.current = { kind: "none" };
+              }}
               onDoubleClick={() => {
                 if (tool === "polygon" && draftPixelPoly.length >= 3) finishPolygonDraft();
               }}
