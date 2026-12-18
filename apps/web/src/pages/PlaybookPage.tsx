@@ -89,38 +89,34 @@ export const PlaybookPage: React.FC = () => {
     basePanY: 0,
   });
 
+  const strokesRef = useRef(strokes);
+  strokesRef.current = strokes;
+
   const commitStrokes = useCallback((updater: (prev: AnnotationGeometry[]) => AnnotationGeometry[]) => {
-    setStrokes((prev) => {
-      const next = updater(prev);
-      setUndoStack((u) => [...u.slice(-39), prev]);
-      setRedoStack([]);
-      return next;
-    });
+    const prev = strokesRef.current;
+    const next = updater(prev);
+    setUndoStack((u) => [...u.slice(-39), prev]);
+    setRedoStack([]);
+    setStrokes(next);
   }, []);
 
   const handleUndo = useCallback(() => {
-    setUndoStack((u) => {
-      if (u.length === 0) return u;
-      const previous = u[u.length - 1];
-      setStrokes((curr) => {
-        setRedoStack((r) => [...r, curr]);
-        return previous;
-      });
-      return u.slice(0, -1);
-    });
-  }, []);
+    if (undoStack.length === 0) return;
+    const previous = undoStack[undoStack.length - 1];
+    const curr = strokesRef.current;
+    setUndoStack((u) => u.slice(0, -1));
+    setRedoStack((r) => [...r, curr]);
+    setStrokes(previous);
+  }, [undoStack]);
 
   const handleRedo = useCallback(() => {
-    setRedoStack((r) => {
-      if (r.length === 0) return r;
-      const next = r[r.length - 1];
-      setStrokes((curr) => {
-        setUndoStack((u) => [...u, curr]);
-        return next;
-      });
-      return r.slice(0, -1);
-    });
-  }, []);
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    const curr = strokesRef.current;
+    setRedoStack((r) => r.slice(0, -1));
+    setUndoStack((u) => [...u, curr]);
+    setStrokes(next);
+  }, [redoStack]);
 
   const loadMapsAndPlaybook = useCallback(async (signal?: AbortSignal) => {
     setLoadingMaps(true);
@@ -341,7 +337,7 @@ export const PlaybookPage: React.FC = () => {
 
     // Saved/Active strokes
     for (const g of strokes) {
-      ctx.strokeStyle = "#14b8a6";
+      ctx.strokeStyle = ("color" in g && g.color ? g.color : null) ?? "#14b8a6";
       ctx.lineWidth = 2.5;
       ctx.lineCap = "round";
       if ((g.type === "arrow" || g.type === "line") && g.from && g.to) {
@@ -459,6 +455,7 @@ export const PlaybookPage: React.FC = () => {
   const handlePointerDown = async (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pt = getPt(e);
     if (e.button === 1 || e.button === 2 || e.shiftKey) {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
       drawingRef.current = "pan";
       panStartRef.current = { x: e.clientX, y: e.clientY, basePanX: camera.panX, basePanY: camera.panY };
       return;
@@ -469,13 +466,18 @@ export const PlaybookPage: React.FC = () => {
         setBanner("Enter a callout name first before clicking the map.");
         return;
       }
-      const w = canvasToWorld(pt.x, pt.y);
-      await createCallout({ mapId: selectedMapId, name, x: w.x, z: w.z, color: drawColor });
-      setCalloutInput("");
-      setBanner(`Pinned callout "${name}".`);
-      await loadMapData();
+      try {
+        const w = canvasToWorld(pt.x, pt.y);
+        await createCallout({ mapId: selectedMapId, name, x: w.x, z: w.z, color: drawColor });
+        setCalloutInput("");
+        setBanner(`Pinned callout "${name}".`);
+        await loadMapData();
+      } catch (err) {
+        setLoadError(err instanceof Error ? err.message : "Failed to save callout");
+      }
       return;
     }
+    e.currentTarget.setPointerCapture?.(e.pointerId);
     if (tool === "eraser") {
       drawingRef.current = "erase";
       eraseStrokeNear(pt.x, pt.y);
@@ -505,7 +507,10 @@ export const PlaybookPage: React.FC = () => {
     setDraftPts((prev) => (tool === "arrow" ? [prev[0], pt] : [...prev, pt]));
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    }
     if (drawingRef.current !== "draw") {
       drawingRef.current = "none";
       return;
@@ -515,11 +520,11 @@ export const PlaybookPage: React.FC = () => {
       if (tool === "arrow") {
         const from = canvasToWorld(draftPts[0].x, draftPts[0].y);
         const to = canvasToWorld(draftPts[draftPts.length - 1].x, draftPts[draftPts.length - 1].y);
-        commitStrokes((prev) => [...prev, { type: "arrow", from, to }]);
+        commitStrokes((prev) => [...prev, { type: "arrow", from, to, color: drawColor }]);
       } else {
         commitStrokes((prev) => [
           ...prev,
-          { type: "stroke", points: draftPts.map((p) => canvasToWorld(p.x, p.y)) },
+          { type: "stroke", points: draftPts.map((p) => canvasToWorld(p.x, p.y)), color: drawColor },
         ]);
       }
     }
@@ -548,6 +553,8 @@ export const PlaybookPage: React.FC = () => {
       setActiveStratId(res.strat.id);
       setBanner(`Saved strat "${res.strat.title}".`);
       await loadMapData();
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to save playbook strat");
     } finally {
       setSavingStrat(false);
     }
@@ -725,6 +732,18 @@ export const PlaybookPage: React.FC = () => {
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
+            onPointerCancel={(e) => {
+              if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                e.currentTarget.releasePointerCapture?.(e.pointerId);
+              }
+              drawingRef.current = "none";
+              setDraftPts([]);
+            }}
+            onPointerLeave={() => {
+              if (drawingRef.current === "pan" || drawingRef.current === "erase") {
+                drawingRef.current = "none";
+              }
+            }}
             className="w-full h-auto block cursor-crosshair"
           />
 

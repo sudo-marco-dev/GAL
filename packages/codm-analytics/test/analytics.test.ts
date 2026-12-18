@@ -755,6 +755,30 @@ describe("@codm/analytics", () => {
       expect(res.teams[0].operatorActivations).toBe(2);
     });
 
+    it("merges loadoutMeta variants sharing a canonical weapon name across presets and kills", () => {
+      const rep = makeBaseReplay("hardpoint");
+      rep.players = [
+        makePlayer("a1", 0, 0, { ign: "A1" }),
+        makePlayer("a2", 0, 1, { ign: "A2" }),
+        makePlayer("b1", 1, 0, { ign: "B1" }),
+      ];
+      rep.loadoutPresets = [
+        { playerId: "a1", slot: 0, name: "Main", primaryId: 10141001, perkIds: [] },
+        { playerId: "a2", slot: 0, name: "Main2", primaryId: 10141002, perkIds: [] },
+      ];
+      rep.events = [
+        { tMs: 10_000, type: "kill", actorId: "a1", targetId: "b1", weaponId: 10141001, x: 0, z: 0, team: 0 },
+        { tMs: 20_000, type: "kill", actorId: "a2", targetId: "b1", weaponId: 10141002, x: 0, z: 0, team: 0 },
+      ];
+
+      const res = analyzeUtility(rep, { includeBots: false });
+      const balEntries = res.loadoutMeta.primaryWeapons.filter((w) => w.name === "BAL-27");
+      expect(balEntries).toHaveLength(1);
+      expect(balEntries[0].picks).toBe(2);
+      expect(balEntries[0].kills).toBe(2);
+      expect(balEntries[0].sharePct).toBe(100);
+    });
+
     it.skipIf(!HAS_REAL_SAMPLES)("analyzes real utility projectiles & loadout presets on 269549592 HP", () => {
       const hp = parseReplay(new Uint8Array(fs.readFileSync(HP_SAMPLE)));
       const res = analyzeUtility(hp);
@@ -1231,6 +1255,44 @@ describe("@codm/analytics", () => {
       expect(scout.opponents[0]?.standoutPlayers[0]?.deviceModel).toBe("ROG Phone 8");
       expect(scout.opponents[0]?.standoutPlayers[0]?.accountBind).toBe("facebook");
       expect(scout.opponents[0]?.standoutPlayers[0]?.minPingMs).toBe(22);
+
+      // Verify teamRanks populates dmgPerMap/headshotPct/tradesPerMap and excludes opponents from peerIds
+      const peerEntries = [0, 1, 2].map((idx) => {
+        const mr = makeBaseReplay("hardpoint");
+        mr.meta.replayHash = `peer-${idx}`;
+        mr.players = [
+          makePlayer("p0", 0, 0, { ign: "Us0", stats: { kills: 20, deaths: 10, assists: 2, score: 2000, damage: 300, objectiveTicks: 0 } }),
+          makePlayer("p1", 0, 1, { ign: "Us1", stats: { kills: 15, deaths: 12, assists: 2, score: 1500, damage: 240, objectiveTicks: 0 } }),
+          makePlayer("p2", 0, 2, { ign: "Us2", stats: { kills: 12, deaths: 14, assists: 1, score: 1200, damage: 180, objectiveTicks: 0 } }),
+          makePlayer("oppOnly", 1, 0, { ign: "OppStar", stats: { kills: 30, deaths: 5, assists: 0, score: 3000, damage: 3500, objectiveTicks: 0 } }),
+        ];
+        mr.events = [
+          { tMs: 4000, type: "damage", actorId: "p0", targetId: "oppOnly", weaponId: 10141001, data: { damage: 30, headshot: true } },
+          { tMs: 4100, type: "damage", actorId: "p0", targetId: "oppOnly", weaponId: 10141001, data: { damage: 30, headshot: false } },
+          { tMs: 4200, type: "damage", actorId: "p0", targetId: "oppOnly", weaponId: 10141001, data: { damage: 30, headshot: false } },
+          { tMs: 4300, type: "damage", actorId: "p0", targetId: "oppOnly", weaponId: 10141001, data: { damage: 30, headshot: false } },
+          { tMs: 4400, type: "damage", actorId: "p0", targetId: "oppOnly", weaponId: 10141001, data: { damage: 30, headshot: false } },
+          { tMs: 4500, type: "damage", actorId: "p0", targetId: "oppOnly", weaponId: 10141001, data: { damage: 30, headshot: false } },
+          { tMs: 4600, type: "damage", actorId: "p0", targetId: "oppOnly", weaponId: 10141001, data: { damage: 30, headshot: false } },
+          { tMs: 4700, type: "damage", actorId: "p0", targetId: "oppOnly", weaponId: 10141001, data: { damage: 30, headshot: false } },
+          { tMs: 4800, type: "damage", actorId: "p0", targetId: "oppOnly", weaponId: 10141001, data: { damage: 30, headshot: false } },
+          { tMs: 4900, type: "damage", actorId: "p0", targetId: "oppOnly", weaponId: 10141001, data: { damage: 30, headshot: false } },
+          { tMs: 5000, type: "damage", actorId: "p1", targetId: "oppOnly", weaponId: 10141001, data: { damage: 60, headshot: false } },
+          { tMs: 5050, type: "damage", actorId: "p1", targetId: "oppOnly", weaponId: 10141001, data: { damage: 60, headshot: false } },
+          { tMs: 5100, type: "damage", actorId: "p1", targetId: "oppOnly", weaponId: 10141001, data: { damage: 60, headshot: false } },
+          { tMs: 5150, type: "damage", actorId: "p1", targetId: "oppOnly", weaponId: 10141001, data: { damage: 60, headshot: false } },
+          { tMs: 5200, type: "damage", actorId: "p2", targetId: "oppOnly", weaponId: 10141001, data: { damage: 45, headshot: false } },
+          { tMs: 5250, type: "damage", actorId: "p2", targetId: "oppOnly", weaponId: 10141001, data: { damage: 45, headshot: false } },
+          { tMs: 5300, type: "damage", actorId: "p2", targetId: "oppOnly", weaponId: 10141001, data: { damage: 45, headshot: false } },
+          { tMs: 5350, type: "damage", actorId: "p2", targetId: "oppOnly", weaponId: 10141001, data: { damage: 45, headshot: false } },
+        ];
+        return { replayId: `peer-${idx}`, recordedAt: 1765800000000 + idx * 86_400_000, opponent: "OPP", replay: mr };
+      });
+      const peerProf = analyzePlayerProfile(peerEntries, { playerId: "p0" });
+      expect(peerProf.teamRanks["kd"]?.totalPeers).toBe(3); // opponent oppOnly excluded!
+      expect(peerProf.teamRanks["dmgPerMap"]?.value).toBe(300);
+      expect(peerProf.teamRanks["tradesPerMap"]).toBeDefined();
+      expect(peerProf.teamRanks["headshotPct"]?.value).toBe(10);
     });
   });
 

@@ -77,6 +77,7 @@ export interface ReplayPlayerSummary {
   assists: number;
   score: number;
   damage: number;
+  objectiveTicks?: number;
   deviceModel?: string;
   accountBind?: string;
   mpRankPoints?: number;
@@ -346,6 +347,7 @@ export interface CachedReplayAnalyticsV1 {
   hasHuman: boolean;
   includeBots?: boolean;
   focusTeam: TeamId;
+  objectiveTicksByPlayer?: Record<string, number>;
   gunfights: GunfightAnalysis;
   rating: MatchRatingAnalysis;
   mapControl: MapControlAnalysis;

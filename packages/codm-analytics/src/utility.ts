@@ -700,10 +700,30 @@ export function buildLoadoutMeta(
   replays: MatchReplayV1[],
   explicitIncludeBots?: boolean,
 ): UtilityLoadoutMeta {
-  const primaryCounts = new Map<number, { picks: number; kills: number }>();
-  const lethalCounts = new Map<number, { picks: number; kills: number }>();
-  const tacticalCounts = new Map<number, { picks: number; kills: number }>();
-  const perkCounts = new Map<number, { picks: number; kills: number }>();
+  const primaryCounts = new Map<string, { repId: number; name: string; category: string; picks: number; kills: number }>();
+  const lethalCounts = new Map<string, { repId: number; name: string; category: string; picks: number; kills: number }>();
+  const tacticalCounts = new Map<string, { repId: number; name: string; category: string; picks: number; kills: number }>();
+  const perkCounts = new Map<string, { repId: number; name: string; category: string; picks: number; kills: number }>();
+
+  const canonicalKey = (itemId: number) => {
+    const info = lookupWeapon(itemId);
+    const clean = info.name.trim().toLowerCase();
+    const isGeneric = clean.startsWith("#") || clean === "unknown" || /^unknown\s*#/.test(clean);
+    const key = isGeneric ? `id:${itemId}` : `${info.category.toLowerCase()}:${clean}`;
+    return { key, repId: itemId, name: info.name, category: info.category };
+  };
+  const bumpItem = (
+    target: Map<string, { repId: number; name: string; category: string; picks: number; kills: number }>,
+    itemId: number,
+    deltaPicks: number,
+    deltaKills: number,
+  ) => {
+    const c = canonicalKey(itemId);
+    const cur = target.get(c.key) ?? { repId: c.repId, name: c.name, category: c.category, picks: 0, kills: 0 };
+    cur.picks += deltaPicks;
+    cur.kills += deltaKills;
+    target.set(c.key, cur);
+  };
   const playerMap = new Map<string, PlayerLoadoutMetaSummary>();
   const playerWeaponKills = new Map<string, Map<number, number>>();
 
@@ -750,29 +770,22 @@ export function buildLoadoutMeta(
         summary.presets.push(preset);
       }
       if (preset.primaryId && preset.primaryId > 0) {
-        const key = `${replay.meta.replayHash}:${preset.playerId}:${preset.primaryId}`;
+        const cKey = canonicalKey(preset.primaryId).key;
+        const key = `${replay.meta.replayHash}:${preset.playerId}:${cKey}`;
         if (!seenPrimariesPerPlayer.has(key)) {
           seenPrimariesPerPlayer.add(key);
-          const cur = primaryCounts.get(preset.primaryId) ?? { picks: 0, kills: 0 };
-          cur.picks += 1;
-          primaryCounts.set(preset.primaryId, cur);
+          bumpItem(primaryCounts, preset.primaryId, 1, 0);
         }
       }
       if (preset.lethalId && preset.lethalId > 0) {
-        const cur = lethalCounts.get(preset.lethalId) ?? { picks: 0, kills: 0 };
-        cur.picks += 1;
-        lethalCounts.set(preset.lethalId, cur);
+        bumpItem(lethalCounts, preset.lethalId, 1, 0);
       }
       if (preset.tacticalId && preset.tacticalId > 0) {
-        const cur = tacticalCounts.get(preset.tacticalId) ?? { picks: 0, kills: 0 };
-        cur.picks += 1;
-        tacticalCounts.set(preset.tacticalId, cur);
+        bumpItem(tacticalCounts, preset.tacticalId, 1, 0);
       }
       for (const perkId of preset.perkIds) {
         if (perkId > 0) {
-          const cur = perkCounts.get(perkId) ?? { picks: 0, kills: 0 };
-          cur.picks += 1;
-          perkCounts.set(perkId, cur);
+          bumpItem(perkCounts, perkId, 1, 0);
         }
       }
     }
@@ -782,18 +795,13 @@ export function buildLoadoutMeta(
       const info = lookupWeapon(weaponId);
       const kind = classifyUtilityKind(weaponId);
       if (kind === "lethal") {
-        const cur = lethalCounts.get(weaponId) ?? { picks: 0, kills: 0 };
-        cur.kills += kills;
-        lethalCounts.set(weaponId, cur);
+        bumpItem(lethalCounts, weaponId, 0, kills);
       } else if (kind === "tactical" || kind === "smoke") {
-        const cur = tacticalCounts.get(weaponId) ?? { picks: 0, kills: 0 };
-        cur.kills += kills;
-        tacticalCounts.set(weaponId, cur);
+        bumpItem(tacticalCounts, weaponId, 0, kills);
       } else if (info.category !== "Melee" && info.category !== "Scorestreak" && info.category !== "Operator") {
-        const cur = primaryCounts.get(weaponId) ?? { picks: 0, kills: 0 };
-        cur.kills += kills;
-        if (cur.picks === 0) cur.picks += 1;
-        primaryCounts.set(weaponId, cur);
+        const c = canonicalKey(weaponId);
+        const existing = primaryCounts.get(c.key);
+        bumpItem(primaryCounts, weaponId, existing && existing.picks > 0 ? 0 : 1, kills);
       }
     }
 
@@ -801,8 +809,10 @@ export function buildLoadoutMeta(
     for (const p of activePlayers) {
       if (p.weaponLoadouts.length > 0) {
         for (const wid of p.weaponLoadouts) {
-          const cur = primaryCounts.get(wid);
-          if (!cur) primaryCounts.set(wid, { picks: 1, kills: 0 });
+          const c = canonicalKey(wid);
+          if (!primaryCounts.has(c.key)) {
+            bumpItem(primaryCounts, wid, 1, 0);
+          }
         }
       }
       void playerById;
@@ -827,20 +837,19 @@ export function buildLoadoutMeta(
     }
   }
 
-  const toList = (map: Map<number, { picks: number; kills: number }>): LoadoutMetaEntry[] => {
+  const toList = (
+    map: Map<string, { repId: number; name: string; category: string; picks: number; kills: number }>,
+  ): LoadoutMetaEntry[] => {
     const totalPicks = Array.from(map.values()).reduce((s, v) => s + Math.max(v.picks, 1), 0);
-    return Array.from(map.entries())
-      .map(([itemId, val]) => {
-        const info = lookupWeapon(itemId);
-        return {
-          itemId,
-          name: info.name,
-          category: info.category,
-          picks: val.picks,
-          kills: val.kills,
-          sharePct: totalPicks > 0 ? round2((Math.max(val.picks, 1) / totalPicks) * 100) : 0,
-        };
-      })
+    return Array.from(map.values())
+      .map((val) => ({
+        itemId: val.repId,
+        name: val.name,
+        category: val.category,
+        picks: val.picks,
+        kills: val.kills,
+        sharePct: totalPicks > 0 ? round2((Math.max(val.picks, 1) / totalPicks) * 100) : 0,
+      }))
       .sort((a, b) => b.kills - a.kills || b.picks - a.picks);
   };
 

@@ -302,8 +302,14 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
       setDetail((prev) =>
         prev ? { ...prev, replay: res.replay, summary: res.summary, povs: res.povs } : prev,
       );
-      const an = await fetchReplayAnalytics(replayId).catch(() => null);
+      const [an, dbRes, utRes] = await Promise.all([
+        fetchReplayAnalytics(replayId).catch(() => null),
+        fetchReplayDebrief(replayId).catch(() => null),
+        fetchReplayUtility(replayId).catch(() => null),
+      ]);
       if (an) setAnalytics(an);
+      if (dbRes?.debrief) setDebrief(dbRes.debrief);
+      if (utRes?.utility) setUtilityAnalysis(utRes.utility);
       invalidateClientCache("all");
       setShowMergeModal(false);
     } catch (err) {
@@ -326,8 +332,14 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
       setDetail((prev) =>
         prev ? { ...prev, replay: res.replay, summary: res.summary, povs: res.povs } : prev,
       );
-      const an = await fetchReplayAnalytics(replayId).catch(() => null);
+      const [an, dbRes, utRes] = await Promise.all([
+        fetchReplayAnalytics(replayId).catch(() => null),
+        fetchReplayDebrief(replayId).catch(() => null),
+        fetchReplayUtility(replayId).catch(() => null),
+      ]);
       if (an) setAnalytics(an);
+      if (dbRes?.debrief) setDebrief(dbRes.debrief);
+      if (utRes?.utility) setUtilityAnalysis(utRes.utility);
       invalidateClientCache("all");
       setShowMergeModal(false);
     } catch (err) {

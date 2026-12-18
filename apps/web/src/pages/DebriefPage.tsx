@@ -172,6 +172,8 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
   const [savingReview, setSavingReview] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
+  const selectedSessionKeyRef = useRef(selectedSessionKey);
+  selectedSessionKeyRef.current = selectedSessionKey;
   useGlobalLoadingIndicator("debrief-fetch", loading || refreshing);
 
   const loadSessionsAndDebrief = useCallback(
@@ -187,14 +189,15 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
         if (controller.signal.aborted) return;
         setSessions(sRes.sessions);
 
+        const curSession = selectedSessionKeyRef.current;
         const targetKey =
           explicitSessionKey && sRes.sessions.some((s) => s.sessionKey === explicitSessionKey)
             ? explicitSessionKey
-            : selectedSessionKey && sRes.sessions.some((s) => s.sessionKey === selectedSessionKey)
-              ? selectedSessionKey
+            : curSession && sRes.sessions.some((s) => s.sessionKey === curSession)
+              ? curSession
               : sRes.sessions[0]?.sessionKey ?? "";
 
-        if (targetKey !== selectedSessionKey) {
+        if (targetKey !== curSession) {
           setSelectedSessionKey(targetKey);
         }
 
@@ -216,7 +219,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
         }
       }
     },
-    [roomType, selectedSessionKey, focusPlayerId],
+    [roomType, focusPlayerId],
   );
 
   useEffect(() => {
@@ -357,9 +360,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
               aria-label="Focus perspective"
               value={focusPlayerId}
               onChange={(e) => {
-                const nextPid = e.target.value;
-                setFocusPlayerId(nextPid);
-                void loadSessionsAndDebrief(selectedSessionKey, nextPid);
+                setFocusPlayerId(e.target.value);
               }}
               className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
             >

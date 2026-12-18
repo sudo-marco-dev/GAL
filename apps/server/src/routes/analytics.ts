@@ -149,15 +149,18 @@ function mergeLoadoutMetaFromUtilities(
   const mergeEntries = (
     pickList: (u: UtilityAnalysis) => LoadoutMetaEntry[],
   ): LoadoutMetaEntry[] => {
-    const map = new Map<number, LoadoutMetaEntry>();
+    const map = new Map<string, LoadoutMetaEntry>();
     for (const item of analyses) {
       for (const entry of pickList(item.utility)) {
-        const cur = map.get(entry.itemId);
+        const clean = entry.name.trim().toLowerCase();
+        const isGeneric = clean.startsWith("#") || clean === "unknown" || /^unknown\s*#/.test(clean);
+        const key = isGeneric ? `id:${entry.itemId}` : `${entry.category.toLowerCase()}:${clean}`;
+        const cur = map.get(key);
         if (cur) {
           cur.picks += entry.picks;
           cur.kills += entry.kills;
         } else {
-          map.set(entry.itemId, { ...entry });
+          map.set(key, { ...entry });
         }
       }
     }
@@ -436,6 +439,17 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
         ? queryCachedSnapshots(db, sqlFilter).map((item) => {
             const povTeam: TeamId = item.summary.focusTeam ?? item.snapshot.focusTeam ?? 0;
             const rawObjectiveTicksByPlayer = new Map<string, number>();
+            if (item.snapshot.objectiveTicksByPlayer) {
+              for (const [pid, ticks] of Object.entries(item.snapshot.objectiveTicksByPlayer)) {
+                rawObjectiveTicksByPlayer.set(pid, ticks);
+              }
+            } else {
+              for (const sp of item.summary.players) {
+                if (sp.objectiveTicks !== undefined) {
+                  rawObjectiveTicksByPlayer.set(sp.id, sp.objectiveTicks);
+                }
+              }
+            }
             return {
               meta: {
                 id: item.summary.id,
@@ -953,8 +967,12 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
       .object({
         mapId: z.coerce.number().int().optional(),
         mode: z.enum(["hardpoint", "snd", "control", "training", "unknown"]).optional(),
+        roomType: z.enum(["custom", "ranked", "training", "all"]).optional(),
         scrimId: z.string().trim().min(1).optional(),
         teamTag: z.string().trim().min(1).optional(),
+        opponent: z.string().trim().min(1).optional(),
+        from: z.string().optional(),
+        to: z.string().optional(),
         includeBots: z
           .enum(["true", "false", "1", "0"])
           .optional()
@@ -962,13 +980,19 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
       })
       .parse(request.query);
 
-    const cacheKey = `${db.getMutationVersion()}|utility-meta|${JSON.stringify(q)}`;
+    const fromMs = parseTimestampFilter(q.from);
+    const toMs = parseTimestampFilter(q.to);
+    const cacheKey = `${db.getMutationVersion()}|utility-meta|${JSON.stringify({ ...q, fromMs, toMs })}`;
     return responseCache.getOrCompute(cacheKey, () => {
       const sqlFilter = {
         mapId: q.mapId,
         mode: q.mode,
+        roomType: q.roomType,
         scrimId: q.scrimId,
         teamTag: q.teamTag,
+        opponent: q.opponent,
+        fromMs,
+        toMs,
       };
 
       if (!q.includeBots) {
@@ -993,12 +1017,18 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
         timing: z.enum(["all", "first_15s", "mid", "last_15s"]).optional().default("all"),
         team: z.union([z.literal(0), z.literal(1), z.literal("all")]).optional().default("all"),
         teamTag: z.string().trim().min(1).optional(),
+        opponent: z.string().trim().min(1).optional(),
+        scrimId: z.string().trim().min(1).optional(),
+        from: z.string().optional(),
+        to: z.string().optional(),
         roomType: z.enum(["custom", "ranked", "training", "all"]).optional(),
         includeBots: z.boolean().optional(),
       })
       .parse(request.body ?? {});
 
-    const cacheKey = `${db.getMutationVersion()}|spawns|${JSON.stringify(body)}`;
+    const fromMs = parseTimestampFilter(body.from);
+    const toMs = parseTimestampFilter(body.to);
+    const cacheKey = `${db.getMutationVersion()}|spawns|${JSON.stringify({ ...body, fromMs, toMs })}`;
     return responseCache.getOrCompute(cacheKey, () => {
       const replays =
         body.replayIds && body.replayIds.length > 0
@@ -1010,6 +1040,10 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
                 mode: "hardpoint",
                 mapId: body.mapId,
                 teamTag: body.teamTag,
+                opponent: body.opponent,
+                scrimId: body.scrimId,
+                fromMs,
+                toMs,
                 roomType: body.roomType,
               })
               .map((r) => r.replay);
@@ -1028,7 +1062,12 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
     const q = z
       .object({
         opponentKey: z.string().trim().min(1).optional(),
+        opponent: z.string().trim().min(1).optional(),
         mapId: z.coerce.number().int().optional(),
+        mode: z.enum(["hardpoint", "snd", "control", "training", "unknown"]).optional(),
+        scrimId: z.string().trim().min(1).optional(),
+        from: z.string().optional(),
+        to: z.string().optional(),
         focusTeam: z.coerce.number().int().min(0).max(1).optional(),
         focusClanTag: z.string().trim().min(1).optional(),
         teamTag: z.string().trim().min(1).optional(),
@@ -1040,7 +1079,9 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
       })
       .parse(request.query);
 
-    const cacheKey = `${db.getMutationVersion()}|scouting|${JSON.stringify(q)}`;
+    const fromMs = parseTimestampFilter(q.from);
+    const toMs = parseTimestampFilter(q.to);
+    const cacheKey = `${db.getMutationVersion()}|scouting|${JSON.stringify({ ...q, fromMs, toMs })}`;
     return responseCache.getOrCompute(cacheKey, () => {
       const persp = db.getActivePerspective();
       const activeRoster =
@@ -1064,6 +1105,11 @@ export const analyticsRoutes: FastifyPluginAsync<AnalyticsRouteDeps> = async (fa
         .queryReplaysFull({
           includeTraining: false,
           mapId: q.mapId,
+          mode: q.mode,
+          scrimId: q.scrimId,
+          opponent: q.opponent,
+          fromMs,
+          toMs,
           teamTag: q.teamTag,
           roomType: q.roomType,
         })

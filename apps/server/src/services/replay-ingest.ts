@@ -70,6 +70,7 @@ export function buildReplaySummary(
       assists: p.stats.assists,
       score: p.stats.score,
       damage: p.stats.damage,
+      objectiveTicks: p.stats.objectiveTicks,
       ...(p.profile?.deviceModel ? { deviceModel: p.profile.deviceModel } : {}),
       ...(p.profile?.accountBind ? { accountBind: p.profile.accountBind } : {}),
       ...(p.profile?.mpRankPoints !== undefined ? { mpRankPoints: p.profile.mpRankPoints } : {}),

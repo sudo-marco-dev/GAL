@@ -238,7 +238,16 @@ export const mapsRoutes: FastifyPluginAsync<MapsRouteDeps> = async (fastify, opt
     return cloudsCache;
   };
 
+  const defaultRepoDataDir = path.resolve(TOOLS_MAPS_DIR, "../../data");
   const syncUserPointsFile = () => {
+    // Skip tracked fixture file sync under tests, :memory:, or isolated temp test dirs
+    if (
+      process.env.VITEST ||
+      process.env.NODE_ENV === "test" ||
+      path.resolve(dataDir) !== defaultRepoDataDir
+    ) {
+      return;
+    }
     try {
       const all = db.listJsonSettingsByPrefix<MapPointGeometryRecord>("map_point_geometry:");
       const out: Record<string, MapPointGeometryRecord> = {};

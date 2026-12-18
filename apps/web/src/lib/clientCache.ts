@@ -173,6 +173,15 @@ export function invalidateClientCache(scope: "replays" | "analytics" | "all" = "
   } catch {
     // ignore
   }
+  if (scope === "all" || scope === "replays") {
+    void openReplayIdb()
+      .then((db: IDBDatabase | null) => {
+        if (!db) return;
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).clear();
+      })
+      .catch(() => {});
+  }
 }
 
 export async function clearReplayIdbCache(): Promise<void> {

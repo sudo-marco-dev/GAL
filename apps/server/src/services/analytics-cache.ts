@@ -78,6 +78,9 @@ export function computeReplayAnalyticsSnapshot(replay: MatchReplayV1): CachedRep
     hasHuman: hasHumanPlayer(replay),
     includeBots,
     focusTeam,
+    objectiveTicksByPlayer: Object.fromEntries(
+      replay.players.map((p) => [p.id, p.stats.objectiveTicks]),
+    ),
     gunfights,
     coaching,
     rating,

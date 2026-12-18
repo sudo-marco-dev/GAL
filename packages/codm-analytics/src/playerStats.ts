@@ -1134,11 +1134,17 @@ export function analyzePlayerProfile(
   const focusSlice = computeSliceForPlayer(focusPlayerId, filtered);
 
   // Team Ranks & Standouts (require >=3 players with >=3 maps in the filtered pool)
+  // Scope peers strictly to teammates on focusPlayer's side when present
   const peerIds = Array.from(
     new Set(
-      filtered.flatMap((entry) =>
-        entry.replay.players.filter((p) => !p.isSpectator && !p.isBot).map((p) => p.id),
-      ),
+      filtered.flatMap((entry) => {
+        const focusPl = entry.replay.players.find(
+          (pl) => !pl.isSpectator && pl.id === focusPlayerId,
+        );
+        return entry.replay.players
+          .filter((p) => !p.isSpectator && !p.isBot && (!focusPl || p.team === focusPl.team))
+          .map((p) => p.id);
+      }),
     ),
   );
   const peerSlices = peerIds
@@ -1159,12 +1165,27 @@ export function analyzePlayerProfile(
       { id: "rating", label: "Rating", hiBetter: true, get: (s) => s.rating, fmt: (v) => v.toFixed(2) },
       { id: "kpm", label: "Kills / map", hiBetter: true, get: (s) => s.killsPerMap, fmt: (v) => v.toFixed(1) },
       { id: "tr", label: "Trades / map", hiBetter: true, get: (s) => s.tradesPerMap, fmt: (v) => v.toFixed(1) },
+      { id: "tradesPerMap", label: "Trades / map", hiBetter: true, get: (s) => s.tradesPerMap, fmt: (v) => v.toFixed(1) },
       {
         id: "dmg",
         label: "Share of team damage",
         hiBetter: true,
         get: (s) => (s.shareOfTeamDamagePct > 0 ? s.shareOfTeamDamagePct : null),
         fmt: (v) => `${Math.round(v)}%`,
+      },
+      {
+        id: "dmgPerMap",
+        label: "Dmg / map",
+        hiBetter: true,
+        get: (s) => (s.dmgPerMap > 0 ? s.dmgPerMap : null),
+        fmt: (v) => `${Math.round(v)}`,
+      },
+      {
+        id: "headshotPct",
+        label: "Headshot %",
+        hiBetter: true,
+        get: (s) => (s.shotsHit >= 10 ? s.headshotPct : null),
+        fmt: (v) => `${v.toFixed(1)}%`,
       },
       {
         id: "iso",
@@ -1749,7 +1770,8 @@ export function analyzePlayerProfile(
     const bundle = getBundle(entry);
     const pm = bundle.gunfights.players.find((gp) => gp.playerId === focusPlayerId);
     if (!pm) continue;
-    const isoDate = new Date(entry.recordedAt || Date.now()).toISOString().slice(0, 10);
+    const d = new Date(entry.recordedAt || Date.now());
+    const isoDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const day = sessionByDate.get(isoDate) ?? {
       kills: 0,
       deaths: 0,

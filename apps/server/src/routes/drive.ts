@@ -85,6 +85,20 @@ export const driveRoutes: FastifyPluginAsync<DriveRouteDeps> = async (fastify, o
   fastify.post("/api/drive/import-local", async (request, reply) => {
     const body = importLocalBodySchema.parse(request.body);
     const targetDir = body.dir ? path.resolve(body.dir) : path.resolve(samplesDir);
+    const extraRoots = (process.env.GAL_ALLOWED_IMPORT_DIRS ?? "")
+      .split(/[;,]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const allowedRoots = [path.resolve(samplesDir), path.resolve(dataDir), ...extraRoots.map((r) => path.resolve(r))];
+    const isAllowed = allowedRoots.some((root) => {
+      const rel = path.relative(root, targetDir);
+      return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    });
+    if (!isAllowed) {
+      return reply.code(403).send({
+        error: `Directory is outside allowed import roots (samples/, data/, or GAL_ALLOWED_IMPORT_DIRS): ${targetDir}`,
+      });
+    }
     const scrimId = body.scrimId ?? null;
 
     if (scrimId && !db.getScrimById(scrimId)) {

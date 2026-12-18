@@ -1784,4 +1784,115 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
     const usHeader = await screen.findByText("Us (Team 2)");
     expect(usHeader.className).toContain("text-teal-400");
   });
+
+  it("settles StatsPage loading bar on Player Profile and avoids double-fetching my-stats on mount", async () => {
+    let myStatsCalls = 0;
+    const summary = makeSummary();
+    mockFetchJson({
+      "GET /api/scrims": () => ({ scrims: [] }),
+      "GET /api/replays": () => ({ replays: [summary] }),
+      "GET /api/maps": () => ({ maps: [], calibrations: [] }),
+      "GET /api/teams": () => ({ teams: [], rosters: [], perspective: { playerId: null, rosterId: null } }),
+      "GET /api/analytics/overview": () => ({
+        matchCount: 1,
+        wins: 1,
+        losses: 0,
+        draws: 0,
+        winRate: 100,
+        avgKd: 1.8,
+        avgRating: 1.2,
+        includeTraining: false,
+        includeBots: false,
+        roomCounts: { custom: 1, ranked: 0, training: 0, all: 1 },
+        modeBreakdown: [],
+        mapBreakdown: [],
+        zoneBreakdown: [],
+        players: [],
+      }),
+      "GET /api/analytics/my-stats": () => {
+        myStatsCalls += 1;
+        return {
+          profile: {
+            focusPlayerId: "p1",
+            focusIgn: "AlphaOne",
+            availablePlayers: [{ playerId: "p1", ign: "AlphaOne", matches: 1, povMatches: 1, wins: 1 }],
+            totals: {
+              maps: 1, wins: 1, losses: 0, draws: 0, winRatePct: 100, kills: 18, deaths: 10, kd: 1.8, assists: 5,
+              rating: 1.2, ratingFactors: { kills: 1.1, dmg: 1.1, surv: 1.0, assists: 1.0, trades: 1.0, obj: 1.0, open: 1.0, util: 1.0, rot: 1.0 },
+              killsPerMap: 18, teamKillSharePct: 30, trades: 3, tradesPerMap: 3, shotsHit: 60, shotsHitPerMap: 60,
+              headshots: 12, headshotPct: 20, damage: 2150, weaponDamage: 2000, dmgPerMap: 2150, dmgPerHpMap: 2150,
+              dmgPerKill: 119, shareOfTeamDamagePct: 28, avgAliveSecPerLife: 24,
+            },
+            teamRanks: {},
+            standouts: { ready: false, minMaps: 5, strengths: [], toWorkOn: [], note: "" },
+            youVsLobbies: { mapsCompared: 1, biggestGap: null, ahead: null, rows: [] },
+            hardpointFunnel: null,
+            roundModesFunnel: null,
+            mapSeries: [],
+            byMode: [],
+            byMap: [],
+            weaponsAndEquipment: {
+              categoryBars: [],
+              perWeaponTable: [],
+              lethalSummary: { throwsPerMap: 0, directPct: 0, pressurePct: 0, voidPct: 0, kills: 0 },
+              tacticalSummary: { throwsPerMap: 0, directPct: 0, pressurePct: 0, voidPct: 0, stops: 0 },
+              utilityItemTable: [],
+              trophyStopsTotal: 0,
+            },
+            skillsAndStreaks: {
+              skillUsesPerMap: 0,
+              skillActivations: 0,
+              killsPerSkillUse: 0,
+              skillKills: 0,
+              usefulSkillPct: 0,
+              streaksPerMap: 0,
+              streakActivations: 0,
+              streakKills: 0,
+              noGunDeathPct: 0,
+              noGunCount: 0,
+              noGunBreakdown: [],
+            },
+            fights: {
+              shareOfTeamDamagePct: 28,
+              dmgPerHpMap: 2150,
+              dmgPerKill: 119,
+              caughtSprintingPct: 0,
+              lobbySprintPct: 0,
+              diedAlonePct: 0,
+              lobbyIsoPct: 0,
+              duels: {
+                "<10m": { wins: 0, losses: 0 },
+                "10-25m": { wins: 0, losses: 0 },
+                ">25m": { wins: 0, losses: 0 },
+              },
+            },
+            progression: {
+              metricKey: "match_rating",
+              label: "Match Rating",
+              unit: "",
+              comparator: "gte",
+              kind: "none",
+              objectiveTitle: null,
+              targetValue: null,
+              beforeAvg: null,
+              afterAvg: null,
+              beforeCount: 0,
+              afterCount: 0,
+              confidence: "first_lead",
+              points: [],
+            },
+            formOverTime: { ready: false, sessions: [], mentalSplits: [] },
+            spotMap: null,
+          },
+        };
+      },
+    });
+
+    render(<StatsPage />);
+    expect(await screen.findByRole("heading", { name: /My Stats · AlphaOne/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByLabelText(/Loading analytics/i)).not.toBeInTheDocument();
+    });
+    expect(myStatsCalls).toBe(1);
+  });
 });

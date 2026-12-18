@@ -50,8 +50,11 @@ export const DevelopmentPage: React.FC = () => {
   const [targetValue, setTargetValue] = useState<string>("30");
   const [scopeMode, setScopeMode] = useState<"all" | "hardpoint" | "snd" | "control">("all");
 
-  // Mental check-in state
-  const [loggedDate, setLoggedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  // Mental check-in state (local calendar YYYY-MM-DD to align with <input type="date">)
+  const [loggedDate, setLoggedDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
   const [energy, setEnergy] = useState(7);
   const [sleep, setSleep] = useState(7);
   const [stress, setStress] = useState(4);
@@ -115,6 +118,8 @@ export const DevelopmentPage: React.FC = () => {
       setObjTitle("");
       setStatusMsg("Created personal objective (evaluated automatically against your last 5 maps).");
       await loadAll();
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to create objective");
     } finally {
       setSubmittingObj(false);
     }
@@ -135,6 +140,8 @@ export const DevelopmentPage: React.FC = () => {
       setMentalNotes("");
       setStatusMsg(`Saved Mental Check-in for ${loggedDate}.`);
       await loadAll();
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to save mental check-in");
     } finally {
       setSavingMental(false);
     }

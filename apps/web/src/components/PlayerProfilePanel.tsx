@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   OBJECTIVE_METRIC_DEFS,
   applyAffine,
+  projectWithSmoothWarp,
   type AffineMatrix,
   type ObjectiveMetricKey,
   type PlayerProfileAnalysis,
@@ -78,9 +79,14 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
   const [spotBgDims, setSpotBgDims] = useState<{ w: number; h: number }>({ w: 2000, h: 2000 });
 
   const abortRef = useRef<AbortController | null>(null);
+  const skipNextPlayerFetchRef = useRef<string | null>(null);
   useGlobalLoadingIndicator("my-stats-fetch", loading || refreshing);
 
   const loadStats = useCallback(async () => {
+    if (skipNextPlayerFetchRef.current && skipNextPlayerFetchRef.current === playerId) {
+      skipNextPlayerFetchRef.current = null;
+      return;
+    }
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -105,6 +111,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
       if (controller.signal.aborted) return;
       setProfile(res.profile);
       if (!playerId && res.profile.focusPlayerId) {
+        skipNextPlayerFetchRef.current = res.profile.focusPlayerId;
         setPlayerId(res.profile.focusPlayerId);
       }
     } catch (err) {
@@ -220,8 +227,14 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
     const scale = Math.min(cw / mapW, ch / mapH);
     const ox = (cw - mapW * scale) / 2;
     const oy = (ch - mapH * scale) / 2;
+    const spotWarpAnchors = spotCatalogMap?.calibration?.transform?.useLocalWarp
+      ? spotCatalogMap.calibration.transform.smoothWarpAnchors
+      : undefined;
     const toCanvas = (wx: number, wz: number) => {
-      const p = applyAffine(spotMatrix, wx, wz);
+      const p =
+        spotWarpAnchors && spotWarpAnchors.length > 0
+          ? projectWithSmoothWarp(spotMatrix, spotWarpAnchors, wx, wz)
+          : applyAffine(spotMatrix, wx, wz);
       return { cx: p.x * scale + ox, cy: p.y * scale + oy };
     };
 

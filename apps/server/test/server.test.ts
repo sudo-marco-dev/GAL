@@ -1385,6 +1385,15 @@ describe("@codm/server API", () => {
     const listRes = await app.inject({ method: "GET", url: "/api/replays?includeTraining=true" });
     expect(listRes.statusCode).toBe(200);
     expect(listRes.json().replays).toHaveLength(1);
+
+    // Reject import-local directories outside samples/ and data/ (AUD-011)
+    const outsideDir = os.tmpdir();
+    const blockedRes = await app.inject({
+      method: "POST",
+      url: "/api/drive/import-local",
+      payload: { dir: outsideDir },
+    });
+    expect(blockedRes.statusCode).toBe(403);
   });
 
   it("stores .crep columnar files with empty parsed_json, bulk-parses in parallel, and serves fast debrief/sessions", async () => {

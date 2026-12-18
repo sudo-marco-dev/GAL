@@ -357,6 +357,21 @@ export const StatsPage: React.FC = () => {
           if (equivalentIds && !equivalentIds.has(r.mapId)) return false;
           if (appliedFilters.mode && r.mode !== appliedFilters.mode) return false;
           if (appliedFilters.scrimId && r.scrimId !== appliedFilters.scrimId) return false;
+          if (appliedFilters.opponent.trim()) {
+            const qOpp = appliedFilters.opponent.trim().toLowerCase();
+            const scrim = scrims.find((s) => s.id === r.scrimId);
+            if (!scrim?.opponent || !scrim.opponent.toLowerCase().includes(qOpp)) {
+              return false;
+            }
+          }
+          if (appliedFilters.fromDate) {
+            const fromMs = new Date(`${appliedFilters.fromDate}T00:00:00`).getTime();
+            if (Number.isFinite(fromMs) && r.recordedAt < fromMs) return false;
+          }
+          if (appliedFilters.toDate) {
+            const toMs = new Date(`${appliedFilters.toDate}T23:59:59.999`).getTime();
+            if (Number.isFinite(toMs) && r.recordedAt > toMs) return false;
+          }
           return true;
         })
         .map((r) => r.id);
@@ -398,16 +413,23 @@ export const StatsPage: React.FC = () => {
         setLoadingHeatmap(false);
       }
     }
-  }, [appliedHeatmap, replays, appliedFilters]);
+  }, [appliedHeatmap, replays, appliedFilters, scrims]);
 
   useEffect(() => {
+    if (subTab !== "overview") {
+      setLoadingHeatmap(false);
+      return;
+    }
     runHeatmap();
     return () => heatmapAbortRef.current?.abort();
-  }, [runHeatmap]);
+  }, [subTab, runHeatmap]);
+
+  const selectedOpponentKeyRef = useRef(selectedOpponentKey);
+  selectedOpponentKeyRef.current = selectedOpponentKey;
 
   // Load v2 sub-tabs cleanly on demand with L1 cache
   useEffect(() => {
-    if (subTab === "overview") {
+    if (subTab === "overview" || subTab === "profile") {
       setLoadingSubTab(false);
       return;
     }
@@ -432,8 +454,12 @@ export const StatsPage: React.FC = () => {
       fetchUtilityMetaOverview({
         mapId: appliedFilters.mapId ? Number(appliedFilters.mapId) : undefined,
         mode: (appliedFilters.mode as GameMode) || undefined,
+        roomType: appliedFilters.roomType,
         scrimId: appliedFilters.scrimId || undefined,
         teamTag: appliedFilters.teamTag || undefined,
+        opponent: appliedFilters.opponent.trim() || undefined,
+        from: appliedFilters.fromDate || undefined,
+        to: appliedFilters.toDate || undefined,
         includeBots: appliedFilters.includeBots || undefined,
         signal: controller.signal,
       })
@@ -461,6 +487,10 @@ export const StatsPage: React.FC = () => {
           hillIndex: appliedSpawn.hillFilter ? Number(appliedSpawn.hillFilter) : undefined,
           timing: appliedSpawn.timing,
           teamTag: appliedFilters.teamTag || undefined,
+          opponent: appliedFilters.opponent.trim() || undefined,
+          scrimId: appliedFilters.scrimId || undefined,
+          from: appliedFilters.fromDate || undefined,
+          to: appliedFilters.toDate || undefined,
           roomType: appliedFilters.roomType,
           includeBots: appliedFilters.includeBots || undefined,
         },
@@ -484,13 +514,18 @@ export const StatsPage: React.FC = () => {
       const cached = getMemoryCache<ScoutingAnalysis>(scoutKey);
       if (cached) {
         setScouting(cached);
-        if (!selectedOpponentKey && cached.opponents[0]) {
+        if (!selectedOpponentKeyRef.current && cached.opponents[0]) {
           setSelectedOpponentKey(cached.opponents[0].opponentKey);
         }
       }
 
       fetchScouting({
         mapId: appliedFilters.mapId ? Number(appliedFilters.mapId) : undefined,
+        mode: (appliedFilters.mode as GameMode) || undefined,
+        scrimId: appliedFilters.scrimId || undefined,
+        opponent: appliedFilters.opponent.trim() || undefined,
+        from: appliedFilters.fromDate || undefined,
+        to: appliedFilters.toDate || undefined,
         teamTag: appliedFilters.teamTag || undefined,
         roomType: appliedFilters.roomType,
         includeBots: appliedFilters.includeBots || undefined,
@@ -500,7 +535,7 @@ export const StatsPage: React.FC = () => {
           if (controller.signal.aborted) return;
           setScouting(res);
           setMemoryCache(scoutKey, res);
-          if (!selectedOpponentKey && res.opponents[0]) {
+          if (!selectedOpponentKeyRef.current && res.opponents[0]) {
             setSelectedOpponentKey(res.opponents[0].opponentKey);
           }
         })
@@ -514,7 +549,7 @@ export const StatsPage: React.FC = () => {
     }
 
     return () => controller.abort();
-  }, [subTab, appliedFilters, appliedHeatmap.mapId, appliedSpawn, selectedOpponentKey]);
+  }, [subTab, appliedFilters, appliedHeatmap.mapId, appliedSpawn]);
 
   const activeCatalogMap = useMemo(() => {
     const idNum = Number(appliedHeatmap.mapId || draftHeatmap.mapId);

@@ -982,6 +982,41 @@ export function decodeCoreV1(
                 }
                 if (bestEid !== null) {
                   c3SlotToEid.set(rec.slot, bestEid);
+                  const syntheticEid = 9999 + rec.slot;
+                  if (syntheticEid !== bestEid) {
+                    const synLatest = latestPosM.get(syntheticEid);
+                    if (synLatest && !latestPosM.has(bestEid)) {
+                      latestPosM.set(bestEid, synLatest);
+                    }
+                    latestPosM.delete(syntheticEid);
+                    deadAtMsByEid.delete(syntheticEid);
+
+                    const synPos = rawPosTrackByEid.get(syntheticEid);
+                    if (synPos && synPos.length > 0) {
+                      const dest = rawPosTrackByEid.get(bestEid) ?? [];
+                      const mergedPos = [...synPos, ...dest].sort((a, b) => a[0] - b[0]);
+                      rawPosTrackByEid.set(bestEid, mergedPos);
+                      rawPosTrackByEid.delete(syntheticEid);
+                    }
+
+                    const synView = rawViewTrackByEid.get(syntheticEid);
+                    if (synView && synView.length > 0) {
+                      const dest = rawViewTrackByEid.get(bestEid) ?? [];
+                      const mergedView = [...synView, ...dest].sort((a, b) => a[0] - b[0]);
+                      rawViewTrackByEid.set(bestEid, mergedView);
+                      rawViewTrackByEid.delete(syntheticEid);
+                    }
+
+                    for (const bucketMap of bucketPosUpdates.values()) {
+                      const synUpd = bucketMap.get(syntheticEid);
+                      if (synUpd) {
+                        if (!bucketMap.has(bestEid)) {
+                          bucketMap.set(bestEid, { ...synUpd, eid: bestEid });
+                        }
+                        bucketMap.delete(syntheticEid);
+                      }
+                    }
+                  }
                 }
               }
             } else {
@@ -2141,6 +2176,14 @@ export function decodeCoreV1(
   // S&D rounds annotation (atkTeam via bomb carrier initial f2.6 team & scoreLimit - 1 swap)
   let rounds: RoundSegment[] = [];
   if (mode === "snd") {
+    if (sndActive !== null && (durationMs > sndActive.startMs || sndActive.carrierEids.length > 0 || sndActive.planted)) {
+      sndActive.endMs = Math.max(sndActive.startMs, durationMs);
+      if (!sndActive.outcome) {
+        sndActive.outcome = sndActive.planted ? "Bomb Planted" : "In Progress";
+      }
+      sndRounds.push(sndActive);
+      sndActive = null;
+    }
     const swapAfter = propScoreLimit > 1 ? propScoreLimit - 1 : 8;
     let firstHalfAtkTeam: TeamId = 0;
     for (let otherIdx = 0; otherIdx < sndRounds.length; otherIdx++) {

@@ -766,6 +766,23 @@ describe("@codm/replay-parser", () => {
       expect(ctrlParsed.controlLives?.some((l) => l.lives[0] === 24 && l.lives[1] === 22)).toBe(true);
       expect(ctrlParsed.rounds[0]?.outcome).toBe("Zones Captured");
       expect(ctrlParsed.events.filter((e) => e.type === "zone_capture").length).toBe(2);
+
+      // Truncated S&D replay ending mid-round must finalize active round cleanly at durationMs
+      const sndEofBuf = buildSyntheticReplay({
+        mapId: 268500997,
+        modeEnum: 5,
+        playlistTag: 200101,
+        chunks: [
+          { idx: 0, tsSec: 20, payload: wrapBatch([makeSub10([[0x0101, 120]])]) },
+          { idx: 1, tsSec: 38, payload: wrapBatch([makeSub10([[0x0101, 102]])]) },
+        ],
+        finalTsSec: 45,
+      });
+      const sndEofParsed = parseReplay(sndEofBuf);
+      expect(sndEofParsed.meta.mode).toBe("snd");
+      expect(sndEofParsed.rounds).toHaveLength(1);
+      expect(sndEofParsed.rounds[0].startMs).toBe(20000);
+      expect(sndEofParsed.rounds[0].endMs).toBe(45000);
     });
 
     it.skipIf(!HAS_SAMPLES)(

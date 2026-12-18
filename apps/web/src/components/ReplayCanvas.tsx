@@ -2527,6 +2527,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    e.currentTarget.setPointerCapture?.(e.pointerId);
     const pt = clientToLogical(e.clientX, e.clientY);
     if (alignOpen && editZonesMode && drawTool === "select") {
       const { scale, offsetX, offsetY } = getViewportTransform(
@@ -2657,6 +2658,9 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   };
 
   const handlePointerUp = async (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    }
     const inter = interactionRef.current;
     interactionRef.current = { kind: "none" };
 
@@ -2919,6 +2923,18 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onPointerCancel={(e) => {
+            if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+              e.currentTarget.releasePointerCapture?.(e.pointerId);
+            }
+            interactionRef.current = { kind: "none" };
+            setDraftPointsPx([]);
+          }}
+          onPointerLeave={() => {
+            if (interactionRef.current.kind !== "none" && interactionRef.current.kind !== "draw") {
+              interactionRef.current = { kind: "none" };
+            }
+          }}
           className={`w-full h-full block select-none ${
             drawTool === "eraser"
               ? "cursor-cell"
@@ -3515,7 +3531,10 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
             setAlignOpacity(0.92);
             setAlignContrast(1.08);
             setAlignMirrorX(false);
+            setAlignMirrorY(false);
             setMirrorReplayX(false);
+            setFlipReplayY(false);
+            setMapRotationSteps(0);
           }}
           onSave={handleSaveAlign}
           onClose={() => {

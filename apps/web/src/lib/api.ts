@@ -248,10 +248,10 @@ export interface MapCalibrationRecord {
 }
 
 export type AnnotationGeometry =
-  | { type: "polyline" | "polygon" | "stroke"; points: WorldPoint2D[] }
-  | { type: "arrow" | "line"; from: WorldPoint2D; to: WorldPoint2D }
-  | { type: "circle"; center: WorldPoint2D; radiusM: number }
-  | { type: "pin"; point: WorldPoint2D };
+  | { type: "polyline" | "polygon" | "stroke"; points: WorldPoint2D[]; color?: string }
+  | { type: "arrow" | "line"; from: WorldPoint2D; to: WorldPoint2D; color?: string }
+  | { type: "circle"; center: WorldPoint2D; radiusM: number; color?: string }
+  | { type: "pin"; point: WorldPoint2D; color?: string };
 
 export interface AnnotationRecord {
   id: string;
@@ -1098,8 +1098,12 @@ export async function fetchReplayUtility(
 export async function fetchUtilityMetaOverview(params?: {
   mapId?: number;
   mode?: GameMode;
+  roomType?: "custom" | "ranked" | "training" | "all";
   scrimId?: string;
   teamTag?: string;
+  opponent?: string;
+  from?: string;
+  to?: string;
   includeBots?: boolean;
   signal?: AbortSignal;
 }): Promise<MultiMatchUtilitySummary> {
@@ -1116,6 +1120,10 @@ export async function fetchHardpointSpawns(
     timing?: SpawnTimingBucket;
     team?: TeamId | "all";
     teamTag?: string;
+    opponent?: string;
+    scrimId?: string;
+    from?: string;
+    to?: string;
     roomType?: "custom" | "ranked" | "training" | "all";
     includeBots?: boolean;
   },
@@ -1131,7 +1139,12 @@ export async function fetchHardpointSpawns(
 
 export async function fetchScouting(params?: {
   opponentKey?: string;
+  opponent?: string;
   mapId?: number;
+  mode?: GameMode;
+  scrimId?: string;
+  from?: string;
+  to?: string;
   focusTeam?: TeamId;
   focusClanTag?: string;
   teamTag?: string;
