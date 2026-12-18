@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { MatchDebrief, UtilityAnalysis } from "@codm/analytics";
 import { getTacticalMapById } from "@codm/maps";
 import { lookupWeapon, type MatchReplayV1, type TeamId } from "@codm/replay-parser";
@@ -41,6 +42,12 @@ import {
   TeamBriefOverviewPanel,
   TeamSideSwitcher,
 } from "../components/TeamRosterDebriefSection";
+import {
+  buildPdfDocumentTitle,
+  DebriefPrintReport,
+  triggerDebriefPdfPrint,
+  type PdfReportPreset,
+} from "../components/DebriefPrintReport";
 import { BroadcastTopBar } from "../components/broadcast/BroadcastTopBar";
 import {
   buildBroadcastHudIndex,
@@ -114,6 +121,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [swapTeams, setSwapTeams] = useState(false);
   const [debriefSide, setDebriefSide] = useState<"us" | "opponent">("us");
+  const [pdfPreset, setPdfPreset] = useState<PdfReportPreset>("full");
 
   const [timeMs, setTimeMs] = useState<number>(initialTimeMs);
   const [viewMode, setViewMode] = useState<ReplayViewMode>(initialViewMode);
@@ -1659,7 +1667,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
 
       {/* VIEW 2: FULL-WIDTH MATCH ANALYSIS & DEBRIEF */}
       {viewMode === "analysis" && (
-        <div className="space-y-4">
+        <div className={debrief ? "has-print-report" : ""}>
+        <div className="print-screen-view space-y-4">
           {analyticsLoading && !debrief ? (
             <div className="rounded-lg border border-white/10 bg-[#12161d] p-6 space-y-4">
               <div className="flex items-center gap-2 text-xs font-medium text-teal-300">
@@ -1720,11 +1729,43 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => window.print()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-white/25"
+                    onClick={() => {
+                      flushSync(() => setPdfPreset("one_page"));
+                      triggerDebriefPdfPrint(
+                        buildPdfDocumentTitle({
+                          preset: "one_page",
+                          kind: "match",
+                          label: `${debrief.mapName}-${debrief.mode}`,
+                          team: debrief.focusTeamLabel,
+                          opp: debrief.opponentTeamLabel,
+                        }),
+                      );
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25"
+                    title="Compressed 1-page A4 summary sheet with player roles and top Pros/Cons"
                   >
-                    <Printer className="w-3.5 h-3.5" />
-                    Print
+                    <Printer className="w-3.5 h-3.5 text-teal-300" />
+                    1-Page PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      flushSync(() => setPdfPreset("full"));
+                      triggerDebriefPdfPrint(
+                        buildPdfDocumentTitle({
+                          preset: "full",
+                          kind: "match",
+                          label: `${debrief.mapName}-${debrief.mode}`,
+                          team: debrief.focusTeamLabel,
+                          opp: debrief.opponentTeamLabel,
+                        }),
+                      );
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-teal-500/40"
+                    title="Full compressed match report with leaderboard, utility, and complete roster drills"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-teal-400" />
+                    Full PDF
                   </button>
                 </div>
               </div>
@@ -2085,6 +2126,15 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               )}
             </>
           )}
+        </div>
+        {debrief && (
+          <DebriefPrintReport
+            preset={pdfPreset}
+            kind="match"
+            matchDebrief={debrief}
+            utilityAnalysis={utilityAnalysis}
+          />
+        )}
         </div>
       )}
     </div>

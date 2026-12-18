@@ -2157,25 +2157,46 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
       },
     });
 
-    render(<DebriefPage onOpenReplay={onOpenReplay} />);
+    const { container } = render(<DebriefPage onOpenReplay={onOpenReplay} />);
     await waitFor(() => {
-      expect(screen.getByText(/AE 2–0 over BRV/i)).toBeInTheDocument();
-      expect(screen.getByText("AE Star")).toBeInTheDocument();
-      expect(screen.getByText("AE Leaky")).toBeInTheDocument();
-      expect(screen.getByText(/High isolated untraded deaths \(52%\)/i)).toBeInTheDocument();
-      expect(screen.getByText(/Rotated faster than BRV on 70% of hills/i)).toBeInTheDocument();
+      const screenView = within(container.querySelector(".print-screen-view") as HTMLElement);
+      expect(screenView.getByText(/AE 2–0 over BRV/i)).toBeInTheDocument();
+      expect(screenView.getByText("AE Star")).toBeInTheDocument();
+      expect(screenView.getByText("AE Leaky")).toBeInTheDocument();
+      expect(screenView.getByText(/High isolated untraded deaths \(52%\)/i)).toBeInTheDocument();
+      expect(screenView.getByText(/Rotated faster than BRV on 70% of hills/i)).toBeInTheDocument();
     });
 
     // Clicking clip jump button on an individual player card jumps straight to replay timestamp
-    fireEvent.click(screen.getByRole("button", { name: "0:42" }));
+    const screenView = within(container.querySelector(".print-screen-view") as HTMLElement);
+    fireEvent.click(screenView.getByRole("button", { name: "0:42" }));
     expect(onOpenReplay).toHaveBeenCalledWith("r1", 42000);
 
     // Flip perspective to Opponent squad cleanly
-    fireEvent.click(screen.getByRole("button", { name: /Flip/i }));
+    fireEvent.click(screenView.getByRole("button", { name: /Flip/i }));
     await waitFor(() => {
       expect(requestedSides).toContain("opponent");
-      expect(screen.getByText(/BRV trailed 0–2 vs AE/i)).toBeInTheDocument();
-      expect(screen.getByText("BRV Lead")).toBeInTheDocument();
+      const sv = within(container.querySelector(".print-screen-view") as HTMLElement);
+      expect(sv.getByText(/BRV trailed 0–2 vs AE/i)).toBeInTheDocument();
+      expect(sv.getByText("BRV Lead")).toBeInTheDocument();
     });
+
+    // Dedicated PDF report presets (1-Page PDF vs Full PDF)
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
+    try {
+      fireEvent.click(screenView.getByRole("button", { name: /1-Page PDF/i }));
+      expect(printSpy).toHaveBeenCalledTimes(1);
+      const report1Page = within(container.querySelector(".print-report-sheet") as HTMLElement);
+      expect(report1Page.getByText(/1-PAGE EXECUTIVE SCRIM SHEET/i)).toBeInTheDocument();
+      expect(report1Page.getByText("SLAYER")).toBeInTheDocument();
+
+      fireEvent.click(screenView.getByRole("button", { name: /Full PDF/i }));
+      expect(printSpy).toHaveBeenCalledTimes(2);
+      const reportFull = within(container.querySelector(".print-report-sheet") as HTMLElement);
+      expect(reportFull.getByText(/COMPREHENSIVE SCRIM & MATCH DEBRIEF/i)).toBeInTheDocument();
+      expect(reportFull.getAllByText(/Cons & Focus Next Drills/i).length).toBeGreaterThan(0);
+    } finally {
+      printSpy.mockRestore();
+    }
   });
 });

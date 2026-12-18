@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   AlertTriangle,
   Award,
@@ -37,6 +38,12 @@ import {
   TeamBriefOverviewPanel,
   TeamSideSwitcher,
 } from "../components/TeamRosterDebriefSection";
+import {
+  buildPdfDocumentTitle,
+  DebriefPrintReport,
+  triggerDebriefPdfPrint,
+  type PdfReportPreset,
+} from "../components/DebriefPrintReport";
 import { formatModeLabel } from "../lib/telemetry";
 
 export interface DebriefPageProps {
@@ -157,6 +164,12 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
   const [sessions, setSessions] = useState<DebriefSessionItem[]>([]);
   const [selectedSessionKey, setSelectedSessionKey] = useState<string>("");
   const [focusPlayerId, setFocusPlayerId] = useState<string>("");
+  const [pdfPreset, setPdfPreset] = useState<PdfReportPreset>(() =>
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("pdf") === "1page"
+      ? "one_page"
+      : "full",
+  );
   const [data, setData] = useState<DebriefSessionResponse | null>(null);
   const [expandedMaps, setExpandedMaps] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
@@ -307,8 +320,22 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
     }
   };
 
+  const handleExportPdf = (preset: PdfReportPreset) => {
+    flushSync(() => setPdfPreset(preset));
+    triggerDebriefPdfPrint(
+      buildPdfDocumentTitle({
+        preset,
+        kind: "session",
+        label: data?.session?.date ?? data?.session?.label,
+        team: debrief?.focusTeamLabel,
+        opp: debrief?.opponentTeamLabel,
+      }),
+    );
+  };
+
   return (
-    <div className="space-y-5">
+    <div className={debrief && debrief.mapsCount > 0 ? "has-print-report" : ""}>
+      <div className="print-screen-view space-y-5">
       {/* Header & Controls */}
       <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-card">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -323,15 +350,27 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                 : "Post-session coaching summary, death causes, fight distance W–L, and VOD clip jumps"}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs no-print">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs no-print">
             {refreshing && !loading && <UpdatingBadge />}
             <button
               type="button"
-              onClick={() => window.print()}
-              className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-white/[0.12] bg-[#171c25] text-slate-200 hover:text-white hover:border-teal-500/40"
+              disabled={!debrief || debrief.mapsCount === 0}
+              onClick={() => handleExportPdf("one_page")}
+              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25 disabled:opacity-40"
+              title="Compressed 1-page A4 executive sheet with team summary and role-tagged player cards"
+            >
+              <Printer className="w-3.5 h-3.5 text-teal-300" />
+              1-Page PDF
+            </button>
+            <button
+              type="button"
+              disabled={!debrief || debrief.mapsCount === 0}
+              onClick={() => handleExportPdf("full")}
+              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/[0.12] bg-[#171c25] text-slate-200 hover:text-white hover:border-teal-500/40 disabled:opacity-40"
+              title="Full compressed multi-page debrief PDF with complete team diagnostics, map log, and all player drills"
             >
               <Printer className="w-3.5 h-3.5 text-teal-400" />
-              Export PDF
+              Full PDF
             </button>
           </div>
         </div>
@@ -1120,6 +1159,17 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
             )}
           </div>
         </>
+      )}
+      </div>
+
+      {debrief && debrief.mapsCount > 0 && (
+        <DebriefPrintReport
+          preset={pdfPreset}
+          kind="session"
+          sessionDebrief={debrief}
+          sessionMeta={data?.session ?? null}
+          reviews={reviews}
+        />
       )}
     </div>
   );
