@@ -17,7 +17,9 @@ import { DefaultAdbRunner } from "./services/adb-runner.js";
 import { DefaultDriveRunner } from "./services/drive-runner.js";
 import type { ServerOptions } from "./types.js";
 
-const MAX_BODY_BYTES = 50 * 1024 * 1024; // 50 MiB
+const MAX_BODY_BYTES = 50 * 1024 * 1024; // 50 MiB per file / single upload
+const MAX_BULK_BODY_BYTES = 512 * 1024 * 1024; // 512 MiB for bulk multipart batches
+const MAX_BULK_FILES = 200;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,7 +39,7 @@ export async function buildServer(opts: ServerOptions = {}): Promise<ServerInsta
   const db = new AppDatabase(dbPath);
 
   const app = Fastify({
-    bodyLimit: MAX_BODY_BYTES,
+    bodyLimit: MAX_BULK_BODY_BYTES,
     logger: false,
   }) as unknown as ServerInstance;
 
@@ -46,7 +48,7 @@ export async function buildServer(opts: ServerOptions = {}): Promise<ServerInsta
   await app.register(multipart, {
     limits: {
       fileSize: MAX_BODY_BYTES,
-      files: 10,
+      files: MAX_BULK_FILES,
     },
   });
 

@@ -1,16 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import {
-  analyzeGunfights,
-  analyzeHardpoint,
-  analyzeMatchRating,
-  analyzeSnD,
-  analyzeUtility,
-} from "@codm/analytics";
-import type { MatchReplayV1, TeamId } from "@codm/replay-parser";
+import { evaluateMetricForPlayerOrTeam, type CachedReplayAnalysis } from "@codm/analytics";
 import type { AppDatabase } from "../db.js";
-import type { ObjectiveMetricKey, ObjectiveRecord } from "../types.js";
+import { queryCachedSnapshots, ServerResponseCache } from "../services/analytics-cache.js";
+import type { CachedReplayAnalyticsV1, ObjectiveRecord, ReplaySummary } from "../types.js";
 
 export interface DevelopmentRouteDeps {
   db: AppDatabase;
@@ -20,74 +14,44 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function getFocusTeam(replay: MatchReplayV1): TeamId {
-  for (const id of replay.meta.povPlayerIds) {
-    const p = replay.players.find((pl) => pl.id === id);
-    if (p && !p.isSpectator) return p.team;
-  }
-  const pov = replay.players.find((pl) => pl.isPov && !pl.isSpectator);
-  return pov?.team ?? 0;
-}
+const ALL_OBJECTIVE_METRICS = [
+  "untraded_isolated_pct",
+  "utility_pressure_pct",
+  "no_gun_deaths",
+  "hp_3rd_arrival_sec",
+  "snd_first_blood_win_pct",
+  "match_rating",
+  "kd",
+  "late_rotations_pct",
+  "died_rotating_pct",
+  "caught_sprinting_pct",
+  "nade_void_pct",
+  "trades_per_map",
+  "duel_close_pct",
+  "duel_mid_pct",
+  "skill_wasted",
+] as const;
 
-function evaluateMetricForReplay(
-  replay: MatchReplayV1,
-  metricKey: ObjectiveMetricKey,
-): number | null {
-  const focusTeam = getFocusTeam(replay);
-
-  if (metricKey === "untraded_isolated_pct" || metricKey === "no_gun_deaths" || metricKey === "kd") {
-    const gf = analyzeGunfights(replay);
-    const ts = gf.teams[focusTeam];
-    if (metricKey === "untraded_isolated_pct") {
-      return ts.deaths > 0 ? round2((ts.untradedIsolatedDeaths / ts.deaths) * 100) : 0;
-    }
-    if (metricKey === "no_gun_deaths") {
-      return ts.noGunDeaths;
-    }
-    return ts.kd;
-  }
-
-  if (metricKey === "utility_pressure_pct") {
-    const ut = analyzeUtility(replay);
-    return ut.teams[focusTeam].pressurePct;
-  }
-
-  if (metricKey === "hp_3rd_arrival_sec") {
-    if (replay.meta.mode !== "hardpoint") return null;
-    const hp = analyzeHardpoint(replay);
-    const ms = hp.avgThirdArrivalMs[focusTeam];
-    return ms !== null ? round2(ms / 1000) : null;
-  }
-
-  if (metricKey === "snd_first_blood_win_pct") {
-    if (replay.meta.mode !== "snd") return null;
-    const snd = analyzeSnD(replay);
-    return snd.firstBloodWinRate[focusTeam];
-  }
-
-  if (metricKey === "match_rating") {
-    const mr = analyzeMatchRating(replay);
-    const pov = mr.players.find((p) => replay.meta.povPlayerIds.includes(p.playerId));
-    if (pov) return pov.rating;
-    const teamPlayers = mr.players.filter((p) => p.team === focusTeam);
-    if (teamPlayers.length === 0) return null;
-    return round2(teamPlayers.reduce((s, p) => s + p.rating, 0) / teamPlayers.length);
-  }
-
-  return null;
-}
-
-function evaluateObjectiveHistory(
+function evaluateObjectiveHistoryFromSnapshots(
   obj: ObjectiveRecord,
-  allReplays: Array<{ meta: { id: string; mapName: string; mode: string; recordedAt: number }; replay: MatchReplayV1 }>,
+  db: AppDatabase,
 ) {
-  const matching = allReplays
-    .filter((r) => {
-      if (r.meta.mode === "training") return false;
-      if (obj.scopeMode !== "all" && r.meta.mode !== obj.scopeMode) return false;
-      return true;
-    })
-    .slice(0, 5); // DB returns newest first; take last 5 maps
+  const persp = db.getActivePerspective();
+  const focusPlayerId = persp.playerId ?? undefined;
+
+  const snapItems = queryCachedSnapshots(db, {
+    includeTraining: false,
+    focusPlayerId,
+    mode: obj.scopeMode !== "all" ? obj.scopeMode : undefined,
+    limit: 5,
+  });
+  const snapById = new Map(snapItems.map((i) => [i.id, i]));
+  const fullItems = db.queryReplaysFull({
+    includeTraining: false,
+    focusPlayerId,
+    mode: obj.scopeMode !== "all" ? obj.scopeMode : undefined,
+    limit: 5,
+  });
 
   const points: Array<{
     replayId: string;
@@ -98,15 +62,32 @@ function evaluateObjectiveHistory(
     met: boolean;
   }> = [];
 
-  for (const item of [...matching].reverse()) {
-    const val = evaluateMetricForReplay(item.replay, obj.metricKey);
+  for (const item of [...fullItems].reverse()) {
+    const snap = snapById.get(item.meta.id)?.snapshot;
+    const precomputed: CachedReplayAnalysis | undefined = snap
+      ? {
+          gunfights: snap.gunfights,
+          rating: snap.rating,
+          utility: snap.utility,
+          hardpoint: snap.hardpoint ?? null,
+          snd: snap.snd ?? null,
+          control: snap.control ?? null,
+        }
+      : undefined;
+
+    const val = evaluateMetricForPlayerOrTeam(
+      item.replay,
+      obj.metricKey,
+      { playerId: focusPlayerId, focusTeam: item.summary.focusTeam },
+      precomputed,
+    );
     if (val === null) continue;
     const met = obj.comparator === "lte" ? val <= obj.targetValue : val >= obj.targetValue;
     points.push({
-      replayId: item.meta.id,
-      mapName: item.meta.mapName,
-      mode: item.meta.mode,
-      recordedAt: item.meta.recordedAt,
+      replayId: item.summary.id,
+      mapName: item.summary.mapName,
+      mode: item.summary.mode,
+      recordedAt: item.summary.recordedAt,
       value: val,
       met,
     });
@@ -149,30 +130,25 @@ export const developmentRoutes: FastifyPluginAsync<DevelopmentRouteDeps> = async
   opts,
 ) => {
   const { db } = opts;
+  const responseCache = new ServerResponseCache(32);
 
   // --- Personal Objectives ---
 
   fastify.get("/api/objectives", async () => {
-    const objs = db.listObjectives();
-    const replays = db.listAllReplaysFull();
-    return {
-      objectives: objs.map((obj) => evaluateObjectiveHistory(obj, replays)),
-    };
+    const cacheKey = `${db.getMutationVersion()}|objectives`;
+    return responseCache.getOrCompute(cacheKey, () => {
+      const objs = db.listObjectives();
+      return {
+        objectives: objs.map((obj) => evaluateObjectiveHistoryFromSnapshots(obj, db)),
+      };
+    });
   });
 
   fastify.post("/api/objectives", async (request, reply) => {
     const body = z
       .object({
         title: z.string().trim().min(1).max(160),
-        metricKey: z.enum([
-          "untraded_isolated_pct",
-          "utility_pressure_pct",
-          "no_gun_deaths",
-          "hp_3rd_arrival_sec",
-          "snd_first_blood_win_pct",
-          "match_rating",
-          "kd",
-        ]),
+        metricKey: z.enum(ALL_OBJECTIVE_METRICS),
         targetValue: z.number(),
         comparator: z.enum(["lte", "gte"]),
         scopeMode: z.enum(["all", "hardpoint", "snd", "control"]).optional().default("all"),
@@ -192,9 +168,8 @@ export const developmentRoutes: FastifyPluginAsync<DevelopmentRouteDeps> = async
       createdAt: Date.now(),
     };
     db.insertObjective(obj);
-    const replays = db.listAllReplaysFull();
     return reply.code(201).send({
-      objective: evaluateObjectiveHistory(obj, replays),
+      objective: evaluateObjectiveHistoryFromSnapshots(obj, db),
     });
   });
 
@@ -209,8 +184,7 @@ export const developmentRoutes: FastifyPluginAsync<DevelopmentRouteDeps> = async
       .parse(request.body);
     const updated = db.updateObjective(request.params.id, body);
     if (!updated) return reply.code(404).send({ error: "Objective not found" });
-    const replays = db.listAllReplaysFull();
-    return { objective: evaluateObjectiveHistory(updated, replays) };
+    return { objective: evaluateObjectiveHistoryFromSnapshots(updated, db) };
   });
 
   fastify.delete<{ Params: { id: string } }>("/api/objectives/:id", async (request, reply) => {
@@ -306,38 +280,55 @@ export const developmentRoutes: FastifyPluginAsync<DevelopmentRouteDeps> = async
   // --- Daily Mental Check-in & Mental x Match Rating Correlation ---
 
   fastify.get("/api/mental", async () => {
-    const logs = db.listMentalLogs();
-    const last7 = logs.slice(0, 7);
+    const cacheKey = `${db.getMutationVersion()}|mental`;
+    return responseCache.getOrCompute(cacheKey, () => {
+      const logs = db.listMentalLogs();
+      const last7 = logs.slice(0, 7);
 
-    const rolling7d =
-      last7.length > 0
-        ? {
-            daysLogged: last7.length,
-            avgEnergy: round2(last7.reduce((s, l) => s + l.energy, 0) / last7.length),
-            avgSleep: round2(last7.reduce((s, l) => s + l.sleep, 0) / last7.length),
-            avgStress: round2(last7.reduce((s, l) => s + l.stress, 0) / last7.length),
-            avgMood: round2(last7.reduce((s, l) => s + l.mood, 0) / last7.length),
-            avgReadiness: round2(
-              last7.reduce(
-                (s, l) => s + (l.energy + l.sleep + l.mood + (11 - l.stress)) / 4,
-                0,
-              ) / last7.length,
-            ),
-          }
-        : null;
+      const rolling7d =
+        last7.length > 0
+          ? {
+              daysLogged: last7.length,
+              avgEnergy: round2(last7.reduce((s, l) => s + l.energy, 0) / last7.length),
+              avgSleep: round2(last7.reduce((s, l) => s + l.sleep, 0) / last7.length),
+              avgStress: round2(last7.reduce((s, l) => s + l.stress, 0) / last7.length),
+              avgMood: round2(last7.reduce((s, l) => s + l.mood, 0) / last7.length),
+              avgReadiness: round2(
+                last7.reduce(
+                  (s, l) => s + (l.energy + l.sleep + l.mood + (11 - l.stress)) / 4,
+                  0,
+                ) / last7.length,
+              ),
+            }
+          : null;
 
-    // Pair daily Match Ratings with check-in logs
-    const ratingByDate = new Map<string, number[]>();
-    for (const r of db.listAllReplaysFull()) {
-      if (r.meta.mode === "training") continue;
-      const dateStr = new Date(r.meta.recordedAt || r.meta.createdAt).toISOString().slice(0, 10);
-      const val = evaluateMetricForReplay(r.replay, "match_rating");
-      if (val !== null) {
-        const arr = ratingByDate.get(dateStr) ?? [];
-        arr.push(val);
-        ratingByDate.set(dateStr, arr);
+      // Pair daily Match Ratings with check-in logs using precomputed snapshots
+      const ratingByDate = new Map<string, number[]>();
+      const perspPlayerId = db.getActivePerspective().playerId;
+      for (const item of queryCachedSnapshots(db, { includeTraining: false, focusPlayerId: perspPlayerId ?? undefined })) {
+        const dateStr = new Date(item.summary.recordedAt || item.summary.createdAt)
+          .toISOString()
+          .slice(0, 10);
+        const target =
+          (perspPlayerId
+            ? item.snapshot.rating.players.find((p) => p.playerId === perspPlayerId)
+            : undefined) ??
+          item.snapshot.rating.players.find((p) => item.summary.povPlayerIds.includes(p.playerId));
+        const val =
+          target?.rating ??
+          (() => {
+            const ft = item.summary.focusTeam ?? item.snapshot.focusTeam;
+            const teamPlayers = item.snapshot.rating.players.filter((p) => p.team === ft);
+            return teamPlayers.length > 0
+              ? round2(teamPlayers.reduce((s, p) => s + p.rating, 0) / teamPlayers.length)
+              : null;
+          })();
+        if (val !== null) {
+          const arr = ratingByDate.get(dateStr) ?? [];
+          arr.push(val);
+          ratingByDate.set(dateStr, arr);
+        }
       }
-    }
 
     const correlationSeries = [...logs]
       .reverse()
@@ -366,12 +357,13 @@ export const developmentRoutes: FastifyPluginAsync<DevelopmentRouteDeps> = async
       paired.map((p) => p.avgMatchRating!),
     );
 
-    return {
-      logs,
-      rolling7d,
-      correlationR,
-      correlationSeries,
-    };
+      return {
+        logs,
+        rolling7d,
+        correlationR,
+        correlationSeries,
+      };
+    });
   });
 
   fastify.post("/api/mental", async (request, reply) => {
@@ -406,6 +398,59 @@ export const developmentRoutes: FastifyPluginAsync<DevelopmentRouteDeps> = async
   fastify.delete<{ Params: { id: string } }>("/api/mental/:id", async (request, reply) => {
     const deleted = db.deleteMentalLog(request.params.id);
     if (!deleted) return reply.code(404).send({ error: "Mental log not found" });
+    return { deleted: true, id: request.params.id };
+  });
+
+  // --- Post-Session Reviews ---
+
+  fastify.get("/api/reviews", async (request) => {
+    const q = z
+      .object({
+        sessionKey: z.string().trim().min(1).optional(),
+      })
+      .parse(request.query);
+    return { reviews: db.listSessionReviews(q.sessionKey) };
+  });
+
+  fastify.post("/api/reviews", async (request, reply) => {
+    const body = z
+      .object({
+        id: z.string().trim().min(1).optional(),
+        sessionKey: z.string().trim().min(1).max(160),
+        scrimId: z.string().trim().min(1).nullable().optional(),
+        reviewerName: z.string().trim().min(1).max(80),
+        focusPlayerId: z.string().trim().min(1).nullable().optional(),
+        stars: z.number().int().min(1).max(5),
+        comms: z.number().int().min(1).max(5),
+        teamwork: z.number().int().min(1).max(5),
+        mental: z.number().int().min(1).max(5),
+        aim: z.number().int().min(1).max(5),
+        notes: z.string().max(2000).nullable().optional(),
+      })
+      .parse(request.body);
+
+    const now = Date.now();
+    const saved = db.upsertSessionReview({
+      id: body.id ?? randomUUID(),
+      sessionKey: body.sessionKey,
+      scrimId: body.scrimId ?? null,
+      reviewerName: body.reviewerName,
+      focusPlayerId: body.focusPlayerId ?? null,
+      stars: body.stars,
+      comms: body.comms,
+      teamwork: body.teamwork,
+      mental: body.mental,
+      aim: body.aim,
+      notes: body.notes ?? null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return reply.code(201).send({ review: saved });
+  });
+
+  fastify.delete<{ Params: { id: string } }>("/api/reviews/:id", async (request, reply) => {
+    const deleted = db.deleteSessionReview(request.params.id);
+    if (!deleted) return reply.code(404).send({ error: "Review not found" });
     return { deleted: true, id: request.params.id };
   });
 };

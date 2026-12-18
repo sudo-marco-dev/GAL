@@ -1,17 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { computeAffineFromTwoPoints, type AffineMatrix } from "@codm/analytics";
-import { getTacticalMapById, listTacticalMaps } from "@codm/maps";
+import { COMPETITIVE_2026_MAP_SLUGS, getTacticalMapById, listTacticalMaps } from "@codm/maps";
 import type { AppDatabase } from "../db.js";
 import {
   detectImageType,
   isValidMapId,
   resolveSafeChildPath,
 } from "../services/replay-ingest.js";
-import type { MapCalibrationRecord } from "../types.js";
+import type { MapCalibrationRecord, MapPointGeometryRecord } from "../types.js";
 
 export interface MapsRouteDeps {
   db: AppDatabase;
@@ -37,20 +38,29 @@ const zoneOverrideSchema = z.object({
   depthM: z.number().min(2).max(40),
   shape: z.enum(["circle", "rect", "polygon"]).optional(),
   polygon: z.array(worldPointSchema).min(3).max(128).optional(),
+  pixelPolygon: z.array(pixelPointSchema).min(3).max(128).optional(),
 });
 
+const smoothWarpAnchorSchema = z.object({
+  wx: z.number().finite(),
+  wz: z.number().finite(),
+  weightX: z.number().finite(),
+  weightY: z.number().finite(),
+  sigmaM: z.number().positive(),
+});
+
+const affineTupleSchema = z.tuple([
+  z.number().finite(),
+  z.number().finite(),
+  z.number().finite(),
+  z.number().finite(),
+  z.number().finite(),
+  z.number().finite(),
+]);
+
 const calibrationBodySchema = z.object({
-  mode: z.enum(["svg", "local_image", "blueprint", "tactical", "ingame"]),
-  worldToPixel: z
-    .tuple([
-      z.number().finite(),
-      z.number().finite(),
-      z.number().finite(),
-      z.number().finite(),
-      z.number().finite(),
-      z.number().finite(),
-    ])
-    .optional(),
+  mode: z.enum(["svg", "local_image", "blueprint", "tactical", "ingame", "v1", "v2"]),
+  worldToPixel: affineTupleSchema.optional(),
   reflectZ: z.boolean().optional().default(true),
   p1: pixelPointSchema.nullable().optional(),
   p2: pixelPointSchema.nullable().optional(),
@@ -61,20 +71,121 @@ const calibrationBodySchema = z.object({
   transform: z
     .object({
       presetSlug: z.string().min(1).max(100).nullable().optional(),
-      imageStyle: z.enum(["tactical", "ingame", "blueprint", "custom"]).nullable().optional(),
+      imageStyle: z.enum(["tactical", "ingame", "blueprint", "v1", "v2", "custom"]).nullable().optional(),
       opacity: z.number().min(0.1).max(1.0).optional(),
       contrast: z.number().min(0.5).max(2.0).optional(),
       mirrorX: z.boolean().optional(),
+      mirrorY: z.boolean().optional(),
+      mirrorReplayX: z.boolean().optional(),
+      flipReplayY: z.boolean().optional(),
+      useLocalWarp: z.boolean().optional(),
+      smoothWarpAnchors: z.array(smoothWarpAnchorSchema).max(24).optional(),
       zoneOverrides: z.array(zoneOverrideSchema).max(20).optional(),
     })
     .nullable()
     .optional(),
 });
 
+const pointGeometryShapeSchema = z.object({
+  id: z.string().min(1).max(48),
+  label: z.string().min(1).max(32),
+  kind: z.enum(["hardpoint", "bomb_site", "control_zone", "spawn"]),
+  shape: z.enum(["polygon", "circle", "rect"]),
+  polygon: z.array(worldPointSchema).min(3).max(128),
+  pixelPolygon: z.array(pixelPointSchema).min(3).max(128).optional(),
+  center: worldPointSchema.optional(),
+  pixelCenter: pixelPointSchema.optional(),
+  radiusM: z.number().positive().max(80).optional(),
+  widthM: z.number().positive().max(80).optional(),
+  depthM: z.number().positive().max(80).optional(),
+});
+
+const pointPinSchema = z.object({
+  label: z.string().min(1).max(32),
+  kind: z.enum(["hardpoint", "bomb_site", "control_zone", "spawn"]),
+  pixel: pixelPointSchema,
+});
+
+const pointGeometryBodySchema = z.object({
+  shapes: z.array(pointGeometryShapeSchema).max(32),
+  pins: z.array(pointPinSchema).max(24).optional(),
+  fittedMatrix: affineTupleSchema.nullable().optional(),
+  smoothWarpAnchors: z.array(smoothWarpAnchorSchema).max(24).optional(),
+  useLocalWarp: z.boolean().optional(),
+  applyToReplays: z.boolean().optional(),
+  notes: z.string().max(4000).nullable().optional(),
+});
+
 const BLUEPRINTS_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../../web/public/maps",
 );
+
+const TOOLS_MAPS_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../../tools/maps",
+);
+
+function buildStoreZip(entries: Array<{ name: string; data: Buffer }>): Buffer {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name, "utf8");
+    const crc = zlib.crc32(entry.data) >>> 0;
+    const size = entry.data.byteLength;
+
+    const localHdr = Buffer.alloc(30);
+    localHdr.writeUInt32LE(0x04034b50, 0);
+    localHdr.writeUInt16LE(20, 4);
+    localHdr.writeUInt16LE(0x0800, 6);
+    localHdr.writeUInt16LE(0, 8);
+    localHdr.writeUInt16LE(0, 10);
+    localHdr.writeUInt16LE(0, 12);
+    localHdr.writeUInt32LE(crc, 14);
+    localHdr.writeUInt32LE(size, 18);
+    localHdr.writeUInt32LE(size, 22);
+    localHdr.writeUInt16LE(nameBuf.byteLength, 26);
+    localHdr.writeUInt16LE(0, 28);
+    localParts.push(localHdr, nameBuf, entry.data);
+
+    const centralHdr = Buffer.alloc(46);
+    centralHdr.writeUInt32LE(0x02014b50, 0);
+    centralHdr.writeUInt16LE(20, 4);
+    centralHdr.writeUInt16LE(20, 6);
+    centralHdr.writeUInt16LE(0x0800, 8);
+    centralHdr.writeUInt16LE(0, 10);
+    centralHdr.writeUInt16LE(0, 12);
+    centralHdr.writeUInt16LE(0, 14);
+    centralHdr.writeUInt32LE(crc, 16);
+    centralHdr.writeUInt32LE(size, 20);
+    centralHdr.writeUInt32LE(size, 24);
+    centralHdr.writeUInt16LE(nameBuf.byteLength, 28);
+    centralHdr.writeUInt16LE(0, 30);
+    centralHdr.writeUInt16LE(0, 32);
+    centralHdr.writeUInt16LE(0, 34);
+    centralHdr.writeUInt16LE(0, 36);
+    centralHdr.writeUInt32LE(0, 38);
+    centralHdr.writeUInt32LE(offset, 42);
+    centralParts.push(centralHdr, nameBuf);
+
+    offset += localHdr.byteLength + nameBuf.byteLength + size;
+  }
+
+  const centralBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralBuf.byteLength, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, centralBuf, eocd]);
+}
 
 function mimeFromFilename(filename: string): string {
   const ext = path.extname(filename).toLowerCase();
@@ -92,7 +203,7 @@ export const mapsRoutes: FastifyPluginAsync<MapsRouteDeps> = async (fastify, opt
     "/maps/:style/:filename",
     async (request, reply) => {
       const { style } = request.params;
-      if (style !== "tactical" && style !== "ingame") {
+      if (style !== "tactical" && style !== "ingame" && style !== "v1" && style !== "v2") {
         return reply.code(400).send({ error: "Invalid map style" });
       }
       const base = path.basename(request.params.filename);
@@ -113,6 +224,433 @@ export const mapsRoutes: FastifyPluginAsync<MapsRouteDeps> = async (fastify, opt
       return reply.header("Content-Type", "image/png").send(fs.readFileSync(targetPath));
     },
   );
+
+  let cloudsCache: Record<string, unknown> | null = null;
+  const loadCloudsCache = (): Record<string, unknown> => {
+    if (cloudsCache) return cloudsCache;
+    const cloudsFile = path.join(TOOLS_MAPS_DIR, "db-clouds.json");
+    if (!fs.existsSync(cloudsFile)) return {};
+    try {
+      cloudsCache = JSON.parse(fs.readFileSync(cloudsFile, "utf8")) as Record<string, unknown>;
+    } catch {
+      cloudsCache = {};
+    }
+    return cloudsCache;
+  };
+
+  const syncUserPointsFile = () => {
+    try {
+      const all = db.listJsonSettingsByPrefix<MapPointGeometryRecord>("map_point_geometry:");
+      const out: Record<string, MapPointGeometryRecord> = {};
+      for (const item of all) {
+        out[item.value.slug] = item.value;
+      }
+      fs.mkdirSync(TOOLS_MAPS_DIR, { recursive: true });
+      fs.writeFileSync(path.join(TOOLS_MAPS_DIR, "user-points.json"), JSON.stringify(out, null, 2), "utf8");
+    } catch {
+      // ignore read-only tools dir in constrained test sandboxes
+    }
+  };
+
+  fastify.get("/api/maps/v1/export.zip", async (_request, reply) => {
+    const v1Dir = path.join(BLUEPRINTS_DIR, "v1");
+    const entries: Array<{ name: string; data: Buffer }> = [];
+    for (const slug of COMPETITIVE_2026_MAP_SLUGS) {
+      const pngPath = path.join(v1Dir, `${slug}.png`);
+      if (fs.existsSync(pngPath)) {
+        entries.push({ name: `${slug}.png`, data: fs.readFileSync(pngPath) });
+      }
+    }
+    entries.push({
+      name: "README.txt",
+      data: Buffer.from(
+        [
+          "CODM Tactical Analytics - Version 1 (1:1 Clean Architectural Map Pool)",
+          "Maps included: 13 competitive maps from the 2026 Championship Scrim Pool.",
+          "Resolution: 2000x2000 PNG, uniform 1:1 isotropic world scale, zero watermarks or callouts.",
+          "How to mark points:",
+          "  Option A: Use the in-app V1 Point & Polygon Drawer Studio.",
+          "  Option B: Draw P1-P5 / A-B outlines directly onto any PNG and upload it back in the Studio.",
+        ].join("\n"),
+        "utf8",
+      ),
+    });
+    const zipBuf = buildStoreZip(entries);
+    return reply
+      .header("Content-Type", "application/zip")
+      .header("Content-Disposition", 'attachment; filename="codm-2026-pool-v1-maps.zip"')
+      .send(zipBuf);
+  });
+
+  fastify.get("/api/maps/point-geometry", async () => {
+    const rows = db.listJsonSettingsByPrefix<MapPointGeometryRecord>("map_point_geometry:");
+    const records: Record<string, MapPointGeometryRecord> = {};
+    for (const r of rows) {
+      records[r.value.slug] = r.value;
+    }
+    return { records };
+  });
+
+  fastify.get<{ Params: { slug: string } }>("/api/maps/:slug/point-geometry", async (request, reply) => {
+    const slug = request.params.slug.trim().toLowerCase();
+    const mapEntry = getTacticalMapById(slug);
+    if (!mapEntry) {
+      return reply.code(404).send({ error: "Unknown map slug" });
+    }
+    const existing = db.getJsonSetting<MapPointGeometryRecord>(`map_point_geometry:${mapEntry.slug}`);
+    return {
+      record: existing ?? {
+        slug: mapEntry.slug,
+        shapes: [],
+        pins: [],
+        externalDrawnFilename: null,
+        notes: null,
+        updatedAt: 0,
+      },
+    };
+  });
+
+  fastify.put<{ Params: { slug: string } }>("/api/maps/:slug/point-geometry", async (request, reply) => {
+    const slug = request.params.slug.trim().toLowerCase();
+    const mapEntry = getTacticalMapById(slug);
+    if (!mapEntry) {
+      return reply.code(404).send({ error: "Unknown map slug" });
+    }
+    const body = pointGeometryBodySchema.parse(request.body ?? {});
+    const prev = db.getJsonSetting<MapPointGeometryRecord>(`map_point_geometry:${mapEntry.slug}`);
+    const fittedMatrix =
+      body.fittedMatrix !== undefined ? body.fittedMatrix : (prev?.fittedMatrix ?? null);
+    const smoothWarpAnchors =
+      body.smoothWarpAnchors !== undefined ? body.smoothWarpAnchors : (prev?.smoothWarpAnchors ?? []);
+    const useLocalWarp =
+      body.useLocalWarp !== undefined ? body.useLocalWarp : (prev?.useLocalWarp ?? true);
+
+    const next: MapPointGeometryRecord = {
+      slug: mapEntry.slug,
+      shapes: body.shapes,
+      pins: body.pins !== undefined ? body.pins : (prev?.pins ?? []),
+      fittedMatrix,
+      smoothWarpAnchors,
+      useLocalWarp,
+      externalDrawnFilename: prev?.externalDrawnFilename ?? null,
+      notes: body.notes !== undefined ? body.notes : (prev?.notes ?? null),
+      updatedAt: Date.now(),
+    };
+    db.setJsonSetting(`map_point_geometry:${mapEntry.slug}`, next);
+    syncUserPointsFile();
+
+    let updatedCalibrations = 0;
+    if (body.applyToReplays) {
+      const targetMatrix =
+        fittedMatrix ?? mapEntry.tacticalMapMatrix ?? mapEntry.blueprintMatrix ?? mapEntry.worldToSvgMatrix;
+      const det = targetMatrix[0] * targetMatrix[4] - targetMatrix[1] * targetMatrix[3];
+      const zoneOverrides = body.shapes
+        .filter((s) => s.kind !== "spawn" && s.polygon.length >= 3)
+        .slice(0, 20)
+        .map((s) => {
+          const xs = s.polygon.map((p) => p.x);
+          const zs = s.polygon.map((p) => p.z);
+          const minX = Math.min(...xs);
+          const maxX = Math.max(...xs);
+          const minZ = Math.min(...zs);
+          const maxZ = Math.max(...zs);
+          const cx = s.center?.x ?? (minX + maxX) / 2;
+          const cz = s.center?.z ?? (minZ + maxZ) / 2;
+          const hpMatch = s.label.match(/^P(\d+)$/i);
+          const overrideId = hpMatch ? `hp-${hpMatch[1]}` : s.id;
+          return {
+            id: overrideId,
+            label: s.label,
+            x: Math.round(cx * 100) / 100,
+            z: Math.round(cz * 100) / 100,
+            widthM: Math.max(2, Math.min(40, Math.round((maxX - minX) * 100) / 100)),
+            depthM: Math.max(2, Math.min(40, Math.round((maxZ - minZ) * 100) / 100)),
+            shape: s.shape,
+            polygon: s.polygon,
+            ...(s.pixelPolygon ? { pixelPolygon: s.pixelPolygon } : {}),
+          };
+        });
+
+      const allIds = Array.from(
+        new Set([String(mapEntry.mapId), ...(mapEntry.alternateMapIds ?? []).map(String)]),
+      );
+      for (const idStr of allIds) {
+        const existingCal = db.getMapCalibration(idStr);
+        db.upsertMapCalibration({
+          mapId: idStr,
+          mode: "tactical",
+          worldToPixel: targetMatrix,
+          reflectZ: det < 0,
+          p1: existingCal?.p1 ?? null,
+          p2: existingCal?.p2 ?? null,
+          w1: existingCal?.w1 ?? null,
+          w2: existingCal?.w2 ?? null,
+          imageFilename: existingCal?.imageFilename ?? null,
+          notes: existingCal?.notes ?? null,
+          transform: {
+            presetSlug: mapEntry.slug,
+            imageStyle: "tactical",
+            opacity: existingCal?.transform?.opacity ?? 0.92,
+            contrast: existingCal?.transform?.contrast ?? 1.08,
+            mirrorX: false,
+            mirrorReplayX: false,
+            useLocalWarp,
+            smoothWarpAnchors,
+            zoneOverrides,
+          },
+          updatedAt: Date.now(),
+        });
+        updatedCalibrations++;
+      }
+    }
+
+    return { record: next, updatedCalibrations };
+  });
+
+  fastify.get<{ Params: { slug: string } }>("/api/maps/:slug/v1-drawn", async (request, reply) => {
+    const slug = request.params.slug.trim().toLowerCase();
+    const mapEntry = getTacticalMapById(slug);
+    if (!mapEntry) {
+      return reply.code(404).send({ error: "Unknown map slug" });
+    }
+    const rec = db.getJsonSetting<MapPointGeometryRecord>(`map_point_geometry:${mapEntry.slug}`);
+    if (!rec?.externalDrawnFilename) {
+      return reply.code(404).send({ error: "No drawn V1 overlay uploaded yet" });
+    }
+    const drawnDir = path.join(dataDir, "v1-drawn");
+    const targetPath = resolveSafeChildPath(drawnDir, rec.externalDrawnFilename);
+    if (!fs.existsSync(targetPath)) {
+      return reply.code(404).send({ error: "Drawn overlay missing on disk" });
+    }
+    return reply
+      .header("Content-Type", mimeFromFilename(rec.externalDrawnFilename))
+      .send(fs.readFileSync(targetPath));
+  });
+
+  fastify.post<{ Params: { slug: string } }>("/api/maps/:slug/v1-drawn", async (request, reply) => {
+    const slug = request.params.slug.trim().toLowerCase();
+    const mapEntry = getTacticalMapById(slug);
+    if (!mapEntry) {
+      return reply.code(404).send({ error: "Unknown map slug" });
+    }
+    let buf: Buffer | null = null;
+    if (request.isMultipart()) {
+      for await (const part of request.parts()) {
+        if (part.type === "file") {
+          buf = await part.toBuffer();
+        }
+      }
+    } else if (Buffer.isBuffer(request.body)) {
+      buf = request.body;
+    } else if (request.body instanceof Uint8Array) {
+      buf = Buffer.from(request.body);
+    }
+    if (!buf || buf.byteLength === 0) {
+      return reply.code(400).send({ error: "Missing image payload" });
+    }
+    const detected = detectImageType(buf);
+    if (!detected) {
+      return reply.code(400).send({ error: "Unsupported image format; expected PNG, JPEG, or WEBP" });
+    }
+    const drawnDir = path.join(dataDir, "v1-drawn");
+    fs.mkdirSync(drawnDir, { recursive: true });
+    const filename = `${mapEntry.slug}.${detected.ext}`;
+    const targetPath = resolveSafeChildPath(drawnDir, filename);
+    fs.writeFileSync(targetPath, buf);
+
+    const prev = db.getJsonSetting<MapPointGeometryRecord>(`map_point_geometry:${mapEntry.slug}`);
+    const next: MapPointGeometryRecord = {
+      slug: mapEntry.slug,
+      shapes: prev?.shapes ?? [],
+      externalDrawnFilename: filename,
+      notes: prev?.notes ?? null,
+      updatedAt: Date.now(),
+    };
+    db.setJsonSetting(`map_point_geometry:${mapEntry.slug}`, next);
+    syncUserPointsFile();
+    return reply.code(201).send({
+      slug: mapEntry.slug,
+      imageUrl: `/api/maps/${mapEntry.slug}/v1-drawn`,
+      record: next,
+    });
+  });
+
+  fastify.get<{ Params: { slug: string } }>("/api/maps/:slug/guide-cloud", async (request, reply) => {
+    const slug = request.params.slug.trim().toLowerCase();
+    const mapEntry = getTacticalMapById(slug);
+    if (!mapEntry) {
+      return reply.code(404).send({ error: "Unknown map slug" });
+    }
+    const clouds = loadCloudsCache();
+    const raw = clouds[mapEntry.slug] as
+      | {
+          pts?: Array<[number, number, number]>;
+          hills?: Record<string, Array<[number, number]>>;
+          hillPolygons?: Record<string, Array<[number, number]>>;
+          plants?: Array<[string, number, number]>;
+          bombPickups?: Array<[number, number, number]>;
+          r1Spawns?: Record<string, Array<[number, number]>>;
+          spawns?: Record<string, Array<[number, number]>>;
+          kills?: Array<[number, number]>;
+        }
+      | undefined;
+    if (!raw) {
+      return {
+        slug: mapEntry.slug,
+        hasTelemetry: false,
+        pts: [],
+        hills: [],
+        plants: [],
+        spawns: [],
+        anchors: [],
+      };
+    }
+    const ptsAll = raw.pts ?? [];
+    const stride = Math.max(1, Math.floor(ptsAll.length / 2200));
+    const pts: Array<[number, number]> = [];
+    for (let i = 0; i < ptsAll.length; i += stride) {
+      pts.push([ptsAll[i][0], ptsAll[i][2]]);
+    }
+    const anchors: Array<{
+      label: string;
+      kind: "hardpoint" | "bomb_site" | "control_zone" | "spawn";
+      x: number;
+      z: number;
+      polygon?: Array<[number, number]>;
+    }> = [];
+    const hills: Array<{ label: string; x: number; z: number; polygon?: Array<[number, number]> }> = [];
+    for (const [lbl, coords] of Object.entries(raw.hills ?? {})) {
+      if (!coords.length) continue;
+      const mx = Math.round((coords.reduce((a, c) => a + c[0], 0) / coords.length) * 100) / 100;
+      const mz = Math.round((coords.reduce((a, c) => a + c[1], 0) / coords.length) * 100) / 100;
+      const poly = raw.hillPolygons?.[lbl];
+      hills.push({ label: lbl, x: mx, z: mz, ...(poly && poly.length >= 4 ? { polygon: poly } : {}) });
+      anchors.push({ label: lbl, kind: "hardpoint", x: mx, z: mz, ...(poly && poly.length >= 4 ? { polygon: poly } : {}) });
+    }
+
+    const rawPlants = raw.plants ?? [];
+    const plants = rawPlants.slice(0, 60).map(([site, x, z]) => ({ site, x, z }));
+    // Split S&D bomb plants into up to 2 spatial clusters and match to catalog Site A / Site B
+    const bombCatalog = mapEntry.objectives.filter((o) => o.kind === "bomb_site");
+    if (rawPlants.length >= 1) {
+      const p0 = [rawPlants[0][1], rawPlants[0][2]];
+      let farthest = p0;
+      let maxD = 0;
+      for (const [, x, z] of rawPlants) {
+        const d = Math.hypot(x - p0[0], z - p0[1]);
+        if (d > maxD) {
+          maxD = d;
+          farthest = [x, z];
+        }
+      }
+      const clusters: Array<Array<[number, number]>> = maxD >= 18 ? [[], []] : [[]];
+      for (const [, x, z] of rawPlants) {
+        if (clusters.length === 1) {
+          clusters[0].push([x, z]);
+        } else {
+          const d0 = Math.hypot(x - p0[0], z - p0[1]);
+          const d1 = Math.hypot(x - farthest[0], z - farthest[1]);
+          clusters[d0 <= d1 ? 0 : 1].push([x, z]);
+        }
+      }
+      const clusterCenters = clusters
+        .filter((c) => c.length > 0)
+        .map((c) => ({
+          x: Math.round((c.reduce((a, p) => a + p[0], 0) / c.length) * 100) / 100,
+          z: Math.round((c.reduce((a, p) => a + p[1], 0) / c.length) * 100) / 100,
+        }));
+      const usedLabels = new Set<string>();
+      for (const cc of clusterCenters) {
+        let bestLabel = usedLabels.has("Site A") ? "Site B" : "Site A";
+        if (bombCatalog.length >= 2) {
+          const candidates = bombCatalog
+            .map((b) => ({
+              label: b.label.startsWith("Site") ? b.label : `Site ${b.label}`,
+              d: Math.hypot(cc.x - b.x, cc.z - b.z),
+            }))
+            .filter((item) => !usedLabels.has(item.label))
+            .sort((a, b) => a.d - b.d);
+          if (candidates[0]) bestLabel = candidates[0].label;
+        }
+        usedLabels.add(bestLabel);
+        const sitePts = clusters.find((c) => {
+          const cx = c.reduce((a, p) => a + p[0], 0) / c.length;
+          const cz = c.reduce((a, p) => a + p[1], 0) / c.length;
+          return Math.hypot(cx - cc.x, cz - cc.z) < 0.1;
+        }) ?? [[cc.x, cc.z]];
+        const sxs = sitePts.map((p) => p[0]);
+        const szs = sitePts.map((p) => p[1]);
+        const pad = 4.2;
+        const bx0 = Math.round((Math.min(...sxs) - pad) * 100) / 100;
+        const bx1 = Math.round((Math.max(...sxs) + pad) * 100) / 100;
+        const bz0 = Math.round((Math.min(...szs) - pad) * 100) / 100;
+        const bz1 = Math.round((Math.max(...szs) + pad) * 100) / 100;
+        const sitePoly: Array<[number, number]> = [
+          [bx0, bz1],
+          [bx1, bz1],
+          [bx1, bz0],
+          [bx0, bz0],
+        ];
+        anchors.push({ label: bestLabel, kind: "bomb_site", x: cc.x, z: cc.z, polygon: sitePoly });
+      }
+    }
+
+    const r1SpawnsMap = raw.r1Spawns ?? {};
+    const spawns: Array<{ team: string; x: number; z: number }> = [];
+    for (const [team, coords] of Object.entries(raw.spawns ?? {})) {
+      for (const c of coords.slice(0, 40)) {
+        spawns.push({ team, x: c[0], z: c[1] });
+      }
+    }
+    const r1Centroids: Array<{ team: string; x: number; z: number }> = [];
+    for (const [team, coords] of Object.entries(r1SpawnsMap)) {
+      if (!coords.length) continue;
+      r1Centroids.push({
+        team,
+        x: Math.round((coords.reduce((a, c) => a + c[0], 0) / coords.length) * 100) / 100,
+        z: Math.round((coords.reduce((a, c) => a + c[1], 0) / coords.length) * 100) / 100,
+      });
+    }
+    if (r1Centroids.length >= 2) {
+      let atkTeam = "1";
+      const pickups = raw.bombPickups ?? [];
+      if (pickups.length > 0) {
+        const px = pickups.reduce((a, b) => a + b[1], 0) / pickups.length;
+        const pz = pickups.reduce((a, b) => a + b[2], 0) / pickups.length;
+        const sortedByPickup = [...r1Centroids].sort(
+          (a, b) => Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz),
+        );
+        atkTeam = sortedByPickup[0].team;
+      } else {
+        const spawnObjs = mapEntry.objectives.filter((o) => o.kind === "spawn");
+        const atkObj = spawnObjs.find((o) => /atk|attack|t1/i.test(o.label));
+        if (atkObj) {
+          const sortedByObj = [...r1Centroids].sort(
+            (a, b) => Math.hypot(a.x - atkObj.x, a.z - atkObj.z) - Math.hypot(b.x - atkObj.x, b.z - atkObj.z),
+          );
+          atkTeam = sortedByObj[0].team;
+        }
+      }
+      for (const rc of r1Centroids) {
+        anchors.push({
+          label: rc.team === atkTeam ? "ATK Spawn" : "DEF Spawn",
+          kind: "spawn",
+          x: rc.x,
+          z: rc.z,
+        });
+      }
+    }
+
+    return {
+      slug: mapEntry.slug,
+      hasTelemetry: true,
+      pts,
+      hills,
+      plants,
+      spawns,
+      anchors,
+    };
+  });
 
   fastify.get<{ Params: { filename: string } }>("/maps/:filename", async (request, reply) => {
     const base = path.basename(request.params.filename);
@@ -136,18 +674,39 @@ export const mapsRoutes: FastifyPluginAsync<MapsRouteDeps> = async (fastify, opt
   fastify.get("/api/maps", async () => {
     const catalog = listTacticalMaps();
     const calibrations = db.listMapCalibrations();
+    const customNames = db.getMapCustomNames();
     const calByMapId = new Map(calibrations.map((c) => [c.mapId, c]));
 
     const maps = catalog.map((m) => {
       const cal = calByMapId.get(String(m.mapId)) ?? calByMapId.get(m.slug) ?? null;
       return {
         ...m,
+        displayName: customNames.get(m.mapId) ?? m.displayName,
         calibration: cal,
         userImageUrl: cal?.imageFilename ? `/api/maps/${m.mapId}/image` : null,
       };
     });
 
-    return { maps, calibrations };
+    return {
+      maps,
+      calibrations,
+      customNames: Object.fromEntries(customNames.entries()),
+    };
+  });
+
+  fastify.patch<{ Params: { mapId: string } }>("/api/maps/:mapId", async (request, reply) => {
+    const idNum = Number(request.params.mapId);
+    if (!Number.isInteger(idNum) || idNum <= 0) {
+      return reply.code(400).send({ error: "Invalid numeric mapId" });
+    }
+    const body = z
+      .object({ displayName: z.string().trim().max(80).nullable() })
+      .parse(request.body ?? {});
+    db.setMapCustomName(idNum, body.displayName ?? null);
+    return {
+      mapId: idNum,
+      displayName: body.displayName?.trim() || getTacticalMapById(idNum)?.displayName || `Map #${idNum}`,
+    };
   });
 
   fastify.get<{ Params: { mapId: string } }>("/api/maps/:mapId", async (request, reply) => {

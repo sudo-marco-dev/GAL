@@ -1,5 +1,27 @@
-import type { AffineMatrix, PixelPoint2D, WorldPoint2D } from "@codm/analytics";
-import type { GameMode, MatchReplayV1, ReplayRegion, TeamId } from "@codm/replay-parser";
+import type {
+  AffineMatrix,
+  CoachingAnalysis,
+  ControlAnalysis,
+  GunfightAnalysis,
+  HardpointAnalysis,
+  MapControlAnalysis,
+  MatchDebrief,
+  MatchRatingAnalysis,
+  ObjectiveMetricKey,
+  PixelPoint2D,
+  SmoothWarpAnchor,
+  SnDAnalysis,
+  SpawnRelayAnalysis,
+  UtilityAnalysis,
+  WorldPoint2D,
+} from "@codm/analytics";
+import type {
+  GameMode,
+  MatchReplayV1,
+  PlayerMovementSummary,
+  ReplayRegion,
+  TeamId,
+} from "@codm/replay-parser";
 
 export const DEFAULT_CODM_PACKAGE = "com.garena.game.codm" as const;
 export const SUPPORTED_CODM_PACKAGES = [
@@ -55,6 +77,11 @@ export interface ReplayPlayerSummary {
   assists: number;
   score: number;
   damage: number;
+  deviceModel?: string;
+  accountBind?: string;
+  mpRankPoints?: number;
+  clan?: string;
+  movement?: PlayerMovementSummary;
 }
 
 export interface ReplaySummary {
@@ -74,6 +101,9 @@ export interface ReplaySummary {
   durationMs: number;
   finalScore: [number, number];
   scrimId: string | null;
+  teamTag?: string | null;
+  focusTeam?: TeamId;
+  focusSource?: "roster" | "player" | "pov";
   notes: string | null;
   povPlayerIds: string[];
   players: ReplayPlayerSummary[];
@@ -87,6 +117,7 @@ export interface ReplayRowMeta {
   sha256: string;
   filename: string;
   rawPath: string;
+  crepPath?: string | null;
   region: ReplayRegion;
   packageName: string | null;
   matchSessionId: string;
@@ -99,6 +130,7 @@ export interface ReplayRowMeta {
   scoreTeam0: number;
   scoreTeam1: number;
   scrimId: string | null;
+  teamTag?: string | null;
   notes: string | null;
   createdAt: number;
 }
@@ -116,6 +148,7 @@ export interface ScrimRecord {
   id: string;
   name: string;
   opponent: string | null;
+  teamTag?: string | null;
   playedAt: number | null;
   notes: string | null;
   createdAt: number;
@@ -134,6 +167,30 @@ export interface PlayerAliasRecord {
   createdAt: number;
 }
 
+export interface TeamRosterRecord {
+  id: string;
+  name: string;
+  anchorPlayerId: string | null;
+  memberIds: string[];
+  isDefault: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface KnownPlayerRecord {
+  id: string;
+  ign: string;
+  allIgns: string[];
+  matchesCount: number;
+  customCount: number;
+  lastSeenAt: number;
+}
+
+export interface PerspectiveSettings {
+  playerId: string | null;
+  rosterId: string | null;
+}
+
 export interface ZoneOverride {
   id: string;
   label: string;
@@ -141,20 +198,62 @@ export interface ZoneOverride {
   z: number;
   widthM: number;
   depthM: number;
+  shape?: "circle" | "rect" | "polygon";
+  polygon?: WorldPoint2D[];
+  pixelPolygon?: PixelPoint2D[];
 }
 
 export interface MapCalibrationTransform {
   presetSlug?: string | null;
-  imageStyle?: "tactical" | "ingame" | "blueprint" | "custom" | null;
+  imageStyle?: "tactical" | "ingame" | "blueprint" | "v1" | "v2" | "custom" | null;
   opacity?: number;
   contrast?: number;
   mirrorX?: boolean;
+  mirrorY?: boolean;
+  mirrorReplayX?: boolean;
+  flipReplayY?: boolean;
+  useLocalWarp?: boolean;
+  smoothWarpAnchors?: SmoothWarpAnchor[];
   zoneOverrides?: ZoneOverride[];
+}
+
+export interface PointGeometryShape {
+  id: string;
+  label: string;
+  kind: "hardpoint" | "bomb_site" | "control_zone" | "spawn";
+  shape: "polygon" | "circle" | "rect";
+  /** World (x, z) coordinates mapped via fittedMatrix */
+  polygon: WorldPoint2D[];
+  /** Fixed pixel coordinates in 2000x2000 Gamecoach tactical image space */
+  pixelPolygon?: PixelPoint2D[];
+  center?: WorldPoint2D;
+  pixelCenter?: PixelPoint2D;
+  radiusM?: number;
+  widthM?: number;
+  depthM?: number;
+}
+
+export interface PointPinRecord {
+  label: string;
+  kind: "hardpoint" | "bomb_site" | "control_zone" | "spawn";
+  pixel: PixelPoint2D;
+}
+
+export interface MapPointGeometryRecord {
+  slug: string;
+  shapes: PointGeometryShape[];
+  pins?: PointPinRecord[];
+  fittedMatrix?: AffineMatrix | null;
+  smoothWarpAnchors?: SmoothWarpAnchor[];
+  useLocalWarp?: boolean;
+  externalDrawnFilename?: string | null;
+  notes?: string | null;
+  updatedAt: number;
 }
 
 export interface MapCalibrationRecord {
   mapId: string;
-  mode: "svg" | "local_image" | "blueprint" | "tactical" | "ingame";
+  mode: "svg" | "local_image" | "blueprint" | "tactical" | "ingame" | "v1" | "v2";
   worldToPixel: AffineMatrix;
   reflectZ: boolean;
   p1: PixelPoint2D | null;
@@ -179,14 +278,23 @@ export interface AnnotationRecord {
   createdAt: number;
 }
 
-export type ObjectiveMetricKey =
-  | "untraded_isolated_pct"
-  | "utility_pressure_pct"
-  | "no_gun_deaths"
-  | "hp_3rd_arrival_sec"
-  | "snd_first_blood_win_pct"
-  | "match_rating"
-  | "kd";
+export type { ObjectiveMetricKey };
+
+export interface SessionReviewRecord {
+  id: string;
+  sessionKey: string;
+  scrimId: string | null;
+  reviewerName: string;
+  focusPlayerId: string | null;
+  stars: number;
+  comms: number;
+  teamwork: number;
+  mental: number;
+  aim: number;
+  notes: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
 
 export interface ObjectiveRecord {
   id: string;
@@ -233,6 +341,22 @@ export interface MentalLogRecord {
   createdAt: number;
 }
 
+export interface CachedReplayAnalyticsV1 {
+  schemaVersion: number;
+  hasHuman: boolean;
+  focusTeam: TeamId;
+  gunfights: GunfightAnalysis;
+  rating: MatchRatingAnalysis;
+  mapControl: MapControlAnalysis;
+  utility: UtilityAnalysis;
+  spawnRelay?: SpawnRelayAnalysis;
+  hardpoint?: HardpointAnalysis;
+  snd?: SnDAnalysis;
+  control?: ControlAnalysis;
+  coaching?: CoachingAnalysis;
+  debrief: MatchDebrief;
+}
+
 export interface ExportBundleV1 {
   version: 1;
   exportedAt: number;
@@ -250,4 +374,5 @@ export interface ExportBundleV1 {
   strats?: StratRecord[];
   callouts?: CalloutRecord[];
   mentalLogs?: MentalLogRecord[];
+  sessionReviews?: SessionReviewRecord[];
 }

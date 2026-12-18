@@ -1,9 +1,14 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { parseReplay, type MatchReplayV1, type ReplayRegion } from "@codm/replay-parser";
+import { mergePovReplays, parseReplay, type MatchReplayV1, type ReplayRegion } from "@codm/replay-parser";
 import type { AppDatabase } from "../db.js";
 import type { ReplayRowMeta, ReplaySummary } from "../types.js";
+import {
+  ANALYTICS_CACHE_SCHEMA_VERSION,
+  computeReplayAnalyticsSnapshot,
+} from "./analytics-cache.js";
+import { saveCrepFile } from "./crep-store.js";
 
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -28,6 +33,7 @@ export function buildReplaySummary(
   opts?: {
     packageName?: string | null;
     scrimId?: string | null;
+    teamTag?: string | null;
     notes?: string | null;
     createdAt?: number;
   },
@@ -49,6 +55,7 @@ export function buildReplaySummary(
     durationMs: replay.meta.durationMs,
     finalScore: replay.meta.finalScore,
     scrimId: opts?.scrimId ?? null,
+    teamTag: opts?.teamTag ?? null,
     notes: opts?.notes ?? null,
     povPlayerIds: replay.meta.povPlayerIds,
     players: replay.players.map((p) => ({
@@ -63,6 +70,11 @@ export function buildReplaySummary(
       assists: p.stats.assists,
       score: p.stats.score,
       damage: p.stats.damage,
+      ...(p.profile?.deviceModel ? { deviceModel: p.profile.deviceModel } : {}),
+      ...(p.profile?.accountBind ? { accountBind: p.profile.accountBind } : {}),
+      ...(p.profile?.mpRankPoints !== undefined ? { mpRankPoints: p.profile.mpRankPoints } : {}),
+      ...(p.profile?.clan ? { clan: p.profile.clan } : {}),
+      ...(p.movement ? { movement: p.movement } : {}),
     })),
     roundsCount: replay.rounds.length,
     killsCount: replay.events.filter((e) => e.type === "kill").length,
@@ -72,24 +84,29 @@ export function buildReplaySummary(
 
 export interface IngestReplayResult {
   duplicate: boolean;
+  merged?: boolean;
   id: string;
   summary: ReplaySummary;
   replay?: MatchReplayV1;
+}
+
+export interface IngestReplayOptions {
+  filename?: string;
+  scrimId?: string | null;
+  teamTag?: string | null;
+  region?: ReplayRegion;
+  packageName?: string | null;
+  notes?: string | null;
+  sha256?: string;
 }
 
 export function ingestReplayBuffer(
   db: AppDatabase,
   dataDir: string,
   buffer: Uint8Array,
-  opts?: {
-    filename?: string;
-    scrimId?: string | null;
-    region?: ReplayRegion;
-    packageName?: string | null;
-    notes?: string | null;
-  },
+  opts?: IngestReplayOptions,
 ): IngestReplayResult {
-  const sha256 = computeSha256Hex(buffer);
+  const sha256 = opts?.sha256 ?? computeSha256Hex(buffer);
   const existing = db.findReplayBySha256(sha256);
   if (existing) {
     return {
@@ -108,6 +125,26 @@ export function ingestReplayBuffer(
         : undefined);
 
   const parsed = parseReplay(buffer, decodeRegion ? { region: decodeRegion } : undefined);
+  return ingestParsedReplay(db, dataDir, buffer, parsed, { ...opts, sha256 });
+}
+
+export function ingestParsedReplay(
+  db: AppDatabase,
+  dataDir: string,
+  buffer: Uint8Array,
+  parsed: MatchReplayV1,
+  opts?: IngestReplayOptions,
+): IngestReplayResult {
+  const sha256 = opts?.sha256 ?? computeSha256Hex(buffer);
+  const existing = db.findReplayBySha256(sha256);
+  if (existing) {
+    return {
+      duplicate: true,
+      id: existing.summary.id,
+      summary: existing.summary,
+    };
+  }
+
   const id = crypto.randomUUID();
   const createdAt = Date.now();
   const filename = sanitizeFilename(opts?.filename, `${parsed.meta.mapId}_${sha256.slice(0, 8)}.bin`);
@@ -119,18 +156,70 @@ export function ingestReplayBuffer(
     fs.writeFileSync(rawPath, buffer);
   }
 
+  const sameMatch = parsed.meta.matchSessionId
+    ? db.findReplayByMatchSessionId(parsed.meta.matchSessionId)
+    : null;
+  if (sameMatch) {
+    const mergedReplay = mergePovReplays([sameMatch.replay, parsed]);
+    const mergedSummary = buildReplaySummary(
+      sameMatch.meta.id,
+      sameMatch.meta.sha256,
+      sameMatch.meta.filename,
+      mergedReplay,
+      {
+        packageName: sameMatch.meta.packageName,
+        scrimId: sameMatch.meta.scrimId,
+        teamTag: sameMatch.meta.teamTag ?? null,
+        notes: sameMatch.meta.notes,
+        createdAt: sameMatch.meta.createdAt,
+      },
+    );
+    const mergedCrepPath =
+      sameMatch.meta.crepPath ?? saveCrepFile(dataDir, sameMatch.meta.id, mergedReplay);
+    db.updateMergedReplay(sameMatch.meta.id, mergedReplay, mergedSummary, mergedCrepPath);
+    const mergedSnapshot = computeReplayAnalyticsSnapshot(mergedReplay);
+    db.upsertReplayAnalyticsCache(
+      sameMatch.meta.id,
+      ANALYTICS_CACHE_SCHEMA_VERSION,
+      mergedSnapshot.hasHuman,
+      mergedSnapshot,
+    );
+    db.upsertReplayPov({
+      id: crypto.randomUUID(),
+      replayId: sameMatch.meta.id,
+      sha256,
+      povPlayerId: parsed.meta.povPlayerIds[0] ?? null,
+      rawPath,
+      createdAt,
+    });
+    return {
+      duplicate: false,
+      merged: true,
+      id: sameMatch.meta.id,
+      summary: mergedSummary,
+      replay: mergedReplay,
+    };
+  }
+
+  const effectiveTeamTag =
+    opts?.teamTag ?? (opts?.scrimId ? db.getScrimById(opts.scrimId)?.teamTag ?? null : null);
+
   const summary = buildReplaySummary(id, sha256, filename, parsed, {
     packageName: opts?.packageName ?? null,
     scrimId: opts?.scrimId ?? null,
+    teamTag: effectiveTeamTag,
     notes: opts?.notes ?? null,
     createdAt,
   });
+
+  const crepPath = saveCrepFile(dataDir, id, parsed);
 
   const meta: ReplayRowMeta = {
     id,
     sha256,
     filename,
     rawPath,
+    crepPath,
     region: parsed.meta.region,
     packageName: opts?.packageName ?? null,
     matchSessionId: parsed.meta.matchSessionId,
@@ -143,11 +232,14 @@ export function ingestReplayBuffer(
     scoreTeam0: parsed.meta.finalScore[0],
     scoreTeam1: parsed.meta.finalScore[1],
     scrimId: opts?.scrimId ?? null,
+    teamTag: effectiveTeamTag,
     notes: opts?.notes ?? null,
     createdAt,
   };
 
   db.insertReplay(meta, summary, parsed);
+  const snapshot = computeReplayAnalyticsSnapshot(parsed);
+  db.upsertReplayAnalyticsCache(id, ANALYTICS_CACHE_SCHEMA_VERSION, snapshot.hasHuman, snapshot);
 
   return {
     duplicate: false,

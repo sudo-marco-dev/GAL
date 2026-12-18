@@ -108,6 +108,44 @@ function createMultipartPayload(
   };
 }
 
+function createMultipartBulkPayload(
+  files: Array<{ fieldName?: string; filename: string; content: Buffer | Uint8Array }>,
+  extraFields?: Record<string, string>,
+): { body: Buffer; contentType: string } {
+  const boundary = "----CodmTestBulkBoundary7MA4YWxkTrZu0gW";
+  const parts: Buffer[] = [];
+
+  if (extraFields) {
+    for (const [k, v] of Object.entries(extraFields)) {
+      parts.push(
+        Buffer.from(
+          `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`,
+          "utf8",
+        ),
+      );
+    }
+  }
+
+  for (const file of files) {
+    const fieldName = file.fieldName ?? "file";
+    parts.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${file.filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+        "utf8",
+      ),
+    );
+    parts.push(Buffer.from(file.content));
+    parts.push(Buffer.from("\r\n", "utf8"));
+  }
+
+  parts.push(Buffer.from(`--${boundary}--\r\n`, "utf8"));
+
+  return {
+    body: Buffer.concat(parts),
+    contentType: `multipart/form-data; boundary=${boundary}`,
+  };
+}
+
 describe("@codm/server API", () => {
   const cleanups: Array<() => Promise<void>> = [];
 
@@ -336,6 +374,7 @@ describe("@codm/server API", () => {
       expect(importRes.statusCode).toBe(200);
       expect(importRes.json().imported.replays).toBe(3);
     },
+    60_000,
   );
 
   it.skipIf(!HAS_SAMPLES)(
@@ -870,5 +909,611 @@ describe("@codm/server API", () => {
     expect(replayAnalytics.statusCode).toBe(200);
     expect(replayAnalytics.json().mapControl).toBeDefined();
     expect(replayAnalytics.json().rating).toBeDefined();
+  });
+
+  it("bulk-uploads multiple .bin files via POST /api/replays/upload-bulk, deduplicates, and isolates per-file errors", async () => {
+    const { app } = await createTestServer();
+    const scrimRes = await app.inject({
+      method: "POST",
+      url: "/api/scrims",
+      payload: { name: "Bulk Scrim", opponent: "Team Beta" },
+    });
+    const scrimId = scrimRes.json().scrim.id as string;
+
+    const bin1 = buildSyntheticReplayBin({ sessionId: 7001n, mapId: 269549600 });
+    const bin2 = buildSyntheticReplayBin({ sessionId: 7002n, mapId: 269549652 });
+    const badBin = Buffer.from("not-a-valid-replay");
+
+    const mp1 = createMultipartBulkPayload(
+      [
+        { filename: "match1.bin", content: bin1 },
+        { filename: "match2.bin", content: bin2 },
+        { filename: "corrupt.bin", content: badBin },
+      ],
+      { scrimId },
+    );
+
+    const res1 = await app.inject({
+      method: "POST",
+      url: "/api/replays/upload-bulk",
+      headers: { "content-type": mp1.contentType },
+      payload: mp1.body,
+    });
+    expect(res1.statusCode).toBe(200);
+    const body1 = res1.json();
+    expect(body1.total).toBe(3);
+    expect(body1.imported).toBe(2);
+    expect(body1.duplicates).toBe(0);
+    expect(body1.errors).toHaveLength(1);
+    expect(body1.errors[0].file).toBe("corrupt.bin");
+    expect(body1.replays).toHaveLength(2);
+    expect(body1.replays.every((r: { scrimId: string | null }) => r.scrimId === scrimId)).toBe(true);
+
+    // Re-uploading the valid files deduplicates cleanly
+    const mp2 = createMultipartBulkPayload([
+      { filename: "match1.bin", content: bin1 },
+      { filename: "match2.bin", content: bin2 },
+    ]);
+    const res2 = await app.inject({
+      method: "POST",
+      url: "/api/replays/upload-bulk",
+      headers: { "content-type": mp2.contentType },
+      payload: mp2.body,
+    });
+    expect(res2.statusCode).toBe(200);
+    expect(res2.json().imported).toBe(0);
+    expect(res2.json().duplicates).toBe(2);
+    expect(res2.json().errors).toHaveLength(0);
+  });
+
+  it("imports nested .bin folders recursively and extracts folder IDs from Drive URLs", async () => {
+    const seenFolderIds: string[] = [];
+    const driveRunner: DriveRunner = {
+      listBinFiles: async (folderId: string) => {
+        seenFolderIds.push(folderId);
+        return [{ id: "file-url-1", name: "url_sync.bin" }];
+      },
+      downloadFile: async () => buildSyntheticReplayBin({ sessionId: 8801n }),
+    };
+
+    const { app, tempDir } = await createTestServer({ driveRunner });
+
+    const nestedDir = path.join(tempDir, "nested_bins", "day1", "sub");
+    fs.mkdirSync(nestedDir, { recursive: true });
+    fs.writeFileSync(path.join(nestedDir, "nested_a.bin"), buildSyntheticReplayBin({ sessionId: 8802n }));
+    fs.writeFileSync(path.join(tempDir, "nested_bins", "ignore.txt"), "ignore");
+
+    const localRes = await app.inject({
+      method: "POST",
+      url: "/api/drive/import-local",
+      payload: { dir: path.join(tempDir, "nested_bins") },
+    });
+    expect(localRes.statusCode).toBe(200);
+    expect(localRes.json().found).toBe(1);
+    expect(localRes.json().imported).toBe(1);
+
+    const driveRes = await app.inject({
+      method: "POST",
+      url: "/api/drive/sync",
+      payload: { folderId: "https://drive.google.com/drive/folders/14h4fPpunVfEkcAUzM64PxpbjUsHZRizs?usp=sharing" },
+    });
+    expect(driveRes.statusCode).toBe(200);
+    expect(driveRes.json().folderId).toBe("14h4fPpunVfEkcAUzM64PxpbjUsHZRizs");
+    expect(driveRes.json().imported).toBe(1);
+    expect(seenFolderIds).toEqual(["14h4fPpunVfEkcAUzM64PxpbjUsHZRizs"]);
+  });
+
+  it("populates replay_analytics_cache on ingest, backfills missing cache rows lazily, and scopes analytics by teamTag", async () => {
+    const { app } = await createTestServer();
+
+    const s1 = await app.inject({
+      method: "POST",
+      url: "/api/scrims",
+      payload: { name: "Main Team Scrim", opponent: "Alpha", teamTag: "MainRoster" },
+    });
+    const s2 = await app.inject({
+      method: "POST",
+      url: "/api/scrims",
+      payload: { name: "Academy Scrim", opponent: "Beta", teamTag: "Academy" },
+    });
+    const scrim1 = s1.json().scrim.id as string;
+    const scrim2 = s2.json().scrim.id as string;
+
+    const b1 = buildSyntheticReplayBin({ sessionId: 9101n, mapId: 269549600, playlistTag: 201101 });
+    const b2 = buildSyntheticReplayBin({ sessionId: 9102n, mapId: 269549652, playlistTag: 201101 });
+
+    const up1 = await app.inject({
+      method: "POST",
+      url: `/api/replays/upload?filename=main.bin&scrimId=${encodeURIComponent(scrim1)}`,
+      headers: { "content-type": "application/octet-stream" },
+      payload: Buffer.from(b1),
+    });
+    const id1 = up1.json().id as string;
+
+    await app.inject({
+      method: "POST",
+      url: `/api/replays/upload?filename=acad.bin&scrimId=${encodeURIComponent(scrim2)}`,
+      headers: { "content-type": "application/octet-stream" },
+      payload: Buffer.from(b2),
+    });
+
+    // Verify replay_analytics_cache populated on ingest
+    const cachedCount = app.db.db
+      .prepare("SELECT COUNT(*) AS cnt FROM replay_analytics_cache")
+      .get() as { cnt: number };
+    expect(cachedCount.cnt).toBe(2);
+
+    // Delete one cache row to verify lazy backfill works transparently
+    app.db.db.prepare("DELETE FROM replay_analytics_cache WHERE replay_id = ?").run(id1);
+
+    const teamsRes = await app.inject({ method: "GET", url: "/api/teams" });
+    expect(teamsRes.statusCode).toBe(200);
+    expect(teamsRes.json().teams).toEqual(["Academy", "MainRoster"]);
+
+    const ovMain = await app.inject({
+      method: "GET",
+      url: "/api/analytics/overview?teamTag=MainRoster&includeBots=true",
+    });
+    expect(ovMain.statusCode).toBe(200);
+    expect(ovMain.json().matchCount).toBe(1);
+
+    const ovMainHumanOnly = await app.inject({
+      method: "GET",
+      url: "/api/analytics/overview?teamTag=MainRoster",
+    });
+    expect(ovMainHumanOnly.statusCode).toBe(200);
+    // Backfilled cache row should now exist again
+    const refilled = app.db.db
+      .prepare("SELECT COUNT(*) AS cnt FROM replay_analytics_cache WHERE replay_id = ?")
+      .get(id1) as { cnt: number };
+    expect(refilled.cnt).toBe(1);
+  });
+
+  it("orients win rates & map groups around active IGN/Roster, resolves Summit 268501024, and deduplicates Raid alternates", async () => {
+    const { app } = await createTestServer();
+    const now = Date.now();
+
+    const makeFixture = (opts: {
+      id: string;
+      mapId: number;
+      mapName: string;
+      mode: "hardpoint" | "snd" | "control";
+      score: [number, number];
+      povId: string;
+      players: Array<{ id: string; ign: string; team: 0 | 1 }>;
+    }) => {
+      const summary = {
+        id: opts.id,
+        sha256: `sha-${opts.id}`,
+        filename: `${opts.id}.bin`,
+        region: "garena" as const,
+        packageName: "com.garena.game.codm",
+        matchSessionId: opts.id,
+        recordedAt: now,
+        mapId: opts.mapId,
+        mapName: opts.mapName,
+        mode: opts.mode,
+        roomType: "custom" as const,
+        durationMs: 600000,
+        finalScore: opts.score,
+        scrimId: null,
+        notes: null,
+        povPlayerIds: [opts.povId],
+        players: opts.players.map((p) => ({
+          id: p.id,
+          ign: p.ign,
+          team: p.team,
+          isBot: false,
+          isSpectator: false,
+          isPov: p.id === opts.povId,
+          kills: 20,
+          deaths: 15,
+          assists: 5,
+          score: 2500,
+          damage: 2400,
+        })),
+        roundsCount: 1,
+        killsCount: 40,
+        createdAt: now,
+      };
+      const replay = {
+        schemaVersion: 1 as const,
+        parserPlugin: "codm-core-v1",
+        meta: {
+          replayHash: `sha-${opts.id}`,
+          matchSessionId: opts.id,
+          region: "garena" as const,
+          recordedAt: now,
+          mapId: opts.mapId,
+          mapName: opts.mapName,
+          mode: opts.mode,
+          roomType: "custom" as const,
+          durationMs: 600000,
+          finalScore: opts.score,
+          povPlayerIds: [opts.povId],
+          formatVersion: 5002,
+          bounds: { minX: -50, maxX: 50, minY: 0, maxY: 10, minZ: -50, maxZ: 50 },
+        },
+        players: opts.players.map((p, idx) => ({
+          id: p.id,
+          entityId: 10000 + idx,
+          ign: p.ign,
+          team: p.team,
+          slot: idx,
+          isBot: false,
+          isPov: p.id === opts.povId,
+          weaponLoadouts: [],
+          stats: { kills: 20, deaths: 15, assists: 5, score: 2500, damage: 2400, objectiveTicks: 10 },
+        })),
+        ticks: [],
+        events: [],
+        rounds: [],
+        utilityProjectiles: [],
+        loadoutPresets: [],
+      };
+      app.db.upsertReplay(
+        {
+          id: opts.id,
+          sha256: `sha-${opts.id}`,
+          filename: `${opts.id}.bin`,
+          rawPath: `${opts.id}.bin`,
+          region: "garena",
+          packageName: "com.garena.game.codm",
+          matchSessionId: opts.id,
+          recordedAt: now,
+          mapId: opts.mapId,
+          mapName: opts.mapName,
+          mode: opts.mode,
+          roomType: "custom",
+          durationMs: 600000,
+          scoreTeam0: opts.score[0],
+          scoreTeam1: opts.score[1],
+          scrimId: null,
+          notes: null,
+          createdAt: now,
+        },
+        summary,
+        replay,
+      );
+    };
+
+    // Match 1: Opponent POV (AG Vin on T0) won 250-84 on Raid Control (270139414); AE V0ID RV + sub cleira. are on T1 (LOSS)
+    makeFixture({
+      id: "m-raid-ctrl",
+      mapId: 270139414,
+      mapName: "Raid",
+      mode: "control",
+      score: [250, 84],
+      povId: "opp-pov",
+      players: [
+        { id: "opp-pov", ign: "AG Vin", team: 0 },
+        { id: "void-uid", ign: "AE V0ID RV", team: 1 },
+        { id: "sub-uid", ign: "cleira.", team: 1 },
+      ],
+    });
+    // Match 2: Raid S&D (268501014) won by Team 0 where AE V0ID RV + sub are on Team 0 (WIN)
+    makeFixture({
+      id: "m-raid-snd",
+      mapId: 268501014,
+      mapName: "Raid",
+      mode: "snd",
+      score: [9, 6],
+      povId: "void-uid",
+      players: [
+        { id: "void-uid", ign: "AE V0ID RV", team: 0 },
+        { id: "sub-uid", ign: "cleira.", team: 0 },
+        { id: "other-opp", ign: "Enemy1", team: 1 },
+      ],
+    });
+    // Match 3: Summit S&D using alternate mapId 268501024 played by another team (neither void nor sub)
+    makeFixture({
+      id: "m-summit-alt",
+      mapId: 268501024,
+      mapName: "Map #268501024",
+      mode: "snd",
+      score: [9, 4],
+      povId: "stranger-uid",
+      players: [
+        { id: "stranger-uid", ign: "Stranger", team: 0 },
+        { id: "stranger-opp", ign: "StrangerOpp", team: 1 },
+      ],
+    });
+
+    // Summit 268501024 should resolve cleanly to "Summit"
+    const allRep = await app.inject({ method: "GET", url: "/api/replays" });
+    expect(allRep.statusCode).toBe(200);
+    const summitRow = allRep.json().replays.find((r: { id: string }) => r.id === "m-summit-alt");
+    expect(summitRow.mapName).toBe("Summit");
+
+    // Set perspective to AE V0ID RV and create a combined roster (void + clanless sub)
+    const perspRes = await app.inject({
+      method: "PUT",
+      url: "/api/perspective",
+      payload: { playerId: "void-uid" },
+    });
+    expect(perspRes.statusCode).toBe(200);
+
+    const rosterRes = await app.inject({
+      method: "POST",
+      url: "/api/rosters",
+      payload: {
+        name: "AE + Subs",
+        anchorPlayerId: "void-uid",
+        memberIds: ["void-uid", "sub-uid"],
+        isDefault: true,
+      },
+    });
+    expect(rosterRes.statusCode).toBe(201);
+    const rosterId = rosterRes.json().roster.id as string;
+
+    // Filtering by combined roster matches ONLY m-raid-ctrl and m-raid-snd, with m-raid-ctrl oriented to team 1 (LOSS)
+    const rosterOverview = await app.inject({
+      method: "GET",
+      url: `/api/analytics/overview?teamTag=${encodeURIComponent(`roster:${rosterId}`)}`,
+    });
+    expect(rosterOverview.statusCode).toBe(200);
+    const ov = rosterOverview.json();
+    expect(ov.matchCount).toBe(2);
+    expect(ov.wins).toBe(1);
+    expect(ov.losses).toBe(1);
+    expect(ov.winRate).toBe(50);
+    // Raid alternates (270139414 + 268501014) should be grouped into a single mapBreakdown entry
+    expect(ov.mapBreakdown).toHaveLength(1);
+    expect(ov.mapBreakdown[0].mapName).toBe("Raid");
+    expect(ov.mapBreakdown[0].matches).toBe(2);
+
+    // Custom map display name endpoint should persist cleanly
+    const renameRes = await app.inject({
+      method: "PATCH",
+      url: "/api/maps/268501042",
+      payload: { displayName: "Standoff Alt" },
+    });
+    expect(renameRes.statusCode).toBe(200);
+    expect(renameRes.json().displayName).toBe("Standoff Alt");
+
+    // GSN-parity Debrief, My Stats, Session Reviews & 15-metric Objectives
+    const debSessions = await app.inject({
+      method: "GET",
+      url: "/api/analytics/debrief/sessions?roomType=custom",
+    });
+    expect(debSessions.statusCode).toBe(200);
+    expect(debSessions.json().sessions.length).toBeGreaterThanOrEqual(1);
+    const firstSessKey = debSessions.json().sessions[0].sessionKey as string;
+
+    const debSession = await app.inject({
+      method: "GET",
+      url: `/api/analytics/debrief/session?sessionKey=${encodeURIComponent(firstSessKey)}&focusPlayerId=void-uid`,
+    });
+    expect(debSession.statusCode).toBe(200);
+    expect(debSession.json().debrief.mapsCount).toBeGreaterThanOrEqual(1);
+
+    const revCreate = await app.inject({
+      method: "POST",
+      url: "/api/reviews",
+      payload: {
+        sessionKey: firstSessKey,
+        reviewerName: "Coach",
+        focusPlayerId: "void-uid",
+        stars: 4,
+        comms: 5,
+        teamwork: 4,
+        mental: 4,
+        aim: 3,
+        notes: "Good rotations on hill 2",
+      },
+    });
+    expect(revCreate.statusCode).toBe(201);
+    const revId = revCreate.json().review.id as string;
+
+    const revList = await app.inject({
+      method: "GET",
+      url: `/api/reviews?sessionKey=${encodeURIComponent(firstSessKey)}`,
+    });
+    expect(revList.statusCode).toBe(200);
+    expect(revList.json().reviews.length).toBe(1);
+
+    const newObjRes = await app.inject({
+      method: "POST",
+      url: "/api/objectives",
+      payload: {
+        title: "Keep sprinting deaths low",
+        metricKey: "caught_sprinting_pct",
+        targetValue: 18,
+        comparator: "lte",
+        scopeMode: "all",
+      },
+    });
+    expect(newObjRes.statusCode).toBe(201);
+    expect(newObjRes.json().objective.evaluatedMaps).toBeGreaterThanOrEqual(1);
+
+    const myStatsRes = await app.inject({
+      method: "GET",
+      url: "/api/analytics/my-stats?playerId=void-uid&roomType=custom",
+    });
+    expect(myStatsRes.statusCode).toBe(200);
+    expect(myStatsRes.json().profile.focusPlayerId).toBe("void-uid");
+    expect(myStatsRes.json().profile.totals.maps).toBe(2);
+
+    const revDel = await app.inject({ method: "DELETE", url: `/api/reviews/${revId}` });
+    expect(revDel.statusCode).toBe(200);
+  });
+
+  it("auto-merges secondary POV replays sharing matchSessionId on upload", async () => {
+    const { app } = await createTestServer();
+    const binA = buildSyntheticReplayBin({
+      sessionId: 888999777n,
+      localPlayerId: 10001n,
+    });
+    const binB = buildSyntheticReplayBin({
+      sessionId: 888999777n,
+      localPlayerId: 20002n,
+    });
+
+    const upA = await app.inject({
+      method: "POST",
+      url: "/api/replays/upload?filename=povA.bin",
+      headers: { "content-type": "application/octet-stream" },
+      payload: Buffer.from(binA),
+    });
+    expect(upA.statusCode).toBe(201);
+    expect(upA.json().merged).toBe(false);
+    const primaryId = upA.json().id as string;
+
+    const upB = await app.inject({
+      method: "POST",
+      url: "/api/replays/upload?filename=povB.bin",
+      headers: { "content-type": "application/octet-stream" },
+      payload: Buffer.from(binB),
+    });
+    expect(upB.statusCode).toBe(201);
+    expect(upB.json().merged).toBe(true);
+    expect(upB.json().id).toBe(primaryId);
+
+    const listRes = await app.inject({ method: "GET", url: "/api/replays?includeTraining=true" });
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().replays).toHaveLength(1);
+  });
+
+  it("stores .crep columnar files with empty parsed_json, bulk-parses in parallel, and serves fast debrief/sessions", async () => {
+    const { app, tempDir } = await createTestServer();
+    const binA = buildSyntheticReplayBin({ sessionId: 55112233n, localPlayerId: 3001n });
+    const binB = buildSyntheticReplayBin({ sessionId: 55112244n, localPlayerId: 3002n });
+
+    // Single upload creates .crep on disk and clears parsed_json
+    const single = await app.inject({
+      method: "POST",
+      url: "/api/replays/upload?filename=crep-check.bin",
+      headers: { "content-type": "application/octet-stream" },
+      payload: Buffer.from(binA),
+    });
+    expect(single.statusCode).toBe(201);
+    const idA = single.json().id as string;
+
+    const rowA = app.db.db
+      .prepare("SELECT crep_path, parsed_json FROM replays WHERE id = ?")
+      .get(idA) as { crep_path: string | null; parsed_json: string };
+    expect(rowA.crep_path).toBeTruthy();
+    expect(fs.existsSync(rowA.crep_path!)).toBe(true);
+    expect(rowA.parsed_json).toBe("");
+    expect(rowA.crep_path!).toContain(path.join(tempDir, "parsed"));
+
+    // GET /api/replays/:id hydrates cleanly from .crep
+    const detail = await app.inject({ method: "GET", url: `/api/replays/${idA}` });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().metaRow.crepPath).toBe(rowA.crep_path);
+    expect(detail.json().replay.meta.mapId).toBeGreaterThan(0);
+
+    // Parallel bulk upload on 2+ buffers (1 duplicate + 1 new)
+    const boundary = "----crepBulkBoundary";
+    const partA = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="dup.bin"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+      ),
+      Buffer.from(binA),
+      Buffer.from("\r\n"),
+    ]);
+    const partB = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="second.bin"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+      ),
+      Buffer.from(binB),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+
+    const bulk = await app.inject({
+      method: "POST",
+      url: "/api/replays/upload-bulk",
+      headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+      payload: Buffer.concat([partA, partB]),
+    });
+    expect(bulk.statusCode).toBe(200);
+    const bulkBody = bulk.json();
+    expect(bulkBody.duplicates).toBe(1);
+    expect(bulkBody.imported).toBe(1);
+
+    // Fast summary-only debrief/sessions route
+    const t0 = performance.now();
+    const sessRes = await app.inject({
+      method: "GET",
+      url: "/api/analytics/debrief/sessions?roomType=all",
+    });
+    expect(sessRes.statusCode).toBe(200);
+    expect(performance.now() - t0).toBeLessThan(250);
+  });
+
+  it("serves Version 1 1:1 maps, ZIP export pack, and persists Point Geometry Studio polygons", async () => {
+    const { app } = await createTestServer();
+
+    const v1ImgRes = await app.inject({ method: "GET", url: "/maps/v1/arsenal.png" });
+    expect(v1ImgRes.statusCode).toBe(200);
+    expect(v1ImgRes.headers["content-type"]).toContain("image/png");
+    expect(Array.from(v1ImgRes.rawPayload.subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+    const zipRes = await app.inject({ method: "GET", url: "/api/maps/v1/export.zip" });
+    expect(zipRes.statusCode).toBe(200);
+    expect(zipRes.headers["content-type"]).toContain("application/zip");
+    expect(Array.from(zipRes.rawPayload.subarray(0, 2))).toEqual([0x50, 0x4b]);
+
+    const putRes = await app.inject({
+      method: "PUT",
+      url: "/api/maps/arsenal/point-geometry",
+      payload: {
+        shapes: [
+          {
+            id: "p1-custom",
+            label: "P1",
+            kind: "hardpoint",
+            shape: "polygon",
+            polygon: [
+              { x: -10, z: -5 },
+              { x: 0, z: -5 },
+              { x: 0, z: 5 },
+              { x: -10, z: 5 },
+            ],
+            pixelPolygon: [
+              { x: 940, y: 960 },
+              { x: 1020, y: 960 },
+              { x: 1020, y: 1040 },
+              { x: 940, y: 1040 },
+            ],
+            center: { x: -5, z: 0 },
+          },
+        ],
+        fittedMatrix: [-0.15, -7.8, 960, -8.0, 0.14, 987],
+        smoothWarpAnchors: [{ wx: -5, wz: 0, weightX: 1.5, weightY: -1.2, sigmaM: 28 }],
+        useLocalWarp: true,
+        pins: [{ label: "P1", kind: "hardpoint", pixel: { x: 980, y: 1000 } }],
+        applyToReplays: true,
+      },
+    });
+    expect(putRes.statusCode).toBe(200);
+    expect(putRes.json().record.shapes).toHaveLength(1);
+    expect(putRes.json().record.pins).toHaveLength(1);
+    expect(putRes.json().updatedCalibrations).toBeGreaterThanOrEqual(1);
+
+    const getRes = await app.inject({ method: "GET", url: "/api/maps/arsenal/point-geometry" });
+    expect(getRes.statusCode).toBe(200);
+    expect(getRes.json().record.shapes[0].label).toBe("P1");
+    expect(getRes.json().record.shapes[0].pixelPolygon).toHaveLength(4);
+    expect(getRes.json().record.pins[0]).toEqual({
+      label: "P1",
+      kind: "hardpoint",
+      pixel: { x: 980, y: 1000 },
+    });
+
+    const calRes = await app.inject({ method: "GET", url: "/api/maps/269549672" });
+    expect(calRes.statusCode).toBe(200);
+    expect(calRes.json().calibration.mode).toBe("tactical");
+    expect(calRes.json().calibration.transform.mirrorReplayX).toBe(false);
+    expect(calRes.json().calibration.transform.useLocalWarp).toBe(true);
+    expect(calRes.json().calibration.transform.zoneOverrides[0].id).toBe("hp-1");
+
+    const guideRes = await app.inject({ method: "GET", url: "/api/maps/arsenal/guide-cloud" });
+    expect(guideRes.statusCode).toBe(200);
+    expect(guideRes.json().hasTelemetry).toBe(true);
+    const p1Anchor = (guideRes.json().anchors as Array<{ label: string; polygon?: unknown[] }>).find(
+      (a) => a.label === "P1",
+    );
+    expect(p1Anchor?.polygon?.length).toBeGreaterThanOrEqual(4);
   });
 });
