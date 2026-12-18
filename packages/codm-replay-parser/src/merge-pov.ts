@@ -155,6 +155,12 @@ export function mergePovReplays(replays: MatchReplayV1[]): MatchReplayV1 {
             existing.weaponLoadouts.push(wid);
           }
         }
+        if (existing.equippedOperatorSkillId === undefined && sp.equippedOperatorSkillId !== undefined) {
+          existing.equippedOperatorSkillId = sp.equippedOperatorSkillId;
+        }
+        if ((!existing.equippedScorestreaks || existing.equippedScorestreaks.length === 0) && sp.equippedScorestreaks?.length) {
+          existing.equippedScorestreaks = [...sp.equippedScorestreaks];
+        }
         if (existing.stats.kills === 0 && sp.stats.kills > 0) existing.stats.kills = sp.stats.kills;
         if (existing.stats.deaths === 0 && sp.stats.deaths > 0) existing.stats.deaths = sp.stats.deaths;
         if (existing.stats.assists === 0 && sp.stats.assists > 0) existing.stats.assists = sp.stats.assists;
@@ -203,6 +209,96 @@ export function mergePovReplays(replays: MatchReplayV1[]): MatchReplayV1 {
         }
       }
       merged.ticks.sort((a, b) => a.tMs - b.tMs);
+    }
+
+    // Merge & deduplicate sparse raw posTracks and viewTracks
+    if (sec.posTracks) {
+      const mergedPos: Record<string, Array<[number, number, number, number]>> = {
+        ...(merged.posTracks ?? {}),
+      };
+      for (const [pid, pts] of Object.entries(sec.posTracks)) {
+        const shifted = pts.map(
+          ([t, x, z, y]) => [Math.max(0, t + offsetMs), x, z, y] as [number, number, number, number],
+        );
+        const existing = mergedPos[pid];
+        if (!existing || existing.length === 0) {
+          mergedPos[pid] = shifted;
+        } else {
+          // Preserve primary track verbatim and insert secondary samples outside any <20ms window
+          const combined = [...existing];
+          let lastInsertedT = -Infinity;
+          for (const sample of shifted) {
+            if (sample[0] - lastInsertedT < 20) continue;
+            const nearExisting = existing.some((e) => Math.abs(e[0] - sample[0]) < 20);
+            if (nearExisting) continue;
+            combined.push(sample);
+            lastInsertedT = sample[0];
+          }
+          combined.sort((a, b) => a[0] - b[0]);
+          mergedPos[pid] = combined;
+        }
+      }
+      merged.posTracks = mergedPos;
+    }
+
+    if (sec.viewTracks) {
+      const mergedView: Record<string, Array<[number, number]>> = {
+        ...(merged.viewTracks ?? {}),
+      };
+      for (const [pid, pts] of Object.entries(sec.viewTracks)) {
+        const shifted = pts.map(
+          ([t, yaw]) => [Math.max(0, t + offsetMs), yaw] as [number, number],
+        );
+        const existing = mergedView[pid];
+        if (!existing || existing.length === 0) {
+          mergedView[pid] = shifted;
+        } else {
+          const combined = [...existing];
+          let lastInsertedT = -Infinity;
+          for (const sample of shifted) {
+            if (sample[0] - lastInsertedT < 20) continue;
+            const nearExisting = existing.some((e) => Math.abs(e[0] - sample[0]) < 20);
+            if (nearExisting) continue;
+            combined.push(sample);
+            lastInsertedT = sample[0];
+          }
+          combined.sort((a, b) => a[0] - b[0]);
+          mergedView[pid] = combined;
+        }
+      }
+      merged.viewTracks = mergedView;
+    }
+
+    if (sec.operatorChargeTracks) {
+      const mergedOp: Record<string, Array<[number, number]>> = {
+        ...(merged.operatorChargeTracks ?? {}),
+      };
+      for (const [pid, pts] of Object.entries(sec.operatorChargeTracks)) {
+        const shifted = pts.map(([t, pct]) => [Math.max(0, t + offsetMs), pct] as [number, number]);
+        const existing = mergedOp[pid];
+        if (!existing || secPovIds.has(pid) || shifted.length > existing.length) {
+          mergedOp[pid] = shifted;
+        }
+      }
+      if (Object.keys(mergedOp).length > 0) {
+        merged.operatorChargeTracks = mergedOp;
+      }
+    }
+
+    if (sec.streakScoreTracks) {
+      const mergedStreak: Record<string, Array<[number, number]>> = {
+        ...(merged.streakScoreTracks ?? {}),
+      };
+      for (const [pid, pts] of Object.entries(sec.streakScoreTracks)) {
+        const shifted = pts.map(([t, val]) => [Math.max(0, t + offsetMs), val] as [number, number]);
+        const existing = mergedStreak[pid];
+        if (!existing || shifted.length > existing.length) {
+          mergedStreak[pid] = shifted;
+        }
+      }
+      if (Object.keys(mergedStreak).length > 0) {
+        merged.streakScoreTracks = mergedStreak;
+      }
     }
 
     // Merge & deduplicate events

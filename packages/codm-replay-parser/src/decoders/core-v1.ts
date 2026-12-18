@@ -10,9 +10,11 @@ import {
   classifyUtilityKind,
   lookupMap,
   lookupMode,
+  lookupOperatorSkill,
   normalizeIgn,
 } from "../registries/index.js";
 import { sha256Hex } from "../sha256.js";
+import { decodeC3Packet } from "./c3-decoder.js";
 import {
   type ControlCaptureEvent,
   type ControlLivesSnapshot,
@@ -21,11 +23,16 @@ import {
   type EntitySample,
   type HardpointHill,
   type MatchReplayV1,
+  type PlayerBindType,
+  type PlayerDeviceProfile,
   type PlayerInfo,
   type PlayerLoadoutPreset,
+  type PlayerMovementSummary,
+  type PlayerStance,
   type PlayerStats,
   type ReplayBounds,
   type ReplayEvent,
+  type ReplayForensicsMeta,
   ReplayDecodeError,
   type ReplayRegion,
   type RoundSegment,
@@ -35,7 +42,7 @@ import {
 } from "../types.js";
 
 const DEFAULT_SUPPORTED_VERSIONS = [5002];
-const DEFAULT_TICK_BUCKET_MS = 100;
+const DEFAULT_TICK_BUCKET_MS = 50;
 const DEFAULT_HARDPOINT_RADIUS_M = 5.5;
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: false });
@@ -220,6 +227,7 @@ interface RosterEntry {
   ign: string;
   clan: string;
   isSpectator: boolean;
+  profile?: PlayerDeviceProfile;
 }
 
 interface RawPosUpdate {
@@ -229,7 +237,65 @@ interface RawPosUpdate {
   z: number;
   yawDeg?: number;
   vx?: number;
+  vy?: number;
   vz?: number;
+  stance?: PlayerStance;
+  ammoInMag?: number;
+  ammoReserve?: number;
+}
+
+interface RawSpawn {
+  tMs: number;
+  eid: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+interface RawEquipUpdate {
+  tMs: number;
+  eid: number;
+  weaponId: number;
+  ammoInMag?: number;
+  ammoReserve?: number;
+}
+
+interface MovementTracker {
+  slides: number;
+  jumps: number;
+  crouches: number;
+  prones: number;
+  mantles: number;
+  distanceM: number;
+  maxSpeedMs: number;
+  lastX?: number;
+  lastZ?: number;
+  lastStance?: PlayerStance;
+  lastTransitionAt: Partial<Record<PlayerStance, number>>;
+}
+
+function classifyAccountBind(avatarUrl: string): PlayerBindType {
+  const clean = avatarUrl.trim();
+  if (!clean) return "none";
+  if (/garena/i.test(clean)) return "garena";
+  if (/facebook\.com/i.test(clean)) return "facebook";
+  return "other";
+}
+
+function classifyC1Stance(
+  stanceByte: number,
+  moveFlag: number,
+  vx: number,
+  vz: number,
+): PlayerStance {
+  if (stanceByte === 0x0e) return "slide";
+  if (stanceByte === 0x01) return "jump";
+  if (stanceByte === 0x02) return "crouch";
+  if (stanceByte === 0x09) return "prone";
+  if (stanceByte === 0x0b) return "mantle";
+  const horiz = Math.hypot(vx, vz);
+  if (moveFlag === 1 || horiz >= 4.5) return "sprint";
+  return "stand";
 }
 
 interface RawKill {
@@ -304,6 +370,11 @@ interface RawHit {
   tx: number;
   ty: number;
   tz: number;
+  impactPos?: { x: number; y: number; z: number };
+  hpAfter?: number;
+  maxHp?: number;
+  burstIndex?: number;
+  shotSeq?: number;
 }
 
 interface RawControlRound {
@@ -355,7 +426,8 @@ export function decodeCoreV1(
   const f2 = parseProto(getProtoBytes(root, 2)!);
 
   const mapId = getProtoNumber(f2, 7, 0);
-  const recorderUid = getProtoVarint(f2, 12, 0n).toString();
+  const serverToken = getProtoString(f2, 9, "").trim() || undefined;
+  const headerRecorderUid = getProtoVarint(f2, 12, 0n).toString();
   const tickConfig = getProtoNumber(f2, 13, 0);
   const matchSessionId = getProtoVarint(f2, 19, 0n).toString();
   const voiceUri = preview.voiceUri;
@@ -396,7 +468,65 @@ export function decodeCoreV1(
     const profBytes = getProtoBytes(entry, 6);
     const prof = profBytes ? parseProto(profBytes) : undefined;
     const ign = prof ? getProtoString(prof, 2, "") : "";
-    const clan = prof ? getProtoString(prof, 20, "") : "";
+    const clan = prof ? getProtoString(prof, 20, "").trim() : "";
+
+    let profile: PlayerDeviceProfile | undefined;
+    if (prof) {
+      const avBytes = getProtoBytes(prof, 3);
+      const av = avBytes ? parseProto(avBytes) : undefined;
+      const avatarId = av ? getProtoNumber(av, 1, 0) || undefined : undefined;
+      const frameId = av ? getProtoNumber(av, 2, 0) || undefined : undefined;
+      const avatarUrl = av ? getProtoString(av, 3, "") : "";
+
+      const wmBytes = getProtoBytes(prof, 100);
+      const wm = wmBytes ? parseProto(wmBytes) : undefined;
+      const wmWeaponId = wm ? getProtoNumber(wm, 1, 0) : 0;
+      const wmCustomName = wm ? getProtoString(wm, 4, "").trim() : "";
+
+      const rawPings = getProtoBytesList(prof, 125);
+      const fallbackPings = rawPings.length > 0 ? rawPings : getProtoBytesList(prof, 38);
+      const pingByRegion = new Map<number, number>();
+      for (const pBytes of fallbackPings) {
+        const pm = parseProto(pBytes);
+        const regionId = getProtoNumber(pm, 1, -1);
+        const pingMs = getProtoNumber(pm, 2, 0);
+        if (regionId >= 0 && pingMs > 0 && pingMs < 5000) {
+          pingByRegion.set(regionId, pingMs);
+        }
+      }
+      const regionPings = Array.from(pingByRegion.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([regionId, pingMs]) => ({ regionId, pingMs }));
+      const minPingMs =
+        regionPings.length > 0 ? Math.min(...regionPings.map((r) => r.pingMs)) : undefined;
+
+      const level = getProtoNumber(prof, 5, 0) || undefined;
+      const mpRankPoints = getProtoNumber(prof, 11, 0) || undefined;
+      const brRankPoints = getProtoNumber(prof, 12, 0) || undefined;
+      const networkType = getProtoString(prof, 36, "").trim() || undefined;
+      const osVersion = getProtoString(prof, 121, "").trim() || undefined;
+      const deviceModel = getProtoString(prof, 122, "").trim() || undefined;
+      const gpu = getProtoString(prof, 123, "").trim() || undefined;
+
+      profile = {
+        accountBind: classifyAccountBind(avatarUrl),
+        ...(level !== undefined ? { level } : {}),
+        ...(mpRankPoints !== undefined ? { mpRankPoints } : {}),
+        ...(brRankPoints !== undefined ? { brRankPoints } : {}),
+        ...(clan ? { clan } : {}),
+        ...(deviceModel ? { deviceModel } : {}),
+        ...(osVersion ? { osVersion } : {}),
+        ...(gpu ? { gpu } : {}),
+        ...(networkType ? { networkType } : {}),
+        ...(avatarId !== undefined ? { avatarId } : {}),
+        ...(frameId !== undefined ? { frameId } : {}),
+        ...(wmWeaponId > 0
+          ? { weaponMastery: { weaponId: wmWeaponId, ...(wmCustomName ? { customName: wmCustomName } : {}) } }
+          : {}),
+        ...(regionPings.length > 0 ? { regionPings, minPingMs } : {}),
+      };
+    }
+
     const rec: RosterEntry = {
       uid,
       rawTeam,
@@ -405,6 +535,7 @@ export function decodeCoreV1(
       ign,
       clan,
       isSpectator: rawTeam === 3,
+      profile,
     };
     roster.push(rec);
     uidToRoster.set(uid, rec);
@@ -414,22 +545,50 @@ export function decodeCoreV1(
   let off = 4 + headerLen;
   let lastChunkTsSec = 0;
   let chunkCount = 0;
+  let totalSubpackets = 0;
+  let nativeSpawnCount = 0;
+  let equipmentUpdateCount = 0;
+  let sawNative07 = false;
+  const opcodeCounts: Record<string, number> = {};
 
   const eid04 = new Map<number, { rawTeam: number; ign: string }>();
   const eidDb = new Map<number, string>();
   const activeEids = new Set<number>();
   const botEids = new Set<number>();
+  const op0fCounts = new Map<number, number>();
+  const opC1Counts = new Map<number, number>();
   let saw0e = false;
 
   const entityStats = new Map<number, PlayerStats>();
   const deferred0eProps: Array<[number, number]> = [];
   const weaponLoadoutsByEid = new Map<number, number[]>();
   const latestWeaponByEid = new Map<number, number>();
+  const equippedOperatorSkillByEid = new Map<number, number>();
+  const rawOperatorChargeSamplesByEid = new Map<number, Array<{ tMs: number; skillId: number; cur: number }>>();
+  const maxOperatorChargeObservedBySkill = new Map<number, number>();
+  const scorestreakSlotsByEid = new Map<number, Map<number, number[]>>();
+  const activeScorestreaks0x6fByEid = new Map<number, number[]>();
+  const rawStreakScoreByEid = new Map<number, Array<[number, number]>>();
+  const rawPingByEid = new Map<number, Array<[number, number]>>();
+  const rawCombatActionByEid = new Map<number, Array<[number, 0 | 1]>>();
+  const lastAmmoStateByEid = new Map<number, { weaponId: number; ammoInMag: number }>();
+  const ammoShotsFiredByEid = new Map<number, number>();
   const latestPosM = new Map<number, { x: number; y: number; z: number }>();
 
   const bucketPosUpdates = new Map<number, Map<number, RawPosUpdate>>();
   const bucketKills = new Map<number, RawKill[]>();
   const bucketEntityProps = new Map<number, RawEntityPropUpdate[]>();
+  const bucketSpawns = new Map<number, RawSpawn[]>();
+  const bucketHits = new Map<number, RawHit[]>();
+  const bucketEquipment = new Map<number, RawEquipUpdate[]>();
+  const rawPosTrackByEid = new Map<number, Array<[number, number, number, number]>>();
+  const rawViewTrackByEid = new Map<number, Array<[number, number]>>();
+  const c3KfHistoryBySlot = new Map<number, Array<{ x: number; y: number; z: number }>>();
+  const c3LastSeqBySlot = new Map<number, { seq: number; tMs: number }>();
+  const c3SlotToEid = new Map<number, number>();
+  const recentPosForSlotMatch: Array<{ eid: number; tMs: number; x: number; z: number }> = [];
+  const deadAtMsByEid = new Map<number, number>();
+  const movementByEid = new Map<number, MovementTracker>();
   const allKills: RawKill[] = [];
   const allHits: RawHit[] = [];
   const rawSndEvents: RawSndEvent[] = [];
@@ -486,7 +645,19 @@ export function decodeCoreV1(
     }
   };
 
-  const recordPos = (bucketMs: number, upd: RawPosUpdate): void => {
+  const recordAmmoSample = (eid: number, weaponId: number, ammoInMag: number): void => {
+    if (weaponId < 10_000_000 || weaponId >= 40_000_000 || ammoInMag > 300) return;
+    const prev = lastAmmoStateByEid.get(eid);
+    if (prev && prev.weaponId === weaponId && ammoInMag < prev.ammoInMag) {
+      const delta = prev.ammoInMag - ammoInMag;
+      if (delta > 0 && delta <= 12) {
+        ammoShotsFiredByEid.set(eid, (ammoShotsFiredByEid.get(eid) ?? 0) + delta);
+      }
+    }
+    lastAmmoStateByEid.set(eid, { weaponId, ammoInMag });
+  };
+
+  const recordPos = (bucketMs: number, upd: RawPosUpdate, lowPriority = false): void => {
     let map = bucketPosUpdates.get(bucketMs);
     if (!map) {
       map = new Map();
@@ -494,6 +665,12 @@ export function decodeCoreV1(
     }
     const prev = map.get(upd.eid);
     if (prev) {
+      if (lowPriority) {
+        if (prev.yawDeg === undefined && upd.yawDeg !== undefined) {
+          prev.yawDeg = upd.yawDeg;
+        }
+        return;
+      }
       map.set(upd.eid, {
         eid: upd.eid,
         x: upd.x,
@@ -501,7 +678,11 @@ export function decodeCoreV1(
         z: upd.z,
         yawDeg: upd.yawDeg ?? prev.yawDeg,
         vx: upd.vx ?? prev.vx,
+        vy: upd.vy ?? prev.vy,
         vz: upd.vz ?? prev.vz,
+        stance: upd.stance ?? prev.stance,
+        ammoInMag: upd.ammoInMag ?? prev.ammoInMag,
+        ammoReserve: upd.ammoReserve ?? prev.ammoReserve,
       });
     } else {
       map.set(upd.eid, upd);
@@ -558,12 +739,77 @@ export function decodeCoreV1(
     chunkCount++;
     lastChunkTsSec = tsSec;
 
+    const rawTMs = Math.round(tsSec * 10_000) / 10;
     const tMs = Math.round(tsSec * 1000);
     const bucketMs = Math.floor(tMs / tickBucketMs) * tickBucketMs;
+
+    const recordRawPos = (
+      eid: number,
+      xm: number,
+      ym: number,
+      zm: number,
+      minStepMs = 20,
+    ): void => {
+      let pt = rawPosTrackByEid.get(eid);
+      if (!pt) {
+        pt = [];
+        rawPosTrackByEid.set(eid, pt);
+      }
+      const rx = round2(xm);
+      const rz = round2(zm);
+      const ry = round2(ym);
+      const last = pt[pt.length - 1];
+      if (!last) {
+        pt.push([rawTMs, rx, rz, ry]);
+        return;
+      }
+      const dt = rawTMs - last[0];
+      if (dt < minStepMs) return;
+      const moved =
+        minStepMs > 0 &&
+        Math.hypot(rx - last[1], rz - last[2]) < 0.05 &&
+        Math.abs(ry - last[3]) < 0.05;
+      if (moved && dt < 450) return;
+      pt.push([rawTMs, rx, rz, ry]);
+    };
+
+    const recordRawView = (eid: number, yawDeg: number, minStepMs = 20): void => {
+      let vt = rawViewTrackByEid.get(eid);
+      if (!vt) {
+        vt = [];
+        rawViewTrackByEid.set(eid, vt);
+      }
+      const ry = round2(((yawDeg % 360) + 360) % 360);
+      const last = vt[vt.length - 1];
+      if (!last) {
+        vt.push([rawTMs, ry]);
+        return;
+      }
+      const dt = rawTMs - last[0];
+      if (dt < minStepMs) return;
+      const diff = Math.abs((((ry - last[1] + 540) % 360) - 180));
+      if (minStepMs > 0 && diff < 1.2 && dt < 450) return;
+      vt.push([rawTMs, ry]);
+    };
+
+    const recordRawTrack = (eid: number, xm: number, ym: number, zm: number, yawDeg: number): void => {
+      recordRawPos(eid, xm, ym, zm, 20);
+      recordRawView(eid, yawDeg, 20);
+    };
+
+    const pushSlotMatchRef = (eid: number, xm: number, zm: number): void => {
+      recentPosForSlotMatch.push({ eid, tMs: rawTMs, x: xm, z: zm });
+      while (recentPosForSlotMatch.length > 64 && rawTMs - recentPosForSlotMatch[0].tMs > 1000) {
+        recentPosForSlotMatch.shift();
+      }
+    };
 
     for (const sub of unpackSubpackets(payload)) {
       if (sub.byteLength === 0) continue;
       const op = sub[0];
+      totalSubpackets++;
+      const opHex = `0x${op.toString(16).padStart(2, "0")}`;
+      opcodeCounts[opHex] = (opcodeCounts[opHex] ?? 0) + 1;
       const subView = new DataView(sub.buffer, sub.byteOffset, sub.byteLength);
 
       if (op === 0x04 && sub.byteLength >= 7) {
@@ -590,47 +836,332 @@ export function decodeCoreV1(
         const xm = subView.getInt32(5, true) / 100;
         const ym = subView.getInt32(9, true) / 100;
         const zm = subView.getInt32(13, true) / 100;
+        // CODM 0xc1/0x9b yaw byte uses 0 deg = +Z (aligned directly with atan2(dx, dz))
         const yawDeg = (sub[18] * 360) / 256;
         const vx = subView.getInt16(20, true) / 100;
+        const vy = subView.getInt16(22, true) / 100;
         const vz = subView.getInt16(24, true) / 100;
+        const stance = classifyC1Stance(sub[26], sub[32], vx, vz);
+
+        let mt = movementByEid.get(eid);
+        if (!mt) {
+          mt = {
+            slides: 0,
+            jumps: 0,
+            crouches: 0,
+            prones: 0,
+            mantles: 0,
+            distanceM: 0,
+            maxSpeedMs: 0,
+            lastTransitionAt: {},
+          };
+          movementByEid.set(eid, mt);
+        }
+        if (mt.lastX !== undefined && mt.lastZ !== undefined) {
+          const stepM = Math.hypot(xm - mt.lastX, zm - mt.lastZ);
+          if (stepM <= 12.0) {
+            mt.distanceM += stepM;
+          }
+        }
+        mt.lastX = xm;
+        mt.lastZ = zm;
+        const horizSpeed = Math.hypot(vx, vz);
+        if (horizSpeed <= 16.5 && horizSpeed > mt.maxSpeedMs) {
+          mt.maxSpeedMs = horizSpeed;
+        }
+        if (
+          mt.lastStance !== stance &&
+          (stance === "slide" ||
+            stance === "jump" ||
+            stance === "crouch" ||
+            stance === "prone" ||
+            stance === "mantle")
+        ) {
+          const prevAt = mt.lastTransitionAt[stance] ?? -9999;
+          if (tMs - prevAt >= 350) {
+            if (stance === "slide") mt.slides++;
+            else if (stance === "jump") mt.jumps++;
+            else if (stance === "crouch") mt.crouches++;
+            else if (stance === "prone") mt.prones++;
+            else if (stance === "mantle") mt.mantles++;
+            mt.lastTransitionAt[stance] = tMs;
+          }
+        }
+        mt.lastStance = stance;
+
         latestPosM.set(eid, { x: xm, y: ym, z: zm });
         updateBounds(xm, ym, zm);
-        recordPos(bucketMs, { eid, x: xm, y: ym, z: zm, yawDeg, vx, vz });
+        pushSlotMatchRef(eid, xm, zm);
+        recordRawTrack(eid, xm, ym, zm, yawDeg);
+        recordPos(bucketMs, { eid, x: xm, y: ym, z: zm, yawDeg, vx, vy, vz, stance });
         if (eid < 20000) {
           activeEids.add(eid);
+          opC1Counts.set(eid, (opC1Counts.get(eid) ?? 0) + 1);
         } else {
           botEids.add(eid);
         }
       } else if (op === 0x9b && sub.byteLength === 32) {
         const eid = subView.getUint32(1, true);
+        const ammoInMag = sub[7];
         const xm = subView.getInt32(13, true) / 100;
         const ym = subView.getInt32(17, true) / 100;
         const zm = subView.getInt32(21, true) / 100;
+        const wid9b = subView.getUint32(25, true);
+        const yawDeg = (sub[29] * 360) / 256;
+        if (wid9b >= 10_000_000 && wid9b < 70_000_000) {
+          recordWeapon(eid, wid9b);
+          recordAmmoSample(eid, wid9b, ammoInMag);
+        }
         latestPosM.set(eid, { x: xm, y: ym, z: zm });
         updateBounds(xm, ym, zm);
-        recordPos(bucketMs, { eid, x: xm, y: ym, z: zm });
+        recordRawTrack(eid, xm, ym, zm, yawDeg);
+        recordPos(bucketMs, { eid, x: xm, y: ym, z: zm, yawDeg, ammoInMag });
         if (eid < 20000) {
           activeEids.add(eid);
         } else {
           botEids.add(eid);
         }
+      } else if (op === 0xc3) {
+        const decodedC3 = decodeC3Packet(sub);
+        if (decodedC3) {
+          for (const rec of decodedC3.records) {
+            const prevSeq = c3LastSeqBySlot.get(rec.slot);
+            if (prevSeq !== undefined) {
+              if (prevSeq.seq === decodedC3.seq) continue;
+              // Reject backwards-seq killcam replay packets unless stream restarted or >5s idle
+              const fwdDiff = (decodedC3.seq - prevSeq.seq) & 0xffff;
+              if (fwdDiff >= 0x8000 && rawTMs - prevSeq.tMs < 5000) continue;
+            }
+            c3LastSeqBySlot.set(rec.slot, { seq: decodedC3.seq, tMs: rawTMs });
+
+            const eid =
+              c3SlotToEid.get(rec.slot) ??
+              (rec.slot >= 1 && rec.slot <= 12 ? 9999 + rec.slot : -1);
+            if (eid < 0) continue;
+
+            let xm: number;
+            let ym: number;
+            let zm: number;
+            if (rec.full) {
+              if (
+                !Number.isFinite(rec.x) ||
+                !Number.isFinite(rec.z) ||
+                Math.abs(rec.x) > 500 ||
+                Math.abs(rec.z) > 500
+              ) {
+                continue;
+              }
+              let hist = c3KfHistoryBySlot.get(rec.slot);
+              if (!hist) {
+                hist = [];
+                c3KfHistoryBySlot.set(rec.slot, hist);
+              }
+              const lastKf = hist[hist.length - 1];
+              if (
+                !lastKf ||
+                Math.hypot(rec.x - lastKf.x, rec.z - lastKf.z) > 0.01 ||
+                Math.abs(rec.y - lastKf.y) > 0.01
+              ) {
+                hist.push({ x: rec.x, y: rec.y, z: rec.z });
+                if (hist.length > 8) hist.shift();
+              }
+              xm = rec.x;
+              ym = rec.y;
+              zm = rec.z;
+              if (!c3SlotToEid.has(rec.slot)) {
+                let bestEid: number | null = null;
+                let bestDist = 0.35;
+                for (let ri = recentPosForSlotMatch.length - 1; ri >= 0; ri--) {
+                  const ref = recentPosForSlotMatch[ri];
+                  if (Math.abs(rawTMs - ref.tMs) > 300) continue;
+                  const d = Math.hypot(xm - ref.x, zm - ref.z);
+                  if (d <= bestDist) {
+                    bestDist = d;
+                    bestEid = ref.eid;
+                  }
+                }
+                if (bestEid !== null) {
+                  c3SlotToEid.set(rec.slot, bestEid);
+                }
+              }
+            } else {
+              const hist = c3KfHistoryBySlot.get(rec.slot);
+              if (!hist || hist.length === 0) continue;
+              const prevPos = latestPosM.get(eid);
+              const newest = hist[hist.length - 1];
+              if (!prevPos) {
+                if (Math.hypot(rec.dx, rec.dz) > 20) continue;
+                xm = newest.x + rec.dx;
+                ym = newest.y + rec.dy;
+                zm = newest.z + rec.dz;
+              } else {
+                // Match against recent baseline keyframe closest to prevPos to survive unacked spawn deltas
+                let bestX = newest.x + rec.dx;
+                let bestY = newest.y + rec.dy;
+                let bestZ = newest.z + rec.dz;
+                let bestDist = Math.hypot(bestX - prevPos.x, bestZ - prevPos.z);
+                if (bestDist > 8) {
+                  for (let bi = hist.length - 2; bi >= 0; bi--) {
+                    const b = hist[bi];
+                    const cx = b.x + rec.dx;
+                    const cz = b.z + rec.dz;
+                    const d = Math.hypot(cx - prevPos.x, cz - prevPos.z);
+                    if (d < bestDist) {
+                      bestDist = d;
+                      bestX = cx;
+                      bestY = b.y + rec.dy;
+                      bestZ = cz;
+                    }
+                  }
+                }
+                if (bestDist > 12) continue;
+                xm = bestX;
+                ym = bestY;
+                zm = bestZ;
+              }
+            }
+
+            if (!Number.isFinite(xm) || !Number.isFinite(zm) || Math.abs(xm) > 500 || Math.abs(zm) > 500) {
+              continue;
+            }
+            const resolvedEid =
+              c3SlotToEid.get(rec.slot) ??
+              (rec.slot >= 1 && rec.slot <= 12 ? 9999 + rec.slot : -1);
+            if (resolvedEid < 0) continue;
+
+            const deadAt = deadAtMsByEid.get(resolvedEid);
+            if (deadAt !== undefined) {
+              const deathPt = latestPosM.get(resolvedEid);
+              const distFromDeath = deathPt ? Math.hypot(xm - deathPt.x, zm - deathPt.z) : 0;
+              if (!(rawTMs - deadAt >= 8000 && distFromDeath > 12)) {
+                continue;
+              }
+              deadAtMsByEid.delete(resolvedEid);
+            }
+
+            latestPosM.set(resolvedEid, { x: xm, y: ym, z: zm });
+            updateBounds(xm, ym, zm);
+            recordRawPos(resolvedEid, xm, ym, zm, 50);
+            if (rec.yawDeg !== undefined) {
+              recordRawView(resolvedEid, rec.yawDeg, 50);
+            }
+            recordPos(bucketMs, { eid: resolvedEid, x: xm, y: ym, z: zm, yawDeg: rec.yawDeg }, true);
+            if (resolvedEid < 20000) {
+              activeEids.add(resolvedEid);
+            } else {
+              botEids.add(resolvedEid);
+            }
+          }
+        }
+      } else if (op === 0x07 && sub.byteLength >= 20) {
+        const eid = subView.getUint32(1, true);
+        const x = round2(subView.getInt32(5, true) / 100);
+        const y = round2(subView.getInt32(9, true) / 100);
+        const z = round2(subView.getInt32(13, true) / 100);
+        sawNative07 = true;
+        nativeSpawnCount++;
+        deadAtMsByEid.delete(eid);
+        pushSlotMatchRef(eid, x, z);
+        latestPosM.set(eid, { x, y, z });
+        updateBounds(x, y, z);
+        let slist = bucketSpawns.get(bucketMs);
+        if (!slist) {
+          slist = [];
+          bucketSpawns.set(bucketMs, slist);
+        }
+        slist.push({ tMs, eid, x, y, z });
+        if (eid < 20000) {
+          activeEids.add(eid);
+        } else {
+          botEids.add(eid);
+        }
+      } else if (op === 0x13 && sub.byteLength >= 46) {
+        const eid = subView.getUint32(1, true);
+        const wid = subView.getUint32(5, true);
+        const ammoInMagRaw = subView.getUint16(42, true);
+        const ammoResRaw = subView.getUint16(44, true);
+        equipmentUpdateCount++;
+        if (wid >= 10_000_000 && wid < 70_000_000) {
+          recordWeapon(eid, wid);
+          if (ammoInMagRaw <= 300) {
+            recordAmmoSample(eid, wid, ammoInMagRaw);
+          }
+          let elist = bucketEquipment.get(bucketMs);
+          if (!elist) {
+            elist = [];
+            bucketEquipment.set(bucketMs, elist);
+          }
+          elist.push({
+            tMs,
+            eid,
+            weaponId: wid,
+            ammoInMag: ammoInMagRaw <= 300 ? ammoInMagRaw : undefined,
+            ammoReserve: ammoResRaw <= 1500 ? ammoResRaw : undefined,
+          });
+        }
       } else if (op === 0x06 && sub.byteLength >= 45) {
         const attackerEid = subView.getUint32(1, true);
         const targetEid = subView.getUint32(5, true);
-        const ax = subView.getInt32(11, true) / 100;
-        const ay = subView.getInt32(15, true) / 100;
-        const az = subView.getInt32(19, true) / 100;
-        const tx = subView.getInt32(23, true) / 100;
-        const ty = subView.getInt32(27, true) / 100;
-        const tz = subView.getInt32(31, true) / 100;
+        // CODM 0x06 encodes victim/target coordinates at bytes 11..19 and attacker coordinates at bytes 23..31
+        const tx = subView.getInt32(11, true) / 100;
+        const ty = subView.getInt32(15, true) / 100;
+        const tz = subView.getInt32(19, true) / 100;
+        const ax = subView.getInt32(23, true) / 100;
+        const ay = subView.getInt32(27, true) / 100;
+        const az = subView.getInt32(31, true) / 100;
         const damage = round2(subView.getUint32(35, true) / 100);
         const hitFlag = sub[39];
         const hitboxZone = sub[40];
         const weaponId = subView.getUint32(41, true);
+        let impactPos: { x: number; y: number; z: number } | undefined;
+        let hpAfter: number | undefined;
+        let burstIndex: number | undefined;
+        let shotSeq: number | undefined;
+        if (sub.byteLength >= 109) {
+          impactPos = {
+            x: round2(subView.getInt32(45, true) / 100),
+            y: round2(subView.getInt32(49, true) / 100),
+            z: round2(subView.getInt32(53, true) / 100),
+          };
+          const rawHpAfter = round2(subView.getUint32(61, true) / 100);
+          if (rawHpAfter >= 0 && rawHpAfter <= 250) {
+            hpAfter = rawHpAfter;
+          }
+          burstIndex = subView.getUint32(86, true);
+          shotSeq = subView.getUint32(91, true);
+        }
         updateBounds(ax, ay, az);
         updateBounds(tx, ty, tz);
         recordWeapon(attackerEid, weaponId);
-        allHits.push({
+        // Fuse exact combat-frame coordinates & direct-fire aim yaw into sparse tracks
+        const aCoordOk =
+          Number.isFinite(ax) && Number.isFinite(az) && Math.abs(ax) <= 500 && Math.abs(az) <= 500;
+        const tCoordOk =
+          Number.isFinite(tx) && Number.isFinite(tz) && Math.abs(tx) <= 500 && Math.abs(tz) <= 500;
+        if (aCoordOk && !deadAtMsByEid.has(attackerEid)) {
+          recordRawPos(attackerEid, ax, ay, az, 25);
+          if (attackerEid < 20000) {
+            recordPos(bucketMs, { eid: attackerEid, x: ax, y: ay, z: az }, true);
+          }
+        }
+        if (tCoordOk && !deadAtMsByEid.has(targetEid)) {
+          recordRawPos(targetEid, tx, ty, tz, 25);
+          if (targetEid < 20000) {
+            recordPos(bucketMs, { eid: targetEid, x: tx, y: ty, z: tz }, true);
+          }
+        }
+        if (
+          aCoordOk &&
+          tCoordOk &&
+          weaponId > 0 &&
+          weaponId < 40_000_000 &&
+          !deadAtMsByEid.has(attackerEid) &&
+          Math.hypot(tx - ax, tz - az) >= 0.8
+        ) {
+          const aimYaw = ((Math.atan2(tx - ax, tz - az) * 180) / Math.PI + 360) % 360;
+          recordRawView(attackerEid, aimYaw, 25);
+        }
+        const hitRec: RawHit = {
           tMs,
           attackerEid,
           targetEid,
@@ -645,7 +1176,18 @@ export function decodeCoreV1(
           tx: round2(tx),
           ty: round2(ty),
           tz: round2(tz),
-        });
+          ...(impactPos ? { impactPos } : {}),
+          ...(hpAfter !== undefined ? { hpAfter } : {}),
+          ...(burstIndex !== undefined ? { burstIndex } : {}),
+          ...(shotSeq !== undefined ? { shotSeq } : {}),
+        };
+        allHits.push(hitRec);
+        let hlist = bucketHits.get(bucketMs);
+        if (!hlist) {
+          hlist = [];
+          bucketHits.set(bucketMs, hlist);
+        }
+        hlist.push(hitRec);
       } else if (op === 0x08 && sub.byteLength >= 30) {
         const killerEid = subView.getUint32(1, true);
         const victimEid = subView.getUint32(5, true);
@@ -655,6 +1197,24 @@ export function decodeCoreV1(
         const kz = subView.getInt32(26, true) / 100;
         updateBounds(kx, ky, kz);
         recordWeapon(killerEid, weaponId);
+        // Record exact kill-site coordinates & attacker aim before marking victim dead
+        const kCoordOk =
+          Number.isFinite(kx) &&
+          Number.isFinite(kz) &&
+          Math.abs(kx) <= 500 &&
+          Math.abs(kz) <= 500 &&
+          (Math.abs(kx) > 0.01 || Math.abs(kz) > 0.01);
+        if (kCoordOk) {
+          recordRawPos(victimEid, kx, ky, kz, 0);
+          if (weaponId > 0 && weaponId < 40_000_000) {
+            const ap = latestPosM.get(killerEid);
+            if (ap && Math.hypot(kx - ap.x, kz - ap.z) >= 0.8) {
+              const aimYaw = ((Math.atan2(kx - ap.x, kz - ap.z) * 180) / Math.PI + 360) % 360;
+              recordRawView(killerEid, aimYaw, 0);
+            }
+          }
+        }
+        deadAtMsByEid.set(victimEid, rawTMs);
         const k: RawKill = {
           tMs,
           killerEid,
@@ -673,6 +1233,9 @@ export function decodeCoreV1(
         list.push(k);
       } else if (op === 0x0f && sub.byteLength >= 7) {
         const eid = subView.getUint32(1, true);
+        if (eid < 20000) {
+          op0fCounts.set(eid, (op0fCounts.get(eid) ?? 0) + 1);
+        }
         const cnt = subView.getUint16(5, true);
         if (7 + cnt * 6 <= sub.byteLength) {
           const st = ensureStats(eid);
@@ -682,6 +1245,20 @@ export function decodeCoreV1(
             applyProp(st, pid, val, false);
             if (pid === 0x0103 && val > 0) {
               recordWeapon(eid, val);
+            }
+            if (pid === 0x013a && val >= 150_000_000 && val < 160_000_000) {
+              equippedOperatorSkillByEid.set(eid, val);
+            }
+            if (pid === 0x0120) {
+              let arr = rawStreakScoreByEid.get(eid);
+              if (!arr) {
+                arr = [];
+                rawStreakScoreByEid.set(eid, arr);
+              }
+              const last = arr[arr.length - 1];
+              if (!last || last[1] !== val) {
+                arr.push([tMs, val]);
+              }
             }
             if (
               pid === 0x0103 ||
@@ -1095,6 +1672,65 @@ export function decodeCoreV1(
             hpLastKey = key;
           }
         }
+      } else if (op === 0xba && sub.byteLength >= 17) {
+        const eid = subView.getUint32(1, true);
+        const skillId = subView.getUint32(5, true);
+        const curCharge = subView.getUint32(9, true);
+        if (skillId >= 150_000_000 && skillId < 160_000_000) {
+          equippedOperatorSkillByEid.set(eid, skillId);
+          const prevMax = maxOperatorChargeObservedBySkill.get(skillId) ?? 0;
+          if (curCharge > prevMax) {
+            maxOperatorChargeObservedBySkill.set(skillId, curCharge);
+          }
+          let arr = rawOperatorChargeSamplesByEid.get(eid);
+          if (!arr) {
+            arr = [];
+            rawOperatorChargeSamplesByEid.set(eid, arr);
+          }
+          arr.push({ tMs, skillId, cur: curCharge });
+        }
+      } else if (op === 0x65 && sub.byteLength >= 19 && subView.getUint16(5, true) === 0x0062) {
+        const eid = subView.getUint32(1, true);
+        let slotMap = scorestreakSlotsByEid.get(eid);
+        if (!slotMap) {
+          slotMap = new Map();
+          scorestreakSlotsByEid.set(eid, slotMap);
+        }
+        // Scan slot entries: `<slotIdx:u8> <cnt:u8 (1..3)> <id0:u32> ...` with scorestreak IDs 60000000..60999999
+        for (let p = 10; p + 6 <= sub.byteLength; p++) {
+          const slotIdx = sub[p];
+          const cnt = sub[p + 1];
+          if (slotIdx > 25 || cnt < 1 || cnt > 3 || p + 2 + cnt * 4 > sub.byteLength) continue;
+          const ids: number[] = [];
+          let valid = true;
+          for (let k = 0; k < cnt; k++) {
+            const id = subView.getUint32(p + 2 + k * 4, true);
+            if (id < 60_000_000 || id >= 61_000_000) {
+              valid = false;
+              break;
+            }
+            ids.push(id);
+          }
+          if (valid) {
+            slotMap.set(slotIdx, ids);
+            p += 1 + cnt * 4;
+          }
+        }
+      } else if (op === 0x6f && sub.byteLength >= 11) {
+        const eid = subView.getUint32(1, true);
+        const cnt = Math.min(3, sub[5]);
+        if (cnt > 0 && 6 + cnt * 5 <= sub.byteLength) {
+          const ids: number[] = [];
+          for (let k = 0; k < cnt; k++) {
+            const id = subView.getUint32(6 + k * 5, true);
+            if (id >= 60_000_000 && id < 61_000_000) {
+              ids.push(id);
+            }
+          }
+          if (ids.length > 0) {
+            activeScorestreaks0x6fByEid.set(eid, ids);
+          }
+        }
       } else if (op === 0xb5 && sub.byteLength >= 7) {
         const zoneIdx: 0 | 1 = sub[1] === 1 ? 1 : 0;
         const zone: "A" | "B" = zoneIdx === 0 ? "A" : "B";
@@ -1122,6 +1758,30 @@ export function decodeCoreV1(
             type: "zone_capture",
             data: { roundIndex: ctrlActive.index, zone, label: zone, progress, rate },
           });
+        }
+      } else if (op === 0xf3 && sub.byteLength >= 12) {
+        const eid = subView.getUint32(1, true);
+        const pingMs = subView.getUint32(5, true);
+        if (eid < 20000 && pingMs > 0 && pingMs < 5000) {
+          let list = rawPingByEid.get(eid);
+          if (!list) {
+            list = [];
+            rawPingByEid.set(eid, list);
+          }
+          const last = list[list.length - 1];
+          if (!last || Math.abs(last[1] - pingMs) >= 5 || tMs - last[0] >= 5000) {
+            list.push([tMs, pingMs]);
+          }
+        }
+      } else if ((op === 0x2e || op === 0x2f) && sub.byteLength >= 5) {
+        const eid = subView.getUint32(1, true);
+        if (eid < 20000) {
+          let list = rawCombatActionByEid.get(eid);
+          if (!list) {
+            list = [];
+            rawCombatActionByEid.set(eid, list);
+          }
+          list.push([tMs, op === 0x2e ? 1 : 0]);
         }
       }
     }
@@ -1176,6 +1836,64 @@ export function decodeCoreV1(
     hpSegments[hpSegments.length - 1].endMs = durationMs;
   }
 
+  // Determine true device recorder via 0x04 omission signature.
+  // Empirical verification across 245+ Garena/Global .bin files proved protobuf f2.12 is NOT
+  // the local recorder; the game server emits 0x04 entity binds for every other participant
+  // and omits ONLY the recording client's own entity.
+  const activePlayerEids = Array.from(op0fCounts.entries())
+    .filter(([e, cnt]) => e >= 10000 && e < 20000 && cnt > 10)
+    .map(([e]) => e);
+  const candidatePool =
+    activePlayerEids.length > 0
+      ? activePlayerEids
+      : Array.from(activeEids).filter((e) => e >= 10000 && e < 20000);
+
+  let omittedPovEid: number | null = null;
+  if (eid04.size > 0) {
+    const notIn04 = candidatePool.filter((e) => !eid04.has(e));
+    if (notIn04.length === 1) {
+      omittedPovEid = notIn04[0];
+    } else if (notIn04.length > 1) {
+      const notInDb = notIn04.filter((e) => !eidDb.has(e));
+      const pickPool = notInDb.length > 0 ? notInDb : notIn04;
+      omittedPovEid = [...pickPool].sort((a, b) => {
+        const ra = (opC1Counts.get(a) ?? 0) / Math.max(1, op0fCounts.get(a) ?? 1);
+        const rb = (opC1Counts.get(b) ?? 0) / Math.max(1, op0fCounts.get(b) ?? 1);
+        return ra - rb || a - b;
+      })[0];
+    }
+  }
+
+  let trueRecorderUid = headerRecorderUid;
+  if (eid04.size > 0) {
+    if (omittedPovEid !== null && eidDb.has(omittedPovEid)) {
+      trueRecorderUid = eidDb.get(omittedPovEid)!;
+    } else {
+      const accountedUids = new Set<string>();
+      for (const [eid, uid] of eidDb.entries()) {
+        if (eid !== omittedPovEid) accountedUids.add(uid);
+      }
+      for (const [eid, info] of eid04.entries()) {
+        if (eid >= 20000 || eid === omittedPovEid) continue;
+        const norm = normalizeIgn(info.ign);
+        const match =
+          roster.find(
+            (r) => !accountedUids.has(r.uid) && r.rawTeam === info.rawTeam && normalizeIgn(r.ign) === norm,
+          ) ?? roster.find((r) => !accountedUids.has(r.uid) && normalizeIgn(r.ign) === norm);
+        if (match) accountedUids.add(match.uid);
+      }
+      const remainingRoster = roster.filter((r) => !accountedUids.has(r.uid));
+      const remainingPlayers = remainingRoster.filter((r) => !r.isSpectator);
+      if (omittedPovEid !== null && remainingPlayers.length === 1) {
+        trueRecorderUid = remainingPlayers[0].uid;
+      } else if (remainingRoster.length === 1) {
+        trueRecorderUid = remainingRoster[0].uid;
+      } else if (omittedPovEid !== null && remainingPlayers.length > 0 && remainingPlayers.some((r) => r.uid === headerRecorderUid)) {
+        trueRecorderUid = headerRecorderUid;
+      }
+    }
+  }
+
   // 4-Tier Entity ID -> Roster Player Binding
   const eidToRoster = new Map<number, RosterEntry>();
   const matchedUids = new Set<string>();
@@ -1206,12 +1924,16 @@ export function decodeCoreV1(
   // Priority 3: Local POV omission fallback (10000..10015) -> unmatched active player
   const unmatchedEids = Array.from(activeEids)
     .filter((e) => e >= 10000 && e <= 10015 && !eidToRoster.has(e))
-    .sort((a, b) => a - b);
+    .sort((a, b) => {
+      const aPov = a === omittedPovEid ? 0 : 1;
+      const bPov = b === omittedPovEid ? 0 : 1;
+      return aPov - bPov || a - b;
+    });
   const unmatchedPlayers = roster
     .filter((r) => !matchedUids.has(r.uid) && (r.rawTeam === 1 || r.rawTeam === 2))
     .sort((a, b) => {
-      const aRec = a.uid === recorderUid ? 0 : 1;
-      const bRec = b.uid === recorderUid ? 0 : 1;
+      const aRec = a.uid === trueRecorderUid ? 0 : 1;
+      const bRec = b.uid === trueRecorderUid ? 0 : 1;
       if (aRec !== bRec) return aRec - bRec;
       if (a.rawTeam !== b.rawTeam) return a.rawTeam - b.rawTeam;
       return a.slot - b.slot;
@@ -1226,9 +1948,9 @@ export function decodeCoreV1(
   }
 
   // Determine local POV eid and apply deferred 0x0e stats without overwriting 0x0f
-  let povEid: number | null = null;
+  let povEid: number | null = omittedPovEid;
   for (const [eid, rec] of eidToRoster.entries()) {
-    if (rec.uid === recorderUid) {
+    if (rec.uid === trueRecorderUid) {
       povEid = eid;
       break;
     }
@@ -1242,6 +1964,20 @@ export function decodeCoreV1(
       applyProp(st, pid, val, true);
       if (pid === 0x0103 && val > 0) {
         recordWeapon(povEid, val);
+      }
+      if (pid === 0x013a && val >= 150_000_000 && val < 160_000_000) {
+        equippedOperatorSkillByEid.set(povEid, val);
+      }
+      if (pid === 0x0120) {
+        let arr = rawStreakScoreByEid.get(povEid);
+        if (!arr) {
+          arr = [];
+          rawStreakScoreByEid.set(povEid, arr);
+        }
+        const last = arr[arr.length - 1];
+        if (!last || last[1] !== val) {
+          arr.push([0, val]);
+        }
       }
     }
   }
@@ -1266,10 +2002,48 @@ export function decodeCoreV1(
 
   for (const [eid, rec] of Array.from(eidToRoster.entries()).sort((a, b) => a[0] - b[0])) {
     if (rec.isSpectator && !includeSpectators) continue;
-    const isPov = eid === povEid || rec.uid === recorderUid;
+    const isPov = eid === povEid || rec.uid === trueRecorderUid;
     if (isPov && !povPlayerIds.includes(rec.uid)) {
       povPlayerIds.push(rec.uid);
     }
+    const mt = movementByEid.get(eid);
+    const movement: PlayerMovementSummary | undefined = mt
+      ? {
+          slides: mt.slides,
+          jumps: mt.jumps,
+          crouches: mt.crouches,
+          prones: mt.prones,
+          mantles: mt.mantles,
+          distanceM: round2(mt.distanceM),
+          maxSpeedMs: round2(mt.maxSpeedMs),
+        }
+      : undefined;
+    const loadouts = weaponLoadoutsByEid.get(eid) ?? [];
+    const fallbackOpWeaponId = loadouts.find((w) => w >= 11_000_000 && w < 11_100_000);
+    const equippedOperatorSkillId =
+      equippedOperatorSkillByEid.get(eid) ?? fallbackOpWeaponId;
+
+    let equippedScorestreaks: number[] | undefined = activeScorestreaks0x6fByEid.get(eid);
+    const streakSlots = scorestreakSlotsByEid.get(eid);
+    if ((!equippedScorestreaks || equippedScorestreaks.length === 0) && streakSlots && streakSlots.size > 0) {
+      // Fallback: match the active primary weapon to its 0x3e loadout slot index
+      let matchedSlot: number | undefined;
+      const usedPrimary = loadouts.find((w) => w >= 10_100_000 && w < 11_000_000);
+      if (usedPrimary !== undefined) {
+        for (const lrec of rawLoadouts.values()) {
+          if (lrec.eid === eid && lrec.primaryId === usedPrimary && streakSlots.has(lrec.slot)) {
+            matchedSlot = lrec.slot;
+            break;
+          }
+        }
+      }
+      equippedScorestreaks =
+        (matchedSlot !== undefined ? streakSlots.get(matchedSlot) : undefined) ??
+        streakSlots.get(0) ??
+        streakSlots.get(1) ??
+        Array.from(streakSlots.values())[0];
+    }
+
     const p: PlayerInfo = {
       id: rec.uid,
       entityId: eid,
@@ -1280,11 +2054,38 @@ export function decodeCoreV1(
       isSpectator: rec.isSpectator || undefined,
       isBot: false,
       isPov: isPov || undefined,
-      weaponLoadouts: weaponLoadoutsByEid.get(eid) ?? [],
+      weaponLoadouts: loadouts,
+      ...(equippedOperatorSkillId !== undefined ? { equippedOperatorSkillId } : {}),
+      ...(equippedScorestreaks && equippedScorestreaks.length > 0 ? { equippedScorestreaks } : {}),
       stats: entityStats.get(eid) ?? emptyStats(),
+      ...(rec.profile ? { profile: rec.profile } : {}),
+      ...(movement ? { movement } : {}),
     };
     players.push(p);
     eidToPlayer.set(eid, p);
+  }
+
+  // Ensure trueRecorderUid is always reflected in povPlayerIds (even for spectator-recorded replays)
+  if (povPlayerIds.length === 0 && trueRecorderUid && trueRecorderUid !== "0") {
+    const rec = uidToRoster.get(trueRecorderUid);
+    if (rec && (!rec.isSpectator || includeSpectators)) {
+      povPlayerIds.push(rec.uid);
+      if (!players.some((pl) => pl.id === rec.uid)) {
+        players.push({
+          id: rec.uid,
+          entityId: -1,
+          ign: rec.ign,
+          team: rec.team,
+          slot: rec.slot,
+          clan: rec.clan || undefined,
+          isSpectator: rec.isSpectator || undefined,
+          isBot: false,
+          isPov: true,
+          weaponLoadouts: [],
+          stats: emptyStats(),
+        });
+      }
+    }
   }
 
   for (const eid of Array.from(botEids).sort((a, b) => a - b)) {
@@ -1417,6 +2218,9 @@ export function decodeCoreV1(
   for (const b of bucketPosUpdates.keys()) allBucketTimes.add(b);
   for (const b of bucketKills.keys()) allBucketTimes.add(b);
   for (const b of bucketEntityProps.keys()) allBucketTimes.add(b);
+  for (const b of bucketSpawns.keys()) allBucketTimes.add(b);
+  for (const b of bucketHits.keys()) allBucketTimes.add(b);
+  for (const b of bucketEquipment.keys()) allBucketTimes.add(b);
   for (const b of sndRoundStartBuckets) allBucketTimes.add(b);
 
   const sortedBuckets = Array.from(allBucketTimes).sort((a, b) => a - b);
@@ -1433,13 +2237,20 @@ export function decodeCoreV1(
     lastSpawnClock?: number;
     lastLifeCount?: number;
     vx?: number;
+    vy?: number;
     vz?: number;
+    stance?: PlayerStance;
+    ammoInMag?: number;
+    ammoReserve?: number;
     lastDeathMs?: number;
+    lastHitTakenMs?: number;
+    needsInitialYaw?: boolean;
     deathX?: number;
     deathZ?: number;
   }
 
   const liveByEid = new Map<number, LiveState>();
+  const lastNativeSpawnMsByEid = new Map<number, number>();
   const events: ReplayEvent[] = [...hpEvents];
 
   for (const h of allHits) {
@@ -1451,9 +2262,9 @@ export function decodeCoreV1(
       actorId: attacker?.id ?? `eid-${h.attackerEid}`,
       targetId: target?.id ?? `eid-${h.targetEid}`,
       weaponId: h.weaponId,
-      x: h.tx,
-      y: h.ty,
-      z: h.tz,
+      x: h.impactPos?.x ?? h.tx,
+      y: h.impactPos?.y ?? h.ty,
+      z: h.impactPos?.z ?? h.tz,
       team: attacker?.team,
       data: {
         damage: h.damage,
@@ -1461,6 +2272,10 @@ export function decodeCoreV1(
         hitboxZone: h.hitboxZone,
         headshot: h.headshot,
         attackerPos: { x: h.ax, y: h.ay, z: h.az },
+        ...(h.impactPos ? { impactPos: h.impactPos } : {}),
+        ...(h.hpAfter !== undefined ? { hpAfter: h.hpAfter } : {}),
+        ...(h.burstIndex !== undefined ? { burstIndex: h.burstIndex } : {}),
+        ...(h.shotSeq !== undefined ? { shotSeq: h.shotSeq } : {}),
       },
     });
   }
@@ -1496,7 +2311,43 @@ export function decodeCoreV1(
         if (!p || p.isSpectator) continue;
         st.alive = true;
         st.hp = 100;
+        st.stance = "stand";
         st.lastDeathMs = undefined;
+        st.lastHitTakenMs = undefined;
+        st.needsInitialYaw = true;
+      }
+    }
+
+    // 1b. Native 0x07 exact spawns: emit spawn event & timestamp ONLY (never move live entity before real 0xc1/0x9b arrives)
+    const spawnList = bucketSpawns.get(bMs);
+    if (spawnList) {
+      for (const sp of spawnList) {
+        const p = eidToPlayer.get(sp.eid);
+        if (!p || p.isSpectator) continue;
+        if (p.isBot && !includeBots) continue;
+        lastNativeSpawnMsByEid.set(sp.eid, sp.tMs);
+        events.push({
+          tMs: sp.tMs,
+          type: "spawn",
+          actorId: p.id,
+          x: sp.x,
+          y: sp.y,
+          z: sp.z,
+          team: p.team,
+          data: { native07: true },
+        });
+      }
+    }
+
+    // 1c. Apply equipment & live ammo updates (0x13)
+    const equipList = bucketEquipment.get(bMs);
+    if (equipList) {
+      for (const eq of equipList) {
+        const st = liveByEid.get(eq.eid);
+        if (!st) continue;
+        st.weaponId = eq.weaponId;
+        if (eq.ammoInMag !== undefined) st.ammoInMag = eq.ammoInMag;
+        if (eq.ammoReserve !== undefined) st.ammoReserve = eq.ammoReserve;
       }
     }
 
@@ -1530,7 +2381,7 @@ export function decodeCoreV1(
         } else if (pr.pid === 0x01d4 && pr.val > 0) {
           const changed = st.lastSpawnClock !== pr.val;
           st.lastSpawnClock = pr.val;
-          if (changed) {
+          if (changed && !sawNative07) {
             st.alive = true;
             st.hp = 100;
             st.lastDeathMs = undefined;
@@ -1550,12 +2401,12 @@ export function decodeCoreV1(
         } else if (pr.pid === 0x01f6 && pr.val > 0) {
           const prevLife = st.lastLifeCount;
           st.lastLifeCount = pr.val;
-          if (prevLife !== undefined && pr.val > prevLife && !st.alive) {
+          if (!sawNative07 && prevLife !== undefined && pr.val > prevLife && !st.alive) {
             st.alive = true;
             st.hp = 100;
             st.lastDeathMs = undefined;
           }
-        } else if (pr.pid === 0x01d6 && pr.val === 1) {
+        } else if (pr.pid === 0x01d6 && pr.val === 1 && !sawNative07) {
           st.alive = true;
           st.hp = 100;
         }
@@ -1580,39 +2431,93 @@ export function decodeCoreV1(
             alive: true,
             weaponId: latestWeaponByEid.get(upd.eid) ?? p.weaponLoadouts[0],
             vx: upd.vx,
+            vy: upd.vy,
             vz: upd.vz,
+            stance: upd.stance ?? "stand",
+            ammoInMag: upd.ammoInMag,
+            ammoReserve: upd.ammoReserve,
           };
           liveByEid.set(upd.eid, st);
         } else {
-          // Detect non-S&D respawn after kill
+          // Detect respawn on first real 0xc1/0x9b packet after death (or native 0x07 timestamp)
           if (mode !== "snd" && !st.alive && st.lastDeathMs !== undefined) {
             const dt = bMs - st.lastDeathMs;
             const dx = upd.x - (st.deathX ?? upd.x);
             const dz = upd.z - (st.deathZ ?? upd.z);
             const dist = Math.hypot(dx, dz);
             const moving = (upd.vx ?? 0) !== 0 || (upd.vz ?? 0) !== 0;
-            if ((dt >= 500 && dist > 5.0) || (dt >= 4500 && moving)) {
+            const lastSpMs = lastNativeSpawnMsByEid.get(upd.eid);
+            const reviveNow = sawNative07
+              ? (lastSpMs !== undefined && lastSpMs > st.lastDeathMs && bMs >= lastSpMs - 50) ||
+                dt >= 6000
+              : (dt >= 500 && dist > 5.0) || (dt >= 4500 && moving);
+            if (reviveNow) {
               st.alive = true;
               st.hp = 100;
+              st.stance = upd.stance ?? "stand";
               st.lastDeathMs = undefined;
-              events.push({
-                tMs: bMs,
-                type: "spawn",
-                actorId: p.id,
-                x: round2(upd.x),
-                y: round2(upd.y),
-                z: round2(upd.z),
-                team: p.team,
-              });
+              st.lastHitTakenMs = undefined;
+              if (!sawNative07) {
+                events.push({
+                  tMs: bMs,
+                  type: "spawn",
+                  actorId: p.id,
+                  x: round2(upd.x),
+                  y: round2(upd.y),
+                  z: round2(upd.z),
+                  team: p.team,
+                });
+              }
+            } else {
+              continue;
             }
           }
+          const stepDx = upd.x - st.x;
+          const stepDz = upd.z - st.z;
           st.x = upd.x;
           st.y = upd.y;
           st.z = upd.z;
-          if (upd.yawDeg !== undefined) st.yawDeg = upd.yawDeg;
+          if (upd.yawDeg !== undefined) {
+            st.yawDeg = upd.yawDeg;
+            st.needsInitialYaw = false;
+          } else if (st.needsInitialYaw && Math.hypot(stepDx, stepDz) > 0.6) {
+            st.yawDeg = ((Math.atan2(stepDx, stepDz) * 180) / Math.PI + 360) % 360;
+            st.needsInitialYaw = false;
+          }
           if (upd.vx !== undefined) st.vx = upd.vx;
+          if (upd.vy !== undefined) st.vy = upd.vy;
           if (upd.vz !== undefined) st.vz = upd.vz;
+          if (upd.stance !== undefined) st.stance = upd.stance;
+          if (upd.ammoInMag !== undefined) st.ammoInMag = upd.ammoInMag;
+          if (upd.ammoReserve !== undefined) st.ammoReserve = upd.ammoReserve;
         }
+      }
+    }
+
+    // 3b. Apply 0x06 live HP updates and natural out-of-combat HP regen (preserve true 0xc1/0x9b yaw)
+    const hitList = bucketHits.get(bMs);
+    if (hitList) {
+      for (const h of hitList) {
+        const vst = liveByEid.get(h.targetEid);
+        if (vst && vst.alive) {
+          if (h.hpAfter !== undefined) {
+            vst.hp = Math.max(0, Math.min(100, Math.round(h.hpAfter)));
+          } else {
+            vst.hp = Math.max(0, Math.round(vst.hp - h.damage));
+          }
+          vst.lastHitTakenMs = h.tMs;
+        }
+      }
+    }
+    for (const st of liveByEid.values()) {
+      if (
+        st.alive &&
+        st.hp > 0 &&
+        st.hp < 100 &&
+        st.lastHitTakenMs !== undefined &&
+        bMs - st.lastHitTakenMs >= 4500
+      ) {
+        st.hp = Math.min(100, Math.round(st.hp + (tickBucketMs / 1000) * 25));
       }
     }
 
@@ -1665,13 +2570,16 @@ export function decodeCoreV1(
     }
 
     // Emit TickSample snapshot for this bucket if any live entities exist
-    if (liveByEid.size > 0 && (posMap || killsList || sndRoundStartBuckets.has(bMs))) {
+    if (
+      liveByEid.size > 0 &&
+      (posMap || killsList || spawnList || hitList || equipList || sndRoundStartBuckets.has(bMs))
+    ) {
       const entities: EntitySample[] = [];
       for (const [eid, st] of liveByEid.entries()) {
         const p = eidToPlayer.get(eid);
         if (!p || p.isSpectator) continue;
         if (p.isBot && !includeBots) continue;
-        const isCarried = !posMap?.has(eid);
+        const isCarried = !posMap?.has(eid) && !spawnList?.some((sp) => sp.eid === eid);
         entities.push({
           playerId: p.id,
           x: round2(st.x),
@@ -1682,7 +2590,11 @@ export function decodeCoreV1(
           alive: st.alive,
           weaponId: st.weaponId,
           vx: st.vx !== undefined ? round2(st.vx) : undefined,
+          vy: st.vy !== undefined && st.vy !== 0 ? round2(st.vy) : undefined,
           vz: st.vz !== undefined ? round2(st.vz) : undefined,
+          ...(st.stance ? { stance: st.stance } : {}),
+          ...(st.ammoInMag !== undefined ? { ammoInMag: st.ammoInMag } : {}),
+          ...(st.ammoReserve !== undefined ? { ammoReserve: st.ammoReserve } : {}),
           ...(isCarried ? { carried: true } : {}),
         });
       }
@@ -1775,6 +2687,60 @@ export function decodeCoreV1(
 
   events.sort((a, b) => a.tMs - b.tMs);
 
+  const posTracks: Record<string, Array<[number, number, number, number]>> = {};
+  const viewTracks: Record<string, Array<[number, number]>> = {};
+  const operatorChargeTracks: Record<string, Array<[number, number]>> = {};
+  const streakScoreTracks: Record<string, Array<[number, number]>> = {};
+  const pingTracks: Record<string, Array<[number, number]>> = {};
+  const combatActionTracks: Record<string, Array<[number, 0 | 1]>> = {};
+  const ammoShotsFired: Record<string, number> = {};
+  for (const p of players) {
+    if (p.isSpectator) continue;
+    if (p.isBot && !includeBots) continue;
+    const pt = rawPosTrackByEid.get(p.entityId);
+    if (pt && pt.length > 0) {
+      posTracks[p.id] = pt;
+    }
+    const vt = rawViewTrackByEid.get(p.entityId);
+    if (vt && vt.length > 0) {
+      viewTracks[p.id] = vt;
+    }
+    const rawCharge = rawOperatorChargeSamplesByEid.get(p.entityId);
+    if (rawCharge && rawCharge.length > 0) {
+      const compressed: Array<[number, number]> = [];
+      let prevPct = -1;
+      for (const sample of rawCharge) {
+        const regMax = lookupOperatorSkill(sample.skillId).maxCharge;
+        const obsMax = maxOperatorChargeObservedBySkill.get(sample.skillId) ?? 0;
+        const denom = Math.max(regMax, obsMax >= 100_000 ? obsMax : regMax);
+        const pct = Math.max(0, Math.min(100, Math.round((sample.cur / denom) * 100)));
+        if (pct !== prevPct) {
+          compressed.push([sample.tMs, pct]);
+          prevPct = pct;
+        }
+      }
+      if (compressed.length > 0) {
+        operatorChargeTracks[p.id] = compressed;
+      }
+    }
+    const sst = rawStreakScoreByEid.get(p.entityId);
+    if (sst && sst.length > 0) {
+      streakScoreTracks[p.id] = sst;
+    }
+    const ptPing = rawPingByEid.get(p.entityId);
+    if (ptPing && ptPing.length > 0) {
+      pingTracks[p.id] = ptPing;
+    }
+    const cat = rawCombatActionByEid.get(p.entityId);
+    if (cat && cat.length > 0) {
+      combatActionTracks[p.id] = cat;
+    }
+    const shots = ammoShotsFiredByEid.get(p.entityId);
+    if (shots !== undefined && shots > 0) {
+      ammoShotsFired[p.id] = shots;
+    }
+  }
+
   const bounds: ReplayBounds =
     minX !== Infinity
       ? {
@@ -1794,6 +2760,17 @@ export function decodeCoreV1(
   const maskedPlayerCount = roster.filter(
     (r) => !r.isSpectator && (!r.ign || /\*{2,}|^Player\s*\d+$/i.test(r.ign.trim())),
   ).length;
+
+  const forensics: ReplayForensicsMeta = {
+    headerBytes: headerLen,
+    chunkCount,
+    totalSubpackets,
+    ...(serverToken ? { serverToken } : {}),
+    opcodeCounts,
+    nativeSpawnCount,
+    damageHitCount: allHits.length,
+    equipmentUpdateCount,
+  };
 
   return {
     schemaVersion: 1,
@@ -1827,6 +2804,13 @@ export function decodeCoreV1(
     },
     players,
     ticks,
+    posTracks,
+    viewTracks,
+    ...(Object.keys(operatorChargeTracks).length > 0 ? { operatorChargeTracks } : {}),
+    ...(Object.keys(streakScoreTracks).length > 0 ? { streakScoreTracks } : {}),
+    ...(Object.keys(pingTracks).length > 0 ? { pingTracks } : {}),
+    ...(Object.keys(combatActionTracks).length > 0 ? { combatActionTracks } : {}),
+    ...(Object.keys(ammoShotsFired).length > 0 ? { ammoShotsFired } : {}),
     events,
     rounds,
     ...(hills ? { hills } : {}),
@@ -1834,5 +2818,6 @@ export function decodeCoreV1(
     ...(loadoutPresets.length > 0 ? { loadoutPresets } : {}),
     ...(controlCaptures.length > 0 ? { controlCaptures } : {}),
     ...(controlLives.length > 0 ? { controlLives } : {}),
+    forensics,
   };
 }

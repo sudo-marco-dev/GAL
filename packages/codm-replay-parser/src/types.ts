@@ -22,6 +22,58 @@ export interface PlayerStats {
   objectiveTicks: number;
 }
 
+export type PlayerStance =
+  | "stand"
+  | "sprint"
+  | "slide"
+  | "jump"
+  | "crouch"
+  | "prone"
+  | "mantle";
+
+export type PlayerBindType = "garena" | "facebook" | "other" | "none";
+
+export interface PlayerDeviceProfile {
+  level?: number;
+  mpRankPoints?: number;
+  brRankPoints?: number;
+  clan?: string;
+  deviceModel?: string;
+  osVersion?: string;
+  gpu?: string;
+  networkType?: string;
+  accountBind: PlayerBindType;
+  avatarId?: number;
+  frameId?: number;
+  weaponMastery?: {
+    weaponId: number;
+    customName?: string;
+  };
+  regionPings?: Array<{ regionId: number; pingMs: number }>;
+  minPingMs?: number;
+}
+
+export interface PlayerMovementSummary {
+  slides: number;
+  jumps: number;
+  crouches: number;
+  prones: number;
+  mantles: number;
+  distanceM: number;
+  maxSpeedMs: number;
+}
+
+export interface ReplayForensicsMeta {
+  headerBytes: number;
+  chunkCount: number;
+  totalSubpackets: number;
+  serverToken?: string;
+  opcodeCounts: Record<string, number>;
+  nativeSpawnCount: number;
+  damageHitCount: number;
+  equipmentUpdateCount: number;
+}
+
 export interface PlayerInfo {
   id: string;
   entityId: number;
@@ -33,7 +85,11 @@ export interface PlayerInfo {
   isBot?: boolean;
   isPov?: boolean;
   weaponLoadouts: number[];
+  equippedOperatorSkillId?: number;
+  equippedScorestreaks?: number[];
   stats: PlayerStats;
+  profile?: PlayerDeviceProfile;
+  movement?: PlayerMovementSummary;
 }
 
 export interface EntitySample {
@@ -46,8 +102,12 @@ export interface EntitySample {
   alive: boolean;
   weaponId?: number;
   vx?: number;
+  vy?: number;
   vz?: number;
-  /** True when this 100ms bucket carries forward the player's previous known coordinates (no position packet decoded in this bucket). */
+  stance?: PlayerStance;
+  ammoInMag?: number;
+  ammoReserve?: number;
+  /** True when this tick bucket carries forward the player's previous known coordinates (no position packet decoded in this bucket). */
   carried?: boolean;
 }
 
@@ -195,6 +255,13 @@ export interface MatchReplayV1 {
   meta: ReplayMeta;
   players: PlayerInfo[];
   ticks: TickSample[];
+  posTracks?: Record<string, Array<[number, number, number, number]>>;
+  viewTracks?: Record<string, Array<[number, number]>>;
+  operatorChargeTracks?: Record<string, Array<[number, number]>>;
+  streakScoreTracks?: Record<string, Array<[number, number]>>;
+  pingTracks?: Record<string, Array<[number, number]>>;
+  combatActionTracks?: Record<string, Array<[number, 0 | 1]>>;
+  ammoShotsFired?: Record<string, number>;
   events: ReplayEvent[];
   rounds: RoundSegment[];
   hills?: HardpointHill[];
@@ -202,6 +269,7 @@ export interface MatchReplayV1 {
   loadoutPresets?: PlayerLoadoutPreset[];
   controlCaptures?: ControlCaptureEvent[];
   controlLives?: ControlLivesSnapshot[];
+  forensics?: ReplayForensicsMeta;
 }
 
 export interface DecodeOptions {

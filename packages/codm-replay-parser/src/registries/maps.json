@@ -4,157 +4,298 @@
       "mapId": 268500997,
       "slug": "tunisia",
       "displayName": "Tunisia",
-      "defaultBounds": { "minX": -40.53, "maxX": 52.01, "minZ": -68.37, "maxZ": 42.63 }
+      "defaultBounds": {
+        "minX": -40.53,
+        "maxX": 52.01,
+        "minZ": -68.37,
+        "maxZ": 42.63
+      }
     },
     {
       "mapId": 269549592,
       "slug": "takeoff",
       "displayName": "Takeoff",
-      "defaultBounds": { "minX": -52.24, "maxX": 33.9, "minZ": -110.4, "maxZ": 12.52 }
+      "defaultBounds": {
+        "minX": -52.24,
+        "maxX": 33.9,
+        "minZ": -110.4,
+        "maxZ": 12.52
+      }
     },
     {
       "mapId": 269549600,
       "slug": "summit",
       "displayName": "Summit",
-      "defaultBounds": { "minX": -104.51, "maxX": -39.2, "minZ": -51.99, "maxZ": 86.19 }
+      "defaultBounds": {
+        "minX": -104.51,
+        "maxX": -39.2,
+        "minZ": -51.99,
+        "maxZ": 86.19
+      }
+    },
+    {
+      "mapId": 268501024,
+      "slug": "summit",
+      "displayName": "Summit",
+      "defaultBounds": {
+        "minX": -104.51,
+        "maxX": -39.2,
+        "minZ": -51.99,
+        "maxZ": 86.19
+      }
     },
     {
       "mapId": 269549652,
       "slug": "hacienda",
       "displayName": "Hacienda",
-      "defaultBounds": { "minX": -45.44, "maxX": 43.63, "minZ": -81.69, "maxZ": 82.03 }
+      "defaultBounds": {
+        "minX": -45.44,
+        "maxX": 43.63,
+        "minZ": -81.69,
+        "maxZ": 82.03
+      }
     },
     {
       "mapId": 269549687,
       "slug": "combine",
       "displayName": "Combine",
-      "defaultBounds": { "minX": -26.15, "maxX": 31.47, "minZ": -80.54, "maxZ": 56.48 }
+      "defaultBounds": {
+        "minX": -26.15,
+        "maxX": 31.47,
+        "minZ": -80.54,
+        "maxZ": 56.48
+      }
     },
     {
       "mapId": 271712512,
       "slug": "training-range",
       "displayName": "Training Range",
-      "defaultBounds": { "minX": 54.26, "maxX": 77.7, "minZ": 8.4, "maxZ": 31.95 }
+      "defaultBounds": {
+        "minX": 54.26,
+        "maxX": 77.7,
+        "minZ": 8.4,
+        "maxZ": 31.95
+      }
     },
     {
       "mapId": 269549589,
       "slug": "firing-range",
       "displayName": "Firing Range",
-      "defaultBounds": { "minX": -66, "maxX": 36, "minZ": -69, "maxZ": 24 }
+      "defaultBounds": {
+        "minX": -66,
+        "maxX": 36,
+        "minZ": -69,
+        "maxZ": 24
+      }
     },
     {
       "mapId": 268501013,
       "slug": "firing-range",
       "displayName": "Firing Range",
-      "defaultBounds": { "minX": -66, "maxX": 36, "minZ": -69, "maxZ": 24 }
+      "defaultBounds": {
+        "minX": -66,
+        "maxX": 36,
+        "minZ": -69,
+        "maxZ": 24
+      }
     },
     {
       "mapId": 100001,
       "slug": "firing-range",
       "displayName": "Firing Range",
-      "defaultBounds": { "minX": -66, "maxX": 36, "minZ": -69, "maxZ": 24 }
+      "defaultBounds": {
+        "minX": -66,
+        "maxX": 36,
+        "minZ": -69,
+        "maxZ": 24
+      }
     },
     {
       "mapId": 270139394,
       "slug": "standoff",
       "displayName": "Standoff",
-      "defaultBounds": { "minX": -44, "maxX": 50, "minZ": -44, "maxZ": 54 }
+      "defaultBounds": {
+        "minX": -44,
+        "maxX": 50,
+        "minZ": -44,
+        "maxZ": 54
+      }
     },
     {
       "mapId": 268500994,
       "slug": "standoff",
       "displayName": "Standoff",
-      "defaultBounds": { "minX": -44, "maxX": 50, "minZ": -44, "maxZ": 54 }
+      "defaultBounds": {
+        "minX": -44,
+        "maxX": 50,
+        "minZ": -44,
+        "maxZ": 54
+      }
     },
     {
       "mapId": 100002,
       "slug": "standoff",
       "displayName": "Standoff",
-      "defaultBounds": { "minX": -44, "maxX": 50, "minZ": -44, "maxZ": 54 }
+      "defaultBounds": {
+        "minX": -44,
+        "maxX": 50,
+        "minZ": -44,
+        "maxZ": 54
+      }
     },
     {
       "mapId": 270139414,
       "slug": "raid",
       "displayName": "Raid",
-      "defaultBounds": { "minX": -62, "maxX": 68, "minZ": -42, "maxZ": 56 }
+      "defaultBounds": {
+        "minX": -62,
+        "maxX": 68,
+        "minZ": -42,
+        "maxZ": 56
+      }
     },
     {
       "mapId": 268501014,
       "slug": "raid",
       "displayName": "Raid",
-      "defaultBounds": { "minX": -62, "maxX": 68, "minZ": -42, "maxZ": 56 }
+      "defaultBounds": {
+        "minX": -62,
+        "maxX": 68,
+        "minZ": -42,
+        "maxZ": 56
+      }
     },
     {
       "mapId": 100003,
       "slug": "raid",
       "displayName": "Raid",
-      "defaultBounds": { "minX": -62, "maxX": 68, "minZ": -42, "maxZ": 56 }
+      "defaultBounds": {
+        "minX": -62,
+        "maxX": 68,
+        "minZ": -42,
+        "maxZ": 56
+      }
     },
     {
       "mapId": 269549639,
       "slug": "slums",
       "displayName": "Slums",
-      "defaultBounds": { "minX": -36, "maxX": 31, "minZ": -57, "maxZ": 83 }
+      "defaultBounds": {
+        "minX": -36,
+        "maxX": 31,
+        "minZ": -57,
+        "maxZ": 83
+      }
     },
     {
       "mapId": 268501063,
       "slug": "slums",
       "displayName": "Slums",
-      "defaultBounds": { "minX": -36, "maxX": 31, "minZ": -57, "maxZ": 83 }
+      "defaultBounds": {
+        "minX": -36,
+        "maxX": 31,
+        "minZ": -57,
+        "maxZ": 83
+      }
     },
     {
       "mapId": 100006,
       "slug": "slums",
       "displayName": "Slums",
-      "defaultBounds": { "minX": -36, "maxX": 31, "minZ": -57, "maxZ": 83 }
+      "defaultBounds": {
+        "minX": -36,
+        "maxX": 31,
+        "minZ": -57,
+        "maxZ": 83
+      }
     },
     {
       "mapId": 269549672,
       "slug": "arsenal",
       "displayName": "Arsenal",
-      "defaultBounds": { "minX": -75, "maxX": 75, "minZ": -55, "maxZ": 55 }
+      "defaultBounds": {
+        "minX": -46.03,
+        "maxX": 47.68,
+        "minZ": -110.9,
+        "maxZ": 101.43
+      }
     },
     {
       "mapId": 100011,
       "slug": "arsenal",
       "displayName": "Arsenal",
-      "defaultBounds": { "minX": -75, "maxX": 75, "minZ": -55, "maxZ": 55 }
+      "defaultBounds": {
+        "minX": -46.03,
+        "maxX": 47.68,
+        "minZ": -110.9,
+        "maxZ": 101.43
+      }
     },
     {
       "mapId": 270139493,
       "slug": "crossroads-strike",
       "displayName": "Crossroads Strike",
-      "defaultBounds": { "minX": -46, "maxX": 60, "minZ": -100, "maxZ": -24 }
+      "defaultBounds": {
+        "minX": -46,
+        "maxX": 60,
+        "minZ": -100,
+        "maxZ": -24
+      }
     },
     {
       "mapId": 100013,
       "slug": "crossroads-strike",
       "displayName": "Crossroads Strike",
-      "defaultBounds": { "minX": -46, "maxX": 60, "minZ": -100, "maxZ": -24 }
+      "defaultBounds": {
+        "minX": -46,
+        "maxX": 60,
+        "minZ": -100,
+        "maxZ": -24
+      }
     },
     {
       "mapId": 268501045,
       "slug": "coastal",
       "displayName": "Coastal",
-      "defaultBounds": { "minX": -60, "maxX": 46, "minZ": -52, "maxZ": 52 }
+      "defaultBounds": {
+        "minX": -60,
+        "maxX": 46,
+        "minZ": -52,
+        "maxZ": 52
+      }
     },
     {
       "mapId": 100015,
       "slug": "coastal",
       "displayName": "Coastal",
-      "defaultBounds": { "minX": -60, "maxX": 46, "minZ": -52, "maxZ": 52 }
+      "defaultBounds": {
+        "minX": -60,
+        "maxX": 46,
+        "minZ": -52,
+        "maxZ": 52
+      }
     },
     {
       "mapId": 268501015,
       "slug": "meltdown",
       "displayName": "Meltdown",
-      "defaultBounds": { "minX": -75, "maxX": 75, "minZ": -55, "maxZ": 55 }
+      "defaultBounds": {
+        "minX": -75,
+        "maxX": 75,
+        "minZ": -55,
+        "maxZ": 55
+      }
     },
     {
       "mapId": 100016,
       "slug": "meltdown",
       "displayName": "Meltdown",
-      "defaultBounds": { "minX": -75, "maxX": 75, "minZ": -55, "maxZ": 55 }
+      "defaultBounds": {
+        "minX": -75,
+        "maxX": 75,
+        "minZ": -55,
+        "maxZ": 55
+      }
     }
   ]
 }

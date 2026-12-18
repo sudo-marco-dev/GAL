@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./crep": {
+      "types": "./dist/crep.d.ts",
+      "import": "./dist/crep.js"
     }
   },
   "scripts": {

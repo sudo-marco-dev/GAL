@@ -1,11 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { decodeCrepV1, encodeCrepV1 } from "../src/crep.js";
 import {
   GARENA_V1_PLUGIN_ID,
   GLOBAL_V1_PLUGIN_ID,
   ReplayDecodeError,
+  decodeC3Packet,
   getDecoders,
   lookupMap,
   lookupMode,
@@ -46,7 +49,7 @@ const EXPECTED_SAMPLES: SampleExpectation[] = [
     humans: 10,
     spectators: 2,
     bots: 0,
-    povIgnNormalized: "EPR Cloud",
+    povIgnNormalized: "AE V0ID RV",
   },
   {
     file: "269549592__10557637236754431893__2026-12-15_14--18__59.bin",
@@ -57,7 +60,7 @@ const EXPECTED_SAMPLES: SampleExpectation[] = [
     humans: 10,
     spectators: 0,
     bots: 0,
-    povIgnNormalized: "Diór Gosu",
+    povIgnNormalized: "AE V0ID RV",
   },
   {
     file: "269549592__10557760381787023912__2026-12-15_13--09__59.bin",
@@ -68,7 +71,7 @@ const EXPECTED_SAMPLES: SampleExpectation[] = [
     humans: 10,
     spectators: 1,
     bots: 0,
-    povIgnNormalized: "EPR Cloud",
+    povIgnNormalized: "AE V0ID RV",
   },
   {
     file: "269549600__10557637236809944956__2026-12-15_14--32__59.bin",
@@ -79,7 +82,7 @@ const EXPECTED_SAMPLES: SampleExpectation[] = [
     humans: 10,
     spectators: 0,
     bots: 0,
-    povIgnNormalized: "Diór Gosu",
+    povIgnNormalized: "AE V0ID RV",
   },
   {
     file: "269549600__10557760381839915730__2026-12-15_13--23__59.bin",
@@ -90,7 +93,7 @@ const EXPECTED_SAMPLES: SampleExpectation[] = [
     humans: 10,
     spectators: 1,
     bots: 0,
-    povIgnNormalized: "EPR Cloud",
+    povIgnNormalized: "AE V0ID RV",
     footerWord: 4294932685,
   },
   {
@@ -102,7 +105,7 @@ const EXPECTED_SAMPLES: SampleExpectation[] = [
     humans: 10,
     spectators: 0,
     bots: 0,
-    povIgnNormalized: "Diór Gosu",
+    povIgnNormalized: "AE V0ID RV",
   },
   {
     file: "269549687__10557760381896084742__2026-12-15_13--37__59.bin",
@@ -113,7 +116,7 @@ const EXPECTED_SAMPLES: SampleExpectation[] = [
     humans: 10,
     spectators: 2,
     bots: 0,
-    povIgnNormalized: "EPR Cloud",
+    povIgnNormalized: "AE V0ID RV",
   },
   {
     file: "271712512__10557769177756945862__2026-12-15_12--38__59.bin",
@@ -263,6 +266,9 @@ describe("@codm/replay-parser", () => {
           expect(replay.events.some((e) => e.type === "utility_use")).toBe(true);
           expect(replay.utilityProjectiles?.length ?? 0).toBeGreaterThan(20);
           expect(replay.loadoutPresets?.length ?? 0).toBeGreaterThan(5);
+          expect(Object.keys(replay.pingTracks ?? {}).length).toBeGreaterThanOrEqual(5);
+          expect(Object.keys(replay.combatActionTracks ?? {}).length).toBeGreaterThanOrEqual(5);
+          expect(Object.keys(replay.ammoShotsFired ?? {}).length).toBeGreaterThanOrEqual(1);
         }
 
         if (expected.mode === "hardpoint") {
@@ -726,5 +732,159 @@ describe("@codm/replay-parser", () => {
       expect(ctrlParsed.rounds[0]?.outcome).toBe("Zones Captured");
       expect(ctrlParsed.events.filter((e) => e.type === "zone_capture").length).toBe(2);
     });
+
+    it.skipIf(!HAS_SAMPLES)(
+      "decodes 20 Hz ticks, 0x07 atomic spawns, calibrated LOS, f2.f6.f6 forensics, and CREP round-trip < 50% JSON",
+      () => {
+        const samplePath = path.join(SAMPLES_DIR, EXPECTED_SAMPLES[0].file);
+        const buf = new Uint8Array(fs.readFileSync(samplePath));
+        const replay = parseReplay(buf);
+
+        // 20 Hz tick cadence (50ms active sample interval)
+        expect(replay.ticks.length).toBeGreaterThan(200);
+        const dtSamples: number[] = [];
+        for (let i = 1; i < Math.min(200, replay.ticks.length); i++) {
+          dtSamples.push(replay.ticks[i].tMs - replay.ticks[i - 1].tMs);
+        }
+        expect(dtSamples).toContain(50);
+
+        // Forensic header & opcode telemetry
+        expect(replay.forensics).toBeDefined();
+        expect(replay.forensics!.nativeSpawnCount).toBeGreaterThan(50);
+        expect(replay.forensics!.damageHitCount).toBeGreaterThan(50);
+        expect(replay.forensics!.totalSubpackets).toBeGreaterThan(500);
+
+        // 0x07 atomic spawns + calibrated 0x06 hit coordinates
+        const spawns = replay.events.filter((e) => e.type === "spawn");
+        expect(spawns.length).toBeGreaterThan(40);
+        const hitsWithHp = replay.events.filter(
+          (e) => e.type === "damage" && typeof (e.data as Record<string, unknown>)?.hpAfter === "number",
+        );
+        expect(hitsWithHp.length).toBeGreaterThan(10);
+
+        // f2.f6.f6 player hardware profiles & offline binds + 0xc1 movement stances
+        const profiled = replay.players.filter((p) => p.profile?.deviceModel);
+        expect(profiled.length).toBeGreaterThan(0);
+        expect(
+          replay.players.some((p) => (p.movement?.slides ?? 0) > 0 || (p.movement?.jumps ?? 0) > 0),
+        ).toBe(true);
+
+        // Calibrated LOS vs fast sprint velocity alignment (0 deg = +Z, median signed error < 10 deg)
+        const signedErrors: number[] = [];
+        const absErrors: number[] = [];
+        for (let i = 1; i < replay.ticks.length; i++) {
+          const prev = replay.ticks[i - 1];
+          const cur = replay.ticks[i];
+          const stepSec = (cur.tMs - prev.tMs) / 1000;
+          if (stepSec <= 0 || stepSec > 0.1) continue;
+          const prevById = new Map(prev.entities.map((e) => [e.playerId, e]));
+          for (const ent of cur.entities) {
+            if (!ent.alive || ent.carried) continue;
+            const pe = prevById.get(ent.playerId);
+            if (!pe || !pe.alive || pe.carried) continue;
+            const dx = ent.x - pe.x;
+            const dz = ent.z - pe.z;
+            const speed = Math.hypot(dx, dz) / stepSec;
+            if (speed < 5.5 || speed > 13.0) continue;
+            const moveDeg = ((Math.atan2(dx, dz) * 180) / Math.PI + 360) % 360;
+            const signed = ((moveDeg - ent.yawDeg + 540) % 360) - 180;
+            signedErrors.push(signed);
+            absErrors.push(Math.abs(signed));
+          }
+        }
+        signedErrors.sort((a, b) => a - b);
+        absErrors.sort((a, b) => a - b);
+        const medianSigned = signedErrors[Math.floor(signedErrors.length / 2)] ?? 0;
+        const medianAbs = absErrors[Math.floor(absErrors.length / 2)] ?? 0;
+        expect(signedErrors.length).toBeGreaterThan(100);
+        expect(Math.abs(medianSigned)).toBeLessThan(10);
+        expect(medianAbs).toBeLessThan(45);
+
+        // .crep columnar gzip round-trip fidelity + < 50% size vs raw JSON
+        const jsonBytes = Buffer.byteLength(JSON.stringify(replay), "utf8");
+        const crepBytes = encodeCrepV1(replay, (raw) =>
+          new Uint8Array(zlib.gzipSync(raw, { level: 6 })),
+        );
+        expect(crepBytes.byteLength).toBeLessThan(jsonBytes * 0.5);
+
+        const decoded = decodeCrepV1(crepBytes, (c) => new Uint8Array(zlib.gunzipSync(c)));
+        expect(decoded.meta.mapId).toBe(replay.meta.mapId);
+        expect(decoded.ticks.length).toBe(replay.ticks.length);
+        expect(decoded.players.length).toBe(replay.players.length);
+        expect(decoded.events.length).toBe(replay.events.length);
+        expect(decoded.forensics?.nativeSpawnCount).toBe(replay.forensics?.nativeSpawnCount);
+
+        // Raw sparse posTracks & viewTracks survive parser & .crep round-trip
+        expect(replay.posTracks).toBeDefined();
+        expect(replay.viewTracks).toBeDefined();
+        const povId = replay.meta.povPlayerIds[0] ?? Object.keys(replay.posTracks!)[0];
+        expect(replay.posTracks![povId]?.length).toBeGreaterThan(50);
+        expect(replay.viewTracks![povId]?.length).toBeGreaterThan(50);
+        expect(decoded.posTracks?.[povId]?.length).toBe(replay.posTracks![povId]?.length);
+        expect(decoded.viewTracks?.[povId]?.length).toBe(replay.viewTracks![povId]?.length);
+
+        // Multi-POV merge merges and deduplicates (< 20ms) posTracks and viewTracks
+        const mergedSelf = mergePovReplays([replay, structuredClone(replay)]);
+        expect(mergedSelf.posTracks?.[povId]?.length).toBe(replay.posTracks![povId]?.length);
+      },
+      30_000,
+    );
+
+    it(
+      "decodes 0xc3 ~30Hz full+delta packets cleanly and eliminates >3.5s mid-game spawn gaps",
+      () => {
+        // Real full keyframe packet (0x01 flag, 1 full record for slot 2 = -1.21, 1.67, -80.07)
+        const fullHex = "c3019d00000187ff3fa70040b9e03f00000000000012000000000f0002";
+        const fullPkt = decodeC3Packet(new Uint8Array(Buffer.from(fullHex, "hex")));
+        expect(fullPkt).not.toBeNull();
+        expect(fullPkt!.records).toHaveLength(1);
+        expect(fullPkt!.records[0]).toMatchObject({ full: true, slot: 2 });
+        if (fullPkt!.records[0].full) {
+          expect(fullPkt!.records[0].x).toBeCloseTo(-1.21, 2);
+          expect(fullPkt!.records[0].z).toBeCloseTo(-80.07, 2);
+        }
+
+        // Mixed keyframe+delta packet (0x81 flag, mask 0x4f & 0x57 & 0x5f)
+        const mixedHex =
+          "c381000000b10d000924c1c0b01298460088bf014f2c039d7e03014fc6b3b2bd8600008800055708000de7bfc2215688dcd28752037fe60a48900301c8bebf6701a9df0088ef042fef0c9984030ba0c0be8600580700b89a0a0f7b00dabd0302c0c2ab0988db0078bd085f0108b59c0366c0bfcc0058c300b832060f9703be6e036dbebedc0088680098a90b0f7a09b85203b8bebdec07681a00984e095f99038a8503";
+        const mixedPkt = decodeC3Packet(new Uint8Array(Buffer.from(mixedHex, "hex")));
+        expect(mixedPkt).not.toBeNull();
+        expect(mixedPkt!.records).toHaveLength(9);
+
+        if (!HAS_SAMPLES) return;
+        const hpPath = path.join(SAMPLES_DIR, EXPECTED_SAMPLES[1].file);
+        const hpBuf = new Uint8Array(fs.readFileSync(hpPath));
+        const hp = parseReplay(hpBuf);
+        const liveFloor = (hp.meta.liveStartMs ?? 0) + 5000;
+        let gapsOver3500 = 0;
+        for (const ev of hp.events) {
+          if (ev.type !== "spawn" || ev.tMs < liveFloor || !ev.actorId) continue;
+          const pts = hp.posTracks?.[ev.actorId] ?? [];
+          const next = pts.find((p) => p[0] >= ev.tMs - 50);
+          if (next && next[0] - ev.tMs > 3500) gapsOver3500++;
+        }
+        expect(gapsOver3500).toBe(0);
+
+        // Verify 0xba OS charge, 0x65(0x0062) equipped scorestreaks, 0x0f(0x0120) streak score, and .crep preservation
+        const povPlayer = hp.players.find((p) => p.isPov);
+        expect(povPlayer).toBeDefined();
+        expect(povPlayer!.equippedOperatorSkillId).toBeGreaterThanOrEqual(150_000_000);
+        expect(povPlayer!.equippedScorestreaks?.length).toBeGreaterThanOrEqual(3);
+        const humansWith3Streaks = hp.players.filter(
+          (p) => !p.isSpectator && (p.equippedScorestreaks?.length ?? 0) >= 3,
+        );
+        expect(humansWith3Streaks.length).toBeGreaterThanOrEqual(8);
+        expect(hp.operatorChargeTracks?.[povPlayer!.id]?.length ?? 0).toBeGreaterThan(20);
+        expect(hp.streakScoreTracks?.[povPlayer!.id]?.length ?? 0).toBeGreaterThan(3);
+        const hpCrep = encodeCrepV1(hp, (raw) => new Uint8Array(zlib.gzipSync(raw, { level: 6 })));
+        const hpDecoded = decodeCrepV1(hpCrep, (c) => new Uint8Array(zlib.gunzipSync(c)));
+        const hpDecodedPov = hpDecoded.players.find((p) => p.id === povPlayer!.id);
+        expect(hpDecodedPov?.equippedScorestreaks).toEqual(povPlayer!.equippedScorestreaks);
+        expect(hpDecoded.operatorChargeTracks?.[povPlayer!.id]).toEqual(
+          hp.operatorChargeTracks?.[povPlayer!.id],
+        );
+      },
+      30_000,
+    );
   });
 });

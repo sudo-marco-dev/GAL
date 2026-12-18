@@ -53,8 +53,79 @@ const weaponFamilyMap = (weaponsJson.families ?? {}) as Record<
   string,
   { name: string; category: WeaponCategory }
 >;
-const weaponMap = weaponsJson.weapons as Record<string, { name: string; category: WeaponCategory }>;
+const weaponMap = weaponsJson.weapons as Record<
+  string,
+  { name: string; category: WeaponCategory; shortLabel?: string; cost?: number }
+>;
+const operatorSkillMap = ((weaponsJson as Record<string, unknown>).operatorSkills ?? {}) as Record<
+  string,
+  { name: string; shortLabel: string; maxCharge: number }
+>;
 const defaultAliases: AliasMap = aliasesJson.aliases as AliasMap;
+
+export interface OperatorSkillRegistryEntry {
+  id: number;
+  name: string;
+  shortLabel: string;
+  maxCharge: number;
+}
+
+export interface ScorestreakRegistryEntry {
+  id: number;
+  name: string;
+  shortLabel: string;
+  cost: number;
+}
+
+export function lookupOperatorSkill(skillOrWeaponId: number): OperatorSkillRegistryEntry {
+  const exact = operatorSkillMap[String(skillOrWeaponId)];
+  if (exact) {
+    return { id: skillOrWeaponId, ...exact };
+  }
+  const famKey = String(Math.floor(skillOrWeaponId / 1000));
+  const fam = operatorSkillMap[famKey];
+  if (fam) {
+    return { id: skillOrWeaponId, ...fam };
+  }
+  const wep = lookupWeapon(skillOrWeaponId);
+  const cleanName = wep.category === "Operator" && wep.name !== "Operator Skill" ? wep.name : "Operator Skill";
+  return {
+    id: skillOrWeaponId,
+    name: cleanName,
+    shortLabel: cleanName === "Operator Skill" ? "OS" : cleanName.slice(0, 4).toUpperCase(),
+    maxCharge: 200000,
+  };
+}
+
+export function lookupScorestreak(itemId: number): ScorestreakRegistryEntry {
+  const exact = weaponMap[String(itemId)];
+  if (exact && exact.category === "Scorestreak") {
+    return {
+      id: itemId,
+      name: exact.name,
+      shortLabel: exact.shortLabel ?? exact.name.slice(0, 4).toUpperCase(),
+      cost: exact.cost ?? 600,
+    };
+  }
+  if (itemId >= 60_010_000 && itemId < 61_000_000) {
+    const baseId = 60_000_000 + Math.floor((itemId - 60_000_000) / 10_000);
+    const base = weaponMap[String(baseId)];
+    if (base && base.category === "Scorestreak") {
+      return {
+        id: itemId,
+        name: base.name,
+        shortLabel: base.shortLabel ?? base.name.slice(0, 4).toUpperCase(),
+        cost: base.cost ?? 600,
+      };
+    }
+  }
+  return {
+    id: itemId,
+    name: "Scorestreak",
+    shortLabel: "STRK",
+    cost: 600,
+  };
+}
 
 export function normalizeIgn(ign: string): string {
   return ign.replace(/\u00a0/g, " ").trim().replace(/\s+/g, " ");
