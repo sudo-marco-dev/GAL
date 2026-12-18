@@ -1,6 +1,6 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MatchReplayV1 } from "@codm/replay-parser";
 import { MapCalibrator } from "../src/components/MapCalibrator";
 import { ReplayCanvas } from "../src/components/ReplayCanvas";
@@ -10,6 +10,11 @@ import { PlaybookPage } from "../src/pages/PlaybookPage";
 import { ReplayPage } from "../src/pages/ReplayPage";
 import { StatsPage } from "../src/pages/StatsPage";
 import type { MapCalibrationRecord, ReplaySummary } from "../src/lib/api";
+import { invalidateClientCache } from "../src/lib/clientCache";
+
+beforeEach(() => {
+  invalidateClientCache("all");
+});
 
 function makeFixtureReplay(): MatchReplayV1 {
   return {
@@ -152,7 +157,7 @@ function makeSummary(overrides: Partial<ReplaySummary> = {}): ReplaySummary {
   };
 }
 
-function mockFetchJson(routes: Record<string, (init?: RequestInit) => unknown>) {
+function mockFetchJson(routes: Record<string, (init?: RequestInit, url?: string) => unknown>) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     const pathOnly = url.split("?")[0];
@@ -165,7 +170,7 @@ function mockFetchJson(routes: Record<string, (init?: RequestInit) => unknown>) 
         headers: { "Content-Type": "application/json" },
       });
     }
-    const payload = await handler(init);
+    const payload = await handler(init, url);
     return new Response(JSON.stringify(payload), {
       status: 200,
       headers: { "Content-Type": "application/json" },
@@ -426,6 +431,103 @@ describe("LibraryPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Watch" }));
     expect(onOpenReplay).toHaveBeenCalledWith("rep-1");
   });
+
+  it("bulk-imports .bin files, local folder paths, and custom Drive folder URLs", async () => {
+    let bulkUploadCount = 0;
+    let localDirPayload: Record<string, unknown> | null = null;
+    let driveSyncPayload: Record<string, unknown> | null = null;
+
+    mockFetchJson({
+      "GET /api/replays": () => ({ replays: [makeSummary()] }),
+      "GET /api/scrims": () => ({ scrims: [] }),
+      "GET /api/adb/status": () => ({
+        available: false,
+        devices: [],
+        defaultPackage: "com.garena.game.codm",
+        supportedPackages: ["com.garena.game.codm", "com.activision.callofduty.shooter"],
+        replaySubdir: "files/RecordFiles/HistoryFiles",
+      }),
+      "GET /api/drive/status": () => ({
+        folderId: "1rdQmkHZ6d5G1yCe9n5w8mIrxlHxQoZpq",
+        folderUrl: "https://drive.google.com/drive/folders/1rdQmkHZ6d5G1yCe9n5w8mIrxlHxQoZpq",
+        localSamplesDir: "samples/raw_replays",
+        exists: true,
+        availableFiles: [],
+      }),
+      "POST /api/replays/upload-bulk": (init) => {
+        const form = init?.body as FormData;
+        const uploadedFiles = form.getAll("file");
+        bulkUploadCount += uploadedFiles.length;
+        return {
+          total: uploadedFiles.length,
+          imported: uploadedFiles.length,
+          duplicates: 0,
+          errors: [],
+          replays: [makeSummary()],
+        };
+      },
+      "POST /api/drive/import-local": (init) => {
+        localDirPayload = JSON.parse(String(init?.body ?? "{}"));
+        return {
+          folderId: "1rdQmkHZ6d5G1yCe9n5w8mIrxlHxQoZpq",
+          folderUrl: "https://drive.google.com/drive/folders/1rdQmkHZ6d5G1yCe9n5w8mIrxlHxQoZpq",
+          dir: String(localDirPayload?.dir ?? ""),
+          found: 3,
+          imported: 3,
+          duplicates: 0,
+          errors: [],
+          replays: [makeSummary()],
+        };
+      },
+      "POST /api/drive/sync": (init) => {
+        driveSyncPayload = JSON.parse(String(init?.body ?? "{}"));
+        return {
+          folderId: "14h4fPpunVfEkcAUzM64PxpbjUsHZRizs",
+          folderUrl: "https://drive.google.com/drive/folders/14h4fPpunVfEkcAUzM64PxpbjUsHZRizs",
+          dir: "",
+          found: 8,
+          imported: 8,
+          duplicates: 0,
+          errors: [],
+          replays: [makeSummary()],
+        };
+      },
+    });
+
+    const { container } = render(<LibraryPage onOpenReplay={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Import Replays/i }));
+
+    // 1. Multi-file bulk upload
+    const fileInput = container.querySelector('input[type="file"]:not([webkitdirectory])') as HTMLInputElement;
+    const f1 = new File([new Uint8Array([1, 2, 3])], "a.bin", { type: "application/octet-stream" });
+    const f2 = new File([new Uint8Array([4, 5, 6])], "b.bin", { type: "application/octet-stream" });
+    fireEvent.change(fileInput, { target: { files: [f1, f2] } });
+    await waitFor(() => {
+      expect(bulkUploadCount).toBe(2);
+    });
+
+    // Re-open drawer after bulk upload auto-closed it
+    fireEvent.click(screen.getByRole("button", { name: /Import Replays/i }));
+
+    // 2. Local folder path bulk import
+    const dirInput = screen.getByLabelText("Local folder path for bulk .bin import");
+    fireEvent.change(dirInput, { target: { value: "C:\\scrims\\dec16" } });
+    fireEvent.click(screen.getByRole("button", { name: "Bulk Import" }));
+    await waitFor(() => {
+      expect(localDirPayload?.dir).toBe("C:\\scrims\\dec16");
+      expect(localDirPayload?.recursive).toBe(true);
+    });
+
+    // 3. Custom Drive folder URL sync
+    const driveInput = screen.getByLabelText("Google Drive folder URL or ID");
+    fireEvent.change(driveInput, {
+      target: { value: "https://drive.google.com/drive/folders/14h4fPpunVfEkcAUzM64PxpbjUsHZRizs" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sync Live Drive" }));
+    await waitFor(() => {
+      expect(driveSyncPayload?.folderId).toBe("https://drive.google.com/drive/folders/14h4fPpunVfEkcAUzM64PxpbjUsHZRizs");
+    });
+  });
 });
 
 describe("ReplayPage", () => {
@@ -532,6 +634,107 @@ describe("ReplayPage", () => {
           avgFirstArrivalMs: [-2500, 2000],
           avgThirdArrivalMs: [1200, null],
         },
+        coaching: {
+          includeBots: false,
+          players: [
+            {
+              playerId: "p1",
+              ign: "AlphaOne",
+              team: 0,
+              isBot: false,
+              isPov: true,
+              primaryWeaponName: "Switchblade X9",
+              primaryCategory: "SMG",
+              archetype: "Entry / Aggressor",
+              avgDeathPreAimErrorDeg: 58,
+              avgKillPreAimErrorDeg: 14,
+              blindSideDeaths: 1,
+              offAngleCornerDeaths: 2,
+              preAimCleanKills: 4,
+              preAimCleanKillPct: 67,
+              bulletsFired: 80,
+              shotsHit: 22,
+              accuracyPct: 27.5,
+              bulletsPerKill: 13.3,
+              firstShotWins: 4,
+              firstShotLosses: 1,
+              shotSecondLosses: 2,
+              firstShotWinPct: 80,
+              whiffBursts: 1,
+              slides: 24,
+              slidesPerKill: 4,
+              slideDeaths: 2,
+              overSlideDeaths: 2,
+              lowMagDeaths: 0,
+              unreadyDeaths: 2,
+              unreadyDeathsPct: 40,
+              closeDuelWinPct: 40,
+              midDuelWinPct: 60,
+              longDuelWinPct: 50,
+              closeDuelsTotal: 5,
+              midDuelsTotal: 5,
+              longDuelsTotal: 2,
+              roleRangeMismatchCount: 2,
+              roleRangeMismatchPct: 16.7,
+              trades: 2,
+              tradedDeaths: 2,
+              untradedIsolatedDeaths: 1,
+              missedTrades: 1,
+              missedTradesFacingAway: 1,
+              avgCombatSpacingM: 11.4,
+              medianPingMs: 38,
+              maxPingMs: 49,
+              pingSpikeDeaths: 0,
+              leaks: [
+                {
+                  id: "pre_aim_corner",
+                  category: "pre_aim",
+                  severity: "critical",
+                  title: "Not Pre-Aiming Corners / Looking Away on Contact",
+                  metricLabel: "3/5 deaths (60%) facing >45° off enemy · avg 58° off",
+                  targetBenchmark: "< 25% off-angle deaths · < 25° avg pre-aim error",
+                  detail: "2 deaths were 45°–90° off-angle (uncleared corner) and 1 was >90° blind-sided.",
+                  clipTimesMs: [12000],
+                },
+              ],
+              drills: [
+                {
+                  id: "corner-preaim",
+                  title: "Corner-Clearing & Crosshair Placement Drill",
+                  focusArea: "Pre-Aiming",
+                  prescription: "Slice corners at head height before peeking.",
+                  reason: "60% of deaths occurred facing >45° away.",
+                },
+              ],
+            },
+          ],
+          teams: [
+            {
+              team: 0,
+              avgDeathPreAimErrorDeg: 58,
+              avgKillPreAimErrorDeg: 14,
+              blindSideDeaths: 1,
+              offAngleCornerDeaths: 2,
+              overSlideDeaths: 2,
+              unreadyDeathsPct: 40,
+              missedTrades: 1,
+              avgCombatSpacingM: 11.4,
+              topTeamLeaks: [],
+            },
+            {
+              team: 1,
+              avgDeathPreAimErrorDeg: null,
+              avgKillPreAimErrorDeg: null,
+              blindSideDeaths: 0,
+              offAngleCornerDeaths: 0,
+              overSlideDeaths: 0,
+              unreadyDeathsPct: 0,
+              missedTrades: 0,
+              avgCombatSpacingM: null,
+              topTeamLeaks: [],
+            },
+          ],
+        },
       }),
       "GET /api/analytics/debrief/rep-1": () => ({
         id: "rep-1",
@@ -610,7 +813,36 @@ describe("ReplayPage", () => {
               nearbyEnemiesCount: 1,
             },
           ],
-          players: [],
+          players: [
+            {
+              playerId: "p1",
+              ign: "AlphaOne",
+              team: 0,
+              isBot: false,
+              throwsTotal: 1,
+              lethals: 1,
+              smokes: 0,
+              tacticals: 0,
+              trophies: 0,
+              operators: 0,
+              scorestreaks: 1,
+              lethalTacticalTotal: 1,
+              operatorActivations: 2,
+              operatorKills: 3,
+              operatorNames: ["Purifier"],
+              scorestreakKills: 1,
+              scorestreakNames: ["UAV"],
+              propScore: 475,
+              direct: 1,
+              pressure: 0,
+              intercepted: 0,
+              wasted: 0,
+              utilityKills: 1,
+              trophyDeployments: 0,
+              trophyIntercepts: 0,
+              pressurePct: 100,
+            },
+          ],
           teams: [
             { team: 0, throwsTotal: 1, lethals: 1, smokes: 0, tacticals: 0, trophies: 0, operators: 0, scorestreaks: 0, direct: 1, pressure: 0, intercepted: 0, wasted: 0, utilityKills: 1, trophyIntercepts: 0, pressurePct: 100 },
             { team: 1, throwsTotal: 0, lethals: 0, smokes: 0, tacticals: 0, trophies: 0, operators: 0, scorestreaks: 0, direct: 0, pressure: 0, intercepted: 0, wasted: 0, utilityKills: 0, trophyIntercepts: 0, pressurePct: 0 },
@@ -626,7 +858,7 @@ describe("ReplayPage", () => {
     render(<ReplayPage replayId="rep-1" initialTimeMs={5000} />);
 
     await waitFor(() => {
-      expect(screen.getByText("AlphaOne")).toBeInTheDocument();
+      expect(screen.getByTestId("broadcast-player-card-p1")).toBeInTheDocument();
     });
 
     // Resolved map name & Auto Focus button visible
@@ -634,11 +866,13 @@ describe("ReplayPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Auto Focus" }));
     expect(screen.getByText("Auto Focus · Gunfights")).toBeInTheDocument();
 
-    // Clicking a player row pins Following camera on that player
-    fireEvent.click(screen.getByText("AlphaOne"));
+    // Clicking a player in BroadcastTopBar updates Selected Card, and Follow pins camera
+    fireEvent.click(screen.getByTestId("broadcast-player-card-p1"));
+    fireEvent.click(screen.getByTestId("selected-player-follow-btn"));
     expect(screen.getByText("Following AlphaOne")).toBeInTheDocument();
 
-    // Switch to Kills tab
+    // Open collapsible Inspector Drawer and verify tabs
+    fireEvent.click(screen.getByTestId("toggle-inspector-drawer"));
     fireEvent.click(screen.getByRole("button", { name: "Kills" }));
     expect(screen.getByText(/Kill Feed/i)).toBeInTheDocument();
 
@@ -658,6 +892,12 @@ describe("ReplayPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /Match Analysis & Debrief/i }));
     expect(screen.getByText(/Win 150-120 on Raid/i)).toBeInTheDocument();
     expect(screen.getByText("1.24")).toBeInTheDocument();
+    expect(screen.getByText(/Post-Game Prop, Utility & Operator Usage/i)).toBeInTheDocument();
+    expect(screen.getByText("Purifier")).toBeInTheDocument();
+    expect(screen.getByText("475")).toBeInTheDocument();
+    expect(screen.getByTestId("coaching-insights-panel")).toBeInTheDocument();
+    expect(screen.getByText(/Not Pre-Aiming Corners \/ Looking Away on Contact/i)).toBeInTheDocument();
+    expect(screen.getByText(/Corner-Clearing & Crosshair Placement Drill/i)).toBeInTheDocument();
   });
 });
 
@@ -669,6 +909,7 @@ describe("StatsPage", () => {
       "GET /api/scrims": () => ({ scrims: [] }),
       "GET /api/replays": () => ({ replays: [makeSummary()] }),
       "GET /api/maps": () => ({ maps: [], calibrations: [] }),
+      "GET /api/analytics/my-stats": () => ({ roomType: "custom", profile: null }),
       "GET /api/analytics/overview": () => ({
         matchCount: 3,
         wins: 2,
@@ -728,18 +969,24 @@ describe("StatsPage", () => {
     });
 
     render(<StatsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Team Heatmaps" }));
 
     await waitFor(() => {
       expect(screen.getByText("AlphaOne")).toBeInTheDocument();
       expect(screen.getByText("66.67%")).toBeInTheDocument();
+      expect(heatmapCalls).toBeGreaterThanOrEqual(1);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Update Heatmap" })).not.toBeDisabled();
     });
 
     // Include Training defaults off
     const includeTrainingCb = screen.getByLabelText("Include Training") as HTMLInputElement;
     expect(includeTrainingCb.checked).toBe(false);
 
-    // Switch heatmap kind to kills
+    // Switch heatmap kind to kills and confirm with Update Heatmap
     fireEvent.click(screen.getByRole("button", { name: "kills" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update Heatmap" }));
     await waitFor(() => {
       expect(heatmapCalls).toBeGreaterThanOrEqual(2);
     });
@@ -748,6 +995,7 @@ describe("StatsPage", () => {
     // Regression: filtering to a map with 0 matching replays clears heatmap directly without calling API
     const callsBeforeEmptyFilter = heatmapCalls;
     fireEvent.change(screen.getByLabelText("Heatmap map"), { target: { value: "269549589" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update Heatmap" }));
     await waitFor(() => {
       expect(screen.queryByText("Cluster #1")).not.toBeInTheDocument();
     });
@@ -860,8 +1108,17 @@ describe("v5 GSN Parity UI (Room Type, -0:03 Trim, Map Control, Spawn Relay & Co
       expect(screen.getByText("RANKED")).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole("button", { name: "Custom Rooms" }));
+    expect(screen.getByText("Pending changes")).toBeInTheDocument();
+    expect(globalThis.fetch).not.toHaveBeenCalledWith(
+      expect.stringContaining("roomType=custom"),
+      expect.anything(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Apply Filters" }));
     await waitFor(() => {
-      expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining("roomType=custom"), undefined);
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        expect.stringContaining("roomType=custom"),
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
     });
     lib.unmount();
 
@@ -948,7 +1205,7 @@ describe("v5 GSN Parity UI (Room Type, -0:03 Trim, Map Control, Spawn Relay & Co
     const rp = render(<ReplayPage replayId="rep-v5" />);
     await waitFor(() => {
       expect(screen.getByText(/Us 58.5%/i)).toBeInTheDocument();
-      expect(screen.getByText(/-0:03/)).toBeInTheDocument();
+      expect(screen.getAllByText(/-0:03/).length).toBeGreaterThan(0);
     });
     fireEvent.click(screen.getByRole("button", { name: /Map Control/i }));
     expect(screen.getByText("Team 1 Side")).toBeInTheDocument();
@@ -959,5 +1216,423 @@ describe("v5 GSN Parity UI (Room Type, -0:03 Trim, Map Control, Spawn Relay & Co
       expect(screen.getByText(/Why You Died & Shot Precision/i)).toBeInTheDocument();
     });
     rp.unmount();
+  });
+});
+
+describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () => {
+  it("shows skeletons instead of empty state during initial LibraryPage load and shows cancellable OperationProgressModal during bulk upload", async () => {
+    let resolveReplays!: (v: unknown) => void;
+    let resolveBulk!: (v: unknown) => void;
+    const pendingReplays = new Promise((res) => {
+      resolveReplays = res;
+    });
+    const pendingBulk = new Promise((res) => {
+      resolveBulk = res;
+    });
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method === "GET" && url.startsWith("/api/replays")) {
+        const body = await pendingReplays;
+        return new Response(JSON.stringify(body), { status: 200 });
+      }
+      if (method === "GET" && url.startsWith("/api/scrims")) {
+        return new Response(JSON.stringify({ scrims: [] }), { status: 200 });
+      }
+      if (method === "GET" && url.startsWith("/api/adb/status")) {
+        return new Response(JSON.stringify({ available: false, devices: [], defaultPackage: "com.garena.game.codm", supportedPackages: ["com.garena.game.codm"], replaySubdir: "" }), { status: 200 });
+      }
+      if (method === "GET" && url.startsWith("/api/drive/status")) {
+        return new Response(JSON.stringify({ folderId: "1rdQmkHZ6d5G1yCe9n5w8mIrxlHxQoZpq", folderUrl: "", localSamplesDir: "", exists: false, availableFiles: [] }), { status: 200 });
+      }
+      if (method === "POST" && url.startsWith("/api/replays/upload-bulk")) {
+        const body = await new Promise((resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+          pendingBulk.then(resolve, reject);
+        });
+        return new Response(JSON.stringify(body), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const { container } = render(<LibraryPage onOpenReplay={vi.fn()} />);
+
+    // Initial load must NOT flash false empty-state message while pending
+    expect(screen.queryByText(/No replays loaded yet/i)).not.toBeInTheDocument();
+
+    resolveReplays({ replays: [makeSummary()] });
+    await waitFor(() => {
+      expect(screen.getByText("Tunisia")).toBeInTheDocument();
+    });
+
+    // Trigger bulk upload and verify OperationProgressModal + Cancel button
+    fireEvent.click(screen.getByRole("button", { name: /Import Replays/i }));
+    const fileInput = container.querySelector('input[type="file"]:not([webkitdirectory])') as HTMLInputElement;
+    const f1 = new File([new Uint8Array([1, 2, 3])], "match.bin", { type: "application/octet-stream" });
+    fireEvent.change(fileInput, { target: { files: [f1] } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(screen.getByText("Bulk Importing .bin Replays")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByText(/Bulk \.bin import cancelled/i)).toBeInTheDocument();
+    });
+    void resolveBulk;
+  });
+
+  it("renders ReplayPage 3-stage checklist skeleton while loading and StatsPage error retry banner on failure", async () => {
+    let resolveDetail!: (v: unknown) => void;
+    const pendingDetail = new Promise((res) => {
+      resolveDetail = res;
+    });
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/replays/rep-stage") {
+        const body = await pendingDetail;
+        return new Response(JSON.stringify(body), { status: 200 });
+      }
+      if (url.startsWith("/api/maps/")) {
+        return new Response(JSON.stringify({ map: null, calibration: null, userImageUrl: null }), { status: 200 });
+      }
+      if (url.startsWith("/api/annotations/")) {
+        return new Response(JSON.stringify({ replayId: "rep-stage", annotations: [] }), { status: 200 });
+      }
+      if (url.startsWith("/api/replays?")) {
+        return new Response(JSON.stringify({ replays: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: "Not mocked" }), { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const rp = render(<ReplayPage replayId="rep-stage" />);
+    expect(screen.getByText("Loading Replay Telemetry")).toBeInTheDocument();
+    expect(screen.getByText("Decoding replay telemetry")).toBeInTheDocument();
+    expect(screen.getByText("Loading map geometry & calibration")).toBeInTheDocument();
+    expect(screen.getByText("Computing gunfights, spawns & debrief")).toBeInTheDocument();
+
+    const replay = makeFixtureReplay();
+    resolveDetail({
+      replay,
+      metaRow: { ...makeSummary(), rawPath: "", scoreTeam0: 150, scoreTeam1: 120 },
+      summary: makeSummary(),
+      povs: [],
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("replay-canvas")).toBeInTheDocument();
+    });
+    rp.unmount();
+
+    // StatsPage error + Retry recovery
+    let overviewCalls = 0;
+    mockFetchJson({
+      "GET /api/scrims": () => ({ scrims: [] }),
+      "GET /api/replays": () => ({ replays: [] }),
+      "GET /api/maps": () => ({ maps: [], calibrations: [] }),
+      "GET /api/analytics/my-stats": () => ({ roomType: "custom", profile: null }),
+      "POST /api/analytics/heatmap": () => ({ kind: "deaths", totalPoints: 0, clusteredPoints: 0, noisePoints: 0, clusters: [] }),
+      "GET /api/analytics/overview": () => {
+        overviewCalls++;
+        if (overviewCalls === 1) {
+          throw new Error("Overview timeout");
+        }
+        return {
+          matchCount: 4,
+          wins: 3,
+          losses: 1,
+          draws: 0,
+          winRate: 75,
+          includeTraining: false,
+          includeBots: false,
+          modeBreakdown: [],
+          mapBreakdown: [],
+          players: [],
+        };
+      },
+    });
+
+    render(<StatsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Team Heatmaps" }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Overview timeout");
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Retry/i }));
+    await waitFor(() => {
+      expect(screen.getByText("75%")).toBeInTheDocument();
+    });
+  });
+
+  it("blocks automatic reloads on StatsPage Multi-Match Filters until Apply Filters is clicked and hydrates from clientCache", async () => {
+    const overviewUrls: string[] = [];
+    mockFetchJson({
+      "GET /api/scrims": () => ({ scrims: [] }),
+      "GET /api/replays": () => ({ replays: [] }),
+      "GET /api/maps": () => ({ maps: [], calibrations: [] }),
+      "GET /api/teams": () => ({ teams: ["MainRoster", "Academy"] }),
+      "GET /api/analytics/my-stats": () => ({ roomType: "custom", profile: null }),
+      "POST /api/analytics/heatmap": () => ({
+        kind: "deaths",
+        totalPoints: 0,
+        clusteredPoints: 0,
+        noisePoints: 0,
+        clusters: [],
+      }),
+      "GET /api/analytics/overview": (_init, url) => {
+        overviewUrls.push(String(url ?? ""));
+        return {
+          matchCount: 6,
+          wins: 5,
+          losses: 1,
+          draws: 0,
+          winRate: 83.3,
+          includeTraining: false,
+          includeBots: false,
+          modeBreakdown: [],
+          mapBreakdown: [],
+          players: [],
+        };
+      },
+    });
+
+    const first = render(<StatsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Team Heatmaps" }));
+    await waitFor(() => {
+      expect(screen.getByText("83.3%")).toBeInTheDocument();
+    });
+    const initialCalls = overviewUrls.length;
+
+    // Select multiple draft filters; no fetch should trigger yet
+    fireEvent.click(screen.getByRole("button", { name: /^Ranked/i }));
+    fireEvent.change(screen.getByLabelText("Filter by mode"), { target: { value: "hardpoint" } });
+    fireEvent.change(screen.getByLabelText("Filter by team"), { target: { value: "MainRoster" } });
+    expect(screen.getByText("Pending changes")).toBeInTheDocument();
+    expect(overviewUrls.length).toBe(initialCalls);
+
+    // Confirm with Apply Filters
+    fireEvent.click(screen.getByRole("button", { name: "Apply Filters" }));
+    await waitFor(() => {
+      expect(overviewUrls.length).toBe(initialCalls + 1);
+    });
+    const lastUrl = overviewUrls[overviewUrls.length - 1];
+    expect(lastUrl).toContain("roomType=ranked");
+    expect(lastUrl).toContain("mode=hardpoint");
+    expect(lastUrl).toContain("teamTag=MainRoster");
+    first.unmount();
+
+    // Re-mounting hydrates immediately from clientCache without flashing empty state
+    render(<StatsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Team Heatmaps" }));
+    expect(screen.getByText("83.3%")).toBeInTheDocument();
+  });
+
+  it("orients LibraryPage WIN/LOSS badge by focusTeam and supports direct match switching in ReplayPage", async () => {
+    const sumLoss = {
+      ...makeSummary(),
+      id: "r-loss",
+      mapId: 269549687,
+      mapName: "Combine",
+      finalScore: [250, 84] as [number, number],
+      focusTeam: 1 as const,
+      focusSource: "player" as const,
+    };
+    const sumWin = {
+      ...makeSummary(),
+      id: "r-win",
+      mapId: 268501014,
+      mapName: "Raid",
+      finalScore: [9, 6] as [number, number],
+      focusTeam: 0 as const,
+      focusSource: "player" as const,
+    };
+
+    mockFetchJson({
+      "GET /api/replays/r-loss/analytics": () => ({
+        id: "r-loss",
+        mode: "hardpoint",
+        gunfights: { players: [], kills: [], deaths: [] },
+        rating: { players: [] },
+        mapControl: { hasAxis: false, teamSharePct: [50, 50], majorityHoldMs: [0, 0], thirds: [] },
+        utility: { events: [], teams: { 0: { throws: 0, direct: 0, pressure: 0, pressurePct: 0 }, 1: { throws: 0, direct: 0, pressure: 0, pressurePct: 0 } } },
+        modeAnalytics: null,
+      }),
+      "GET /api/replays/r-loss/debrief": () => ({ id: "r-loss", debrief: null }),
+      "GET /api/replays/r-loss/utility": () => ({ id: "r-loss", utility: null }),
+      "GET /api/replays/r-loss/annotations": () => ({ replayId: "r-loss", annotations: [] }),
+      "GET /api/replays/r-loss": () => ({
+        replay: {
+          ...makeFixtureReplay(),
+          meta: { ...makeFixtureReplay().meta, mapId: 269549687, mapName: "Combine", finalScore: [250, 84] },
+        },
+        metaRow: { id: "r-loss", mapId: 269549687, mapName: "Combine", notes: null },
+        summary: sumLoss,
+        povs: [],
+      }),
+      "GET /api/maps/269549687": () => ({ map: null, calibration: null, userImageUrl: null }),
+      "GET /api/replays": () => ({ replays: [sumLoss, sumWin] }),
+      "GET /api/scrims": () => ({ scrims: [] }),
+      "GET /api/teams": () => ({ teams: [], rosters: [], perspective: { playerId: "p1", rosterId: null } }),
+    });
+
+    const lib = render(<LibraryPage onOpenReplay={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByText(/LOSS 84–250/)).toBeInTheDocument();
+      expect(screen.getByText(/WIN 9–6/)).toBeInTheDocument();
+    });
+    lib.unmount();
+
+    const onSelectReplay = vi.fn();
+    render(<ReplayPage replayId="r-loss" onSelectReplay={onSelectReplay} />);
+    const switcher = await screen.findByLabelText("Switch match");
+    expect(switcher).toBeInTheDocument();
+    fireEvent.change(switcher, { target: { value: "r-win" } });
+    expect(onSelectReplay).toHaveBeenCalledWith("r-win");
+  });
+
+  it("defaults ReplayCanvas to 0.75x speed, renders Audio & v6 Layer controls, and renders Bin Forensics tab without external avatar requests", async () => {
+    window.localStorage.removeItem("codm_replay_speed_v1");
+    const baseReplay = makeFixtureReplay();
+    const forensicReplay: MatchReplayV1 = {
+      ...baseReplay,
+      players: [
+        {
+          ...baseReplay.players[0],
+          profile: {
+            accountBind: "garena",
+            deviceModel: "ROG Phone 8",
+            osVersion: "Android 14",
+            gpu: "Adreno 750",
+            mpRankPoints: 9900,
+            clan: "AE",
+            minPingMs: 18,
+          },
+          movement: {
+            slides: 19,
+            jumps: 11,
+            crouches: 4,
+            prones: 2,
+            mantles: 1,
+            distanceM: 410,
+            maxSpeedMs: 10.6,
+          },
+        },
+        baseReplay.players[1],
+      ],
+      forensics: {
+        headerBytes: 420,
+        chunkCount: 12,
+        totalSubpackets: 240,
+        serverToken: "sgp-prod-01",
+        opcodeCounts: { "0x07": 22, "0xc1": 180, "0x06": 45 },
+        nativeSpawnCount: 22,
+        damageHitCount: 45,
+        equipmentUpdateCount: 14,
+      },
+    };
+    const summary = makeSummary();
+
+    mockFetchJson({
+      "GET /api/replays/rep-f1": () => ({
+        replay: forensicReplay,
+        metaRow: {
+          id: "rep-f1",
+          sha256: "sha-f1",
+          filename: summary.filename,
+          rawPath: "data/replays/sha-f1.bin",
+          crepPath: "data/parsed/rep-f1.crep",
+          region: "garena",
+          packageName: "com.garena.game.codm",
+          matchSessionId: "sess-1",
+          recordedAt: summary.recordedAt,
+          mapId: 268500997,
+          mapName: summary.mapName,
+          mode: "hardpoint",
+          durationMs: 90000,
+          scoreTeam0: 150,
+          scoreTeam1: 120,
+          scrimId: null,
+          notes: null,
+          createdAt: summary.createdAt,
+        },
+        summary,
+        povs: [],
+      }),
+      "GET /api/analytics/replay/rep-f1": () => ({
+        id: "rep-f1",
+        mode: "hardpoint",
+        gunfights: {
+          players: [
+            {
+              playerId: "p1",
+              ign: "AlphaOne",
+              team: 0,
+              isBot: false,
+              kills: 18,
+              deaths: 10,
+              kd: 1.8,
+              assists: 5,
+              damage: 2150,
+              weaponDamage: 2000,
+              shotsHit: 85,
+              headshots: 18,
+              headshotPct: 21.2,
+              headshotKillPct: 22,
+              avgBulletsToKill: 3.4,
+              avgTtkMs: 260,
+              slides: 19,
+              jumps: 11,
+              prones: 2,
+              crouches: 4,
+              mantles: 1,
+              distanceM: 410,
+              weakEscapes: 2,
+              adr: 1433,
+              trades: 4,
+              tradedDeaths: 2,
+              untradedIsolatedDeaths: 3,
+              spawnKills: 1,
+              noGunDeaths: 0,
+            },
+          ],
+          gunfightLogs: [],
+          teams: [],
+        },
+        hardpoint: null,
+      }),
+      "GET /api/analytics/debrief/rep-f1": () => ({ id: "rep-f1", debrief: null }),
+      "GET /api/analytics/utility/rep-f1": () => ({ id: "rep-f1", utility: null }),
+      "GET /api/replays/rep-f1/annotations": () => ({ replayId: "rep-f1", annotations: [] }),
+      "GET /api/maps/268500997": () => ({ map: null, calibration: null, userImageUrl: null }),
+      "GET /api/replays": () => ({ replays: [summary] }),
+      "GET /api/scrims": () => ({ scrims: [] }),
+      "GET /api/teams": () => ({ teams: [], rosters: [], perspective: null }),
+    });
+
+    const { container } = render(<ReplayPage replayId="rep-f1" />);
+    const speedBtn = await screen.findByRole("button", { name: "0.75×" });
+    expect(speedBtn.className).toContain("text-rose-300");
+
+    // Check Replay Audio control & Layer toggles
+    fireEvent.click(screen.getByRole("button", { name: "Replay Audio" }));
+    expect(screen.getByText("Replay Foley Audio")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Layers" }));
+    expect(screen.getByText("Spawn Pop Ripples")).toBeInTheDocument();
+    expect(screen.getByText("Live Stance & Ammo Pills")).toBeInTheDocument();
+
+    // Open Inspector Drawer -> Bin Forensics tab and ensure offline hardware intel renders without external image fetches
+    fireEvent.click(screen.getByTestId("toggle-inspector-drawer"));
+    fireEvent.click(screen.getByRole("button", { name: /^Bin$/i }));
+    const binTab = await screen.findByTestId("bin-forensics-tab");
+    expect(binTab).toBeInTheDocument();
+    expect(screen.getAllByText(/ROG Phone 8/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/sgp-prod-01/)).toBeInTheDocument();
+    const externalImgs = Array.from(container.querySelectorAll("img")).filter((img) =>
+      /^https?:\/\//i.test(img.getAttribute("src") ?? ""),
+    );
+    expect(externalImgs).toHaveLength(0);
   });
 });

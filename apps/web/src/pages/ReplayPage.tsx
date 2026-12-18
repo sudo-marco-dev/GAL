@@ -1,17 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MatchDebrief, UtilityAnalysis } from "@codm/analytics";
 import { getTacticalMapById } from "@codm/maps";
-import { lookupWeapon, type MatchReplayV1 } from "@codm/replay-parser";
+import { lookupWeapon, type MatchReplayV1, type TeamId } from "@codm/replay-parser";
 import {
   ArrowLeft,
   Award,
   BarChart2,
+  CheckCircle2,
+  Cpu,
   Crosshair,
   Download,
   FileText,
   Flame,
   Ghost,
+  Loader2,
   MapPin,
+  PanelRightClose,
+  PanelRightOpen,
   Play,
   Printer,
   Save,
@@ -19,9 +24,28 @@ import {
   Trash2,
   Upload,
   Users,
+  X,
 } from "lucide-react";
+import {
+  isAbortError,
+  OperationProgressModal,
+  SkeletonBlock,
+  UpdatingBadge,
+  useGlobalLoadingIndicator,
+} from "../components/LoadingUI";
 import { MapCalibrator } from "../components/MapCalibrator";
+import { CoachingInsightsPanel } from "../components/CoachingInsightsPanel";
 import { ReplayCanvas } from "../components/ReplayCanvas";
+import { BroadcastTopBar } from "../components/broadcast/BroadcastTopBar";
+import {
+  buildBroadcastHudIndex,
+  evaluateBroadcastHudAtTime,
+} from "../lib/broadcastHud";
+import {
+  buildSmoothMotionTracks,
+  evaluateSmoothFrame,
+  resolveLiveMatchHudAtTime,
+} from "../lib/telemetry";
 import {
   createAnnotation,
   deleteAnnotation,
@@ -42,15 +66,21 @@ import {
   type ReplayDetailResponse,
   type ReplaySummary,
 } from "../lib/api";
+import {
+  getCachedReplayBundle,
+  invalidateClientCache,
+  setCachedReplayBundle,
+} from "../lib/clientCache";
 import { formatClockMs, formatModeLabel } from "../lib/telemetry";
 
-export type ReplayTab = "players" | "kills" | "zones" | "stuff" | "notes";
+export type ReplayTab = "players" | "kills" | "zones" | "stuff" | "notes" | "forensics";
 export type ReplayViewMode = "replay" | "analysis";
 
 export interface ReplayPageProps {
   replayId: string;
   initialTimeMs?: number;
   initialViewMode?: ReplayViewMode;
+  onSelectReplay?: (replayId: string) => void;
   onBackToLibrary?: () => void;
 }
 
@@ -58,6 +88,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   replayId,
   initialTimeMs = 0,
   initialViewMode = "replay",
+  onSelectReplay,
   onBackToLibrary,
 }) => {
   const [detail, setDetail] = useState<ReplayDetailResponse | null>(null);
@@ -72,6 +103,9 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   const [ghostReplay, setGhostReplay] = useState<MatchReplayV1 | null>(null);
   const [ghostReplayId, setGhostReplayId] = useState<string>("");
   const [followedPlayerId, setFollowedPlayerId] = useState<string | null>(null);
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [swapTeams, setSwapTeams] = useState(false);
 
   const [timeMs, setTimeMs] = useState<number>(initialTimeMs);
   const [viewMode, setViewMode] = useState<ReplayViewMode>(initialViewMode);
@@ -84,9 +118,20 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   const [savingNotes, setSavingNotes] = useState(false);
   const [mergeSecondaryId, setMergeSecondaryId] = useState("");
   const [busyMerge, setBusyMerge] = useState(false);
+  const [busyGhost, setBusyGhost] = useState(false);
   const [mapControlOpen, setMapControlOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [analyticsLoading, setAnalyticsLoading] = useState(true);
+  const [loadStages, setLoadStages] = useState<{
+    detail: "loading" | "done" | "error";
+    map: "pending" | "loading" | "done";
+    analytics: "loading" | "done";
+  }>({ detail: "loading", map: "pending", analytics: "loading" });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const mergeAbortRef = useRef<AbortController | null>(null);
+
+  useGlobalLoadingIndicator("replay-fetch", loading || analyticsLoading || busyGhost);
 
   useEffect(() => {
     setTimeMs(initialTimeMs);
@@ -97,40 +142,104 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   }, [replayId, initialViewMode]);
 
   const loadReplay = useCallback(async () => {
-    setLoading(true);
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
+    const cachedBundle = await getCachedReplayBundle<
+      ReplayDetailResponse,
+      ReplayAnalyticsResponse,
+      MatchDebrief,
+      UtilityAnalysis
+    >(replayId);
+    if (controller.signal.aborted) return;
+
+    if (cachedBundle?.detail) {
+      setDetail(cachedBundle.detail);
+      if (initialTimeMs <= 0 && (cachedBundle.detail.replay.meta.liveStartMs ?? 0) > 3500) {
+        setTimeMs(Math.max(0, (cachedBundle.detail.replay.meta.liveStartMs ?? 0) - 3000));
+      }
+      setNotesDraft(cachedBundle.detail.metaRow.notes ?? "");
+      if (cachedBundle.analytics) setAnalytics(cachedBundle.analytics);
+      if (cachedBundle.debrief) setDebrief(cachedBundle.debrief);
+      if (cachedBundle.utility) setUtilityAnalysis(cachedBundle.utility);
+      setLoadStages({ detail: "done", map: "loading", analytics: cachedBundle.analytics ? "done" : "loading" });
+      setLoading(false);
+    } else {
+      setLoading(true);
+      setLoadStages({ detail: "loading", map: "pending", analytics: "loading" });
+    }
+    setAnalyticsLoading(true);
     setErrorMsg(null);
+
+    const secondaryPromise = Promise.all([
+      fetchReplayAnalytics(replayId, undefined, { signal: controller.signal }).catch(() => null),
+      fetchReplayDebrief(replayId, { signal: controller.signal }).catch(() => null),
+      fetchReplayUtility(replayId, undefined, { signal: controller.signal }).catch(() => null),
+      fetchAnnotations(replayId, { signal: controller.signal }).catch(() => ({
+        replayId,
+        annotations: [],
+      })),
+      fetchReplays({ includeTraining: true, signal: controller.signal }).catch(() => ({
+        replays: [],
+      })),
+    ]).then(([an, debRes, utRes, anns, lib]) => {
+      if (controller.signal.aborted) return null;
+      if (an) setAnalytics(an);
+      if (debRes?.debrief) setDebrief(debRes.debrief);
+      if (utRes?.utility) setUtilityAnalysis(utRes.utility);
+      setAnnotations(anns.annotations);
+      setLibraryReplays(lib.replays.filter((r) => r.id !== replayId));
+      setAnalyticsLoading(false);
+      setLoadStages((prev) => ({ ...prev, analytics: "done" }));
+      return { an, debrief: debRes?.debrief ?? null, utility: utRes?.utility ?? null };
+    });
+
     try {
-      const [det, an, debRes, utRes, anns, lib] = await Promise.all([
-        fetchReplayDetail(replayId),
-        fetchReplayAnalytics(replayId).catch(() => null),
-        fetchReplayDebrief(replayId).catch(() => null),
-        fetchReplayUtility(replayId).catch(() => null),
-        fetchAnnotations(replayId).catch(() => ({ replayId, annotations: [] })),
-        fetchReplays({ includeTraining: true }).catch(() => ({ replays: [] })),
-      ]);
+      const det = await fetchReplayDetail(replayId, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+
       setDetail(det);
-      if (initialTimeMs <= 0 && (det.replay.meta.liveStartMs ?? 0) > 3500) {
+      if (!cachedBundle?.detail && initialTimeMs <= 0 && (det.replay.meta.liveStartMs ?? 0) > 3500) {
         setTimeMs(Math.max(0, (det.replay.meta.liveStartMs ?? 0) - 3000));
       }
       setNotesDraft(det.metaRow.notes ?? "");
-      setAnalytics(an);
-      setDebrief(debRes?.debrief ?? null);
-      setUtilityAnalysis(utRes?.utility ?? null);
-      setAnnotations(anns.annotations);
-      setLibraryReplays(lib.replays.filter((r) => r.id !== replayId));
+      setLoadStages((prev) => ({ ...prev, detail: "done", map: "loading" }));
 
-      const mapRes = await fetchMapDetail(det.replay.meta.mapId).catch(() => null);
+      const mapRes = await fetchMapDetail(det.replay.meta.mapId, {
+        signal: controller.signal,
+      }).catch(() => null);
+      if (controller.signal.aborted) return;
+
       setCalibration(mapRes?.calibration ?? null);
       setUserImageUrl(mapRes?.userImageUrl ?? null);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to load replay");
-    } finally {
+      setLoadStages((prev) => ({ ...prev, map: "done" }));
       setLoading(false);
+
+      const sec = await secondaryPromise;
+      if (!controller.signal.aborted && sec) {
+        void setCachedReplayBundle({
+          id: replayId,
+          detail: det,
+          analytics: sec.an ?? cachedBundle?.analytics ?? null,
+          debrief: sec.debrief ?? cachedBundle?.debrief ?? null,
+          utility: sec.utility ?? cachedBundle?.utility ?? null,
+        });
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+      if (!cachedBundle?.detail) {
+        setLoadStages((prev) => ({ ...prev, detail: "error" }));
+        setErrorMsg(err instanceof Error ? err.message : "Failed to load replay");
+        setLoading(false);
+      }
+      setAnalyticsLoading(false);
     }
   }, [replayId]);
 
   useEffect(() => {
     loadReplay();
+    return () => loadAbortRef.current?.abort();
   }, [loadReplay]);
 
   const handleSelectGhost = async (selectedId: string) => {
@@ -139,11 +248,14 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
       setGhostReplay(null);
       return;
     }
+    setBusyGhost(true);
     try {
       const det = await fetchReplayDetail(selectedId);
       setGhostReplay(det.replay);
     } catch {
       setGhostReplay(null);
+    } finally {
+      setBusyGhost(false);
     }
   };
 
@@ -169,6 +281,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
     setSavingNotes(true);
     try {
       await patchReplay(replayId, { notes: notesDraft.trim() || null });
+      invalidateClientCache("replays");
     } finally {
       setSavingNotes(false);
     }
@@ -176,35 +289,53 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
 
   const handleMergeById = async () => {
     if (!mergeSecondaryId) return;
+    mergeAbortRef.current?.abort();
+    const controller = new AbortController();
+    mergeAbortRef.current = controller;
     setBusyMerge(true);
     try {
-      const res = await mergeReplayPov(replayId, { secondaryReplayId: mergeSecondaryId });
+      const res = await mergeReplayPov(
+        replayId,
+        { secondaryReplayId: mergeSecondaryId },
+        { signal: controller.signal },
+      );
       setDetail((prev) =>
         prev ? { ...prev, replay: res.replay, summary: res.summary, povs: res.povs } : prev,
       );
       const an = await fetchReplayAnalytics(replayId).catch(() => null);
       if (an) setAnalytics(an);
+      invalidateClientCache("all");
       setShowMergeModal(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to merge POV");
+      if (!isAbortError(err)) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to merge POV");
+      }
     } finally {
+      mergeAbortRef.current = null;
       setBusyMerge(false);
     }
   };
 
   const handleMergeFile = async (file: File) => {
+    mergeAbortRef.current?.abort();
+    const controller = new AbortController();
+    mergeAbortRef.current = controller;
     setBusyMerge(true);
     try {
-      const res = await mergeReplayPov(replayId, { file });
+      const res = await mergeReplayPov(replayId, { file }, { signal: controller.signal });
       setDetail((prev) =>
         prev ? { ...prev, replay: res.replay, summary: res.summary, povs: res.povs } : prev,
       );
       const an = await fetchReplayAnalytics(replayId).catch(() => null);
       if (an) setAnalytics(an);
+      invalidateClientCache("all");
       setShowMergeModal(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to merge POV file");
+      if (!isAbortError(err)) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to merge POV file");
+      }
     } finally {
+      mergeAbortRef.current = null;
       setBusyMerge(false);
     }
   };
@@ -220,8 +351,84 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   );
 
   const gunfightByPlayer = useMemo(
-    () => new Map((analytics?.gunfights.players ?? []).map((p) => [p.playerId, p])),
+    () => new Map((analytics?.gunfights?.players ?? []).map((p) => [p.playerId, p])),
     [analytics],
+  );
+
+  // Default selectedPlayerId & swapTeams cleanly whenever a new replay loads
+  const loadedHash = detail?.replay.meta.replayHash;
+  const loadedFocusTeam = detail?.summary.focusTeam;
+  useEffect(() => {
+    if (!detail?.replay) return;
+    const pov =
+      detail.replay.players.find(
+        (p) => !p.isSpectator && (detail.replay.meta.povPlayerIds.includes(p.id) || p.isPov),
+      ) ?? detail.replay.players.find((p) => !p.isSpectator);
+    setSelectedPlayerId(pov?.id ?? null);
+    setFollowedPlayerId(null);
+    const initialFocus = loadedFocusTeam ?? pov?.team ?? 0;
+    setSwapTeams(initialFocus === 1);
+  }, [loadedHash, loadedFocusTeam]);
+
+  const smoothCache = useMemo(
+    () => (detail?.replay ? buildSmoothMotionTracks(detail.replay) : null),
+    [detail?.replay],
+  );
+  const broadcastIndex = useMemo(
+    () => (detail?.replay ? buildBroadcastHudIndex(detail.replay) : null),
+    [detail?.replay],
+  );
+  const liveFrames = useMemo(
+    () => (smoothCache ? evaluateSmoothFrame(smoothCache, timeMs, playerMap) : []),
+    [smoothCache, timeMs, playerMap],
+  );
+  const broadcastSnapshots = useMemo(
+    () =>
+      broadcastIndex
+        ? evaluateBroadcastHudAtTime(broadcastIndex, liveFrames, timeMs)
+        : new Map(),
+    [broadcastIndex, liveFrames, timeMs],
+  );
+  const liveBroadcastHud = useMemo(
+    () =>
+      detail?.replay
+        ? resolveLiveMatchHudAtTime(detail.replay, timeMs, analytics?.hardpoint?.rotations)
+        : null,
+    [detail?.replay, timeMs, analytics?.hardpoint?.rotations],
+  );
+  const orderedBroadcastPlayers = useMemo(() => {
+    if (!detail?.replay) {
+      return { us: [] as string[], opp: [] as string[], slotByPlayerId: new Map<string, number>() };
+    }
+    const leftTeam: TeamId = swapTeams ? 1 : 0;
+    const rightTeam: TeamId = leftTeam === 0 ? 1 : 0;
+    const bySlot = (a: { slot: number; ign: string }, b: { slot: number; ign: string }) =>
+      a.slot - b.slot || a.ign.localeCompare(b.ign);
+    const active = detail.replay.players.filter((p) => !p.isSpectator);
+    const us = active.filter((p) => p.team === leftTeam).sort(bySlot).map((p) => p.id);
+    const opp = active.filter((p) => p.team === rightTeam).sort(bySlot).map((p) => p.id);
+    const slotByPlayerId = new Map<string, number>();
+    us.forEach((pid, idx) => slotByPlayerId.set(pid, idx + 1));
+    opp.forEach((pid, idx) => slotByPlayerId.set(pid, idx + 1));
+    return { us, opp, slotByPlayerId };
+  }, [detail?.replay, swapTeams]);
+
+  const gunfightStatsByPlayer = useMemo(
+    () =>
+      new Map(
+        (analytics?.gunfights?.players ?? []).map((gp) => [
+          gp.playerId,
+          {
+            shotsHit: gp.shotsHit,
+            headshotPct: gp.headshotPct,
+            avgBulletsToKill: gp.avgBulletsToKill ?? 0,
+            avgTtkMs: gp.avgTtkMs ?? 0,
+            kills: gp.kills,
+            deaths: gp.deaths,
+          },
+        ]),
+      ),
+    [analytics?.gunfights?.players],
   );
 
   const killEvents = useMemo(
@@ -289,9 +496,68 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   }, [utilityAnalysis, stuffFilter]);
 
   if (loading) {
+    const stageRows = [
+      { key: "detail", label: "Decoding replay telemetry", status: loadStages.detail },
+      { key: "map", label: "Loading map geometry & calibration", status: loadStages.map },
+      { key: "analytics", label: "Computing gunfights, spawns & debrief", status: loadStages.analytics },
+    ] as const;
+
     return (
-      <div className="rounded-lg border border-white/10 bg-[#12161d] p-8 text-center text-sm text-slate-400">
-        Loading replay telemetry...
+      <div className="space-y-4" aria-busy="true" aria-label="Loading replay telemetry">
+        <div className="flex items-center justify-between rounded-lg border border-white/10 bg-[#12161d] px-4 py-3">
+          <div className="flex items-center gap-3">
+            <SkeletonBlock className="h-7 w-20" />
+            <div className="space-y-1.5">
+              <SkeletonBlock className="h-4 w-48" />
+              <SkeletonBlock className="h-3 w-32" />
+            </div>
+          </div>
+          <SkeletonBlock className="h-7 w-44" />
+        </div>
+
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+          <div className="xl:col-span-8 rounded-lg border border-white/10 bg-[#12161d] p-6 min-h-[420px] flex items-center justify-center">
+            <div className="w-full max-w-sm rounded-xl border border-white/10 bg-[#0b0d11] p-5 space-y-3 shadow-xl">
+              <div className="flex items-center gap-2.5 text-sm font-semibold text-slate-100">
+                <Loader2 className="w-4 h-4 text-teal-400 animate-spin" />
+                Loading Replay Telemetry
+              </div>
+              <div className="space-y-2 text-xs">
+                {stageRows.map((st) => (
+                  <div
+                    key={st.key}
+                    className="flex items-center justify-between rounded border border-white/5 bg-[#12161d] px-3 py-2"
+                  >
+                    <span className={st.status === "done" ? "text-slate-200" : "text-slate-400"}>
+                      {st.label}
+                    </span>
+                    {st.status === "done" ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                    ) : st.status === "loading" ? (
+                      <Loader2 className="w-3.5 h-3.5 text-teal-400 animate-spin shrink-0" />
+                    ) : (
+                      <span className="text-[10px] font-mono text-slate-500">Queued</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="xl:col-span-4 rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-3">
+            <div className="grid grid-cols-5 gap-1">
+              <SkeletonBlock className="h-7 w-full" />
+              <SkeletonBlock className="h-7 w-full" />
+              <SkeletonBlock className="h-7 w-full" />
+              <SkeletonBlock className="h-7 w-full" />
+              <SkeletonBlock className="h-7 w-full" />
+            </div>
+            <SkeletonBlock className="h-12 w-full" />
+            <SkeletonBlock className="h-12 w-full" />
+            <SkeletonBlock className="h-12 w-full" />
+            <SkeletonBlock className="h-12 w-full" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -315,9 +581,29 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   }
 
   const { replay, summary, povs } = detail;
+  const povFallbackTeam =
+    replay.players.find((p) => !p.isSpectator && (replay.meta.povPlayerIds.includes(p.id) || p.isPov))
+      ?.team ?? 0;
+  const usTeam: TeamId = summary.focusTeam ?? povFallbackTeam;
+  const oppTeam: TeamId = usTeam === 0 ? 1 : 0;
+  const switcherReplays = [
+    summary,
+    ...libraryReplays.filter((r) => r.id !== summary.id),
+  ].sort((a, b) => (b.recordedAt ?? 0) - (a.recordedAt ?? 0));
 
   return (
     <div className="space-y-4">
+      <OperationProgressModal
+        open={busyMerge}
+        title="Merging Secondary POV"
+        subtitle="Synchronizing multi-POV trajectories and re-evaluating match analytics..."
+        cancellable
+        onCancel={() => {
+          mergeAbortRef.current?.abort();
+          mergeAbortRef.current = null;
+          setBusyMerge(false);
+        }}
+      />
       {/* Quiet Top Bar + [2D Replay | Match Analysis] Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#12161d] px-4 py-2.5">
         <div className="flex items-center gap-3">
@@ -349,8 +635,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 </span>
               ) : null}
               <span className="font-mono text-xs tabular-nums text-slate-400">
-                <span className="text-teal-400 font-semibold">{replay.meta.finalScore[0]}</span>–
-                <span className="text-rose-400 font-semibold">{replay.meta.finalScore[1]}</span>
+                <span className="text-teal-400 font-semibold">{replay.meta.finalScore[usTeam]}</span>–
+                <span className="text-rose-400 font-semibold">{replay.meta.finalScore[oppTeam]}</span>
               </span>
               {povs.length > 0 && (
                 <span className="px-1.5 py-0.5 rounded bg-teal-500/15 text-[10px] font-mono text-teal-300">
@@ -370,9 +656,43 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               · {replay.players.filter((p) => !p.isSpectator).length} players
             </div>
           </div>
+          {onSelectReplay && switcherReplays.length > 0 && (
+            <select
+              aria-label="Switch match"
+              value={replayId}
+              onChange={(e) => {
+                if (e.target.value && e.target.value !== replayId) {
+                  onSelectReplay(e.target.value);
+                }
+              }}
+              className="no-print rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1.5 text-xs text-slate-200 max-w-[270px]"
+              title="Switch directly to another match"
+            >
+              {switcherReplays.map((r) => {
+                const rPov = r.players?.find(
+                  (p) => !p.isSpectator && (r.povPlayerIds?.includes(p.id) || p.isPov),
+                )?.team ?? 0;
+                const rUs = r.focusTeam ?? rPov;
+                const rOpp = rUs === 0 ? 1 : 0;
+                const sU = r.finalScore[rUs] ?? 0;
+                const sO = r.finalScore[rOpp] ?? 0;
+                const dt = r.recordedAt
+                  ? new Date(r.recordedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+                  : "";
+                return (
+                  <option key={r.id} value={r.id}>
+                    {getTacticalMapById(r.mapId)?.displayName ?? r.mapName} · {formatModeLabel(r.mode)} · {sU}–{sO}
+                    {r.roomType ? ` (${r.roomType}${dt ? ` · ${dt}` : ""})` : dt ? ` (${dt})` : ""}
+                  </option>
+                );
+              })}
+            </select>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3 no-print">
+          {analyticsLoading && <UpdatingBadge label="Hydrating analytics..." />}
+          {busyGhost && <UpdatingBadge label="Loading ghost..." />}
           {/* Segmented View Toggle */}
           <div className="flex items-center rounded-md border border-white/10 bg-[#0b0d11] p-0.5 text-xs">
             <button
@@ -420,6 +740,26 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   ))}
               </select>
             </div>
+          )}
+
+          {viewMode === "replay" && (
+            <button
+              type="button"
+              data-testid="toggle-inspector-drawer"
+              onClick={() => setInspectorOpen((o) => !o)}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                inspectorOpen
+                  ? "border-teal-500/60 bg-teal-500/15 text-teal-200"
+                  : "border-white/10 bg-[#0b0d11] text-slate-200 hover:border-white/25"
+              }`}
+            >
+              {inspectorOpen ? (
+                <PanelRightClose className="w-3.5 h-3.5 text-teal-400" />
+              ) : (
+                <PanelRightOpen className="w-3.5 h-3.5 text-teal-400" />
+              )}
+              Inspector
+            </button>
           )}
         </div>
       </div>
@@ -489,11 +829,33 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
         </div>
       )}
 
-      {/* VIEW 1: 2D REPLAY VIEWER + 5-TAB INSPECTOR */}
+      {/* VIEW 1: FULL-WIDTH BROADCAST HUD + COLLAPSIBLE INSPECTOR DRAWER */}
       {viewMode === "replay" && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-          <div className="xl:col-span-8">
-            <ReplayCanvas
+        <div className="relative space-y-2.5">
+          {liveBroadcastHud && broadcastIndex && (
+            <BroadcastTopBar
+              snapshots={broadcastSnapshots}
+              orderedPlayers={orderedBroadcastPlayers}
+              liveHud={liveBroadcastHud}
+              timeMs={timeMs}
+              liveStartMs={replay.meta.liveStartMs ?? 0}
+              targetScore={broadcastIndex.matchTargetScore}
+              modeLabel={formatModeLabel(replay.meta.mode)}
+              swapTeams={swapTeams}
+              selectedPlayerId={selectedPlayerId}
+              onSelectPlayer={(pid) => setSelectedPlayerId(pid)}
+            />
+          )}
+
+          <div
+            className={
+              inspectorOpen
+                ? "grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_390px] xl:grid-cols-[minmax(0,1fr)_430px] gap-3 items-start"
+                : "w-full"
+            }
+          >
+            <div className="min-w-0 w-full">
+              <ReplayCanvas
               replay={replay}
               ghostReplay={ghostReplay}
               calibration={calibration}
@@ -503,8 +865,21 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               utilityEvents={utilityAnalysis?.events}
               timeMs={timeMs}
               onTimeChange={setTimeMs}
+              focusTeam={usTeam}
               focusedPlayerId={followedPlayerId}
               onFocusPlayerChange={setFollowedPlayerId}
+              selectedPlayerId={selectedPlayerId}
+              selectedDisplaySlot={
+                selectedPlayerId
+                  ? orderedBroadcastPlayers.slotByPlayerId.get(selectedPlayerId)
+                  : undefined
+              }
+              onSelectPlayer={setSelectedPlayerId}
+              broadcastSnapshots={broadcastSnapshots}
+              hideInternalScoreboard={Boolean(liveBroadcastHud && broadcastIndex)}
+              swapTeams={swapTeams}
+              onSwapTeamsChange={setSwapTeams}
+              gunfightStatsByPlayer={gunfightStatsByPlayer}
               onCreateAnnotation={handleCreateAnnotation}
               onDeleteAnnotation={handleDeleteAnnotation}
               onCalibrationSaved={(cal, imgUrl) => {
@@ -528,44 +903,68 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                       {mapControlOpen ? "▼" : "▶"} Map Control
                     </span>
                     <span className="text-teal-400 font-semibold tabular-nums">
-                      Us {analytics.mapControl.teamSharePct[0]}%
+                      Us {analytics.mapControl.teamSharePct[usTeam]}%
                     </span>
                     <span className="text-slate-500">vs</span>
                     <span className="text-rose-400 font-semibold tabular-nums">
-                      Opp {analytics.mapControl.teamSharePct[1]}%
+                      Opp {analytics.mapControl.teamSharePct[oppTeam]}%
                     </span>
                   </div>
                   <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-                    &gt;50% Hold: {Math.round(analytics.mapControl.majorityHoldMs[0] / 1000)}s vs {Math.round(analytics.mapControl.majorityHoldMs[1] / 1000)}s
+                    &gt;50% Hold: {Math.round(analytics.mapControl.majorityHoldMs[usTeam] / 1000)}s vs {Math.round(analytics.mapControl.majorityHoldMs[oppTeam] / 1000)}s
                   </span>
                 </button>
                 {mapControlOpen && (
                   <div className="px-3.5 pb-3 pt-1 border-t border-white/10 grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                    {analytics.mapControl.thirds.map((th) => (
-                      <div key={th.zone} className="rounded border border-white/10 bg-[#0b0d11] p-2.5 space-y-1 font-mono">
-                        <div className="flex justify-between text-[11px]">
-                          <span className="text-slate-300 font-sans font-medium">{th.label}</span>
-                          <span className="text-slate-400">
-                            <span className="text-teal-400">{th.team0ControlPct}%</span> / <span className="text-rose-400">{th.team1ControlPct}%</span>
-                          </span>
+                    {analytics.mapControl.thirds.map((th) => {
+                      const usPct = usTeam === 0 ? th.team0ControlPct : th.team1ControlPct;
+                      const oppPct = usTeam === 0 ? th.team1ControlPct : th.team0ControlPct;
+                      const usAlive = usTeam === 0 ? th.team0AvgAlive : th.team1AvgAlive;
+                      const oppAlive = usTeam === 0 ? th.team1AvgAlive : th.team0AvgAlive;
+                      return (
+                        <div key={th.zone} className="rounded border border-white/10 bg-[#0b0d11] p-2.5 space-y-1 font-mono">
+                          <div className="flex justify-between text-[11px]">
+                            <span className="text-slate-300 font-sans font-medium">{th.label}</span>
+                            <span className="text-slate-400">
+                              <span className="text-teal-400">{usPct}%</span> / <span className="text-rose-400">{oppPct}%</span>
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full rounded bg-slate-800 overflow-hidden flex">
+                            <div className="bg-teal-400" style={{ width: `${usPct}%` }} />
+                            <div className="bg-rose-400" style={{ width: `${oppPct}%` }} />
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            Avg alive: {usAlive} vs {oppAlive}
+                          </div>
                         </div>
-                        <div className="h-1.5 w-full rounded bg-slate-800 overflow-hidden flex">
-                          <div className="bg-teal-400" style={{ width: `${th.team0ControlPct}%` }} />
-                          <div className="bg-rose-400" style={{ width: `${th.team1ControlPct}%` }} />
-                        </div>
-                        <div className="text-[10px] text-slate-500">
-                          Avg alive: {th.team0AvgAlive} vs {th.team1AvgAlive}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
             )}
           </div>
 
-          <div className="xl:col-span-4 rounded-lg border border-white/10 bg-[#12161d] overflow-hidden flex flex-col max-h-[790px]">
-            <div className="grid grid-cols-5 border-b border-white/10 bg-[#0b0d11] text-[11px] font-medium">
+          {/* Expanded Side-by-Side Inspector Panel (visible alongside 2D Replay view) */}
+          {inspectorOpen && (
+            <aside
+              data-testid="replay-inspector-drawer"
+              className="w-full rounded-lg border border-white/15 bg-[#12161d] overflow-hidden flex flex-col h-[clamp(480px,calc(100vh-205px),760px)] shadow-xl"
+            >
+              <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/10 bg-[#0b0d11]">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                  Match Inspector
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setInspectorOpen(false)}
+                  aria-label="Close inspector drawer"
+                  className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/5"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-6 border-b border-white/10 bg-[#0b0d11] text-[11px] font-medium">
               {(
                 [
                   ["players", "Players", Users],
@@ -573,6 +972,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   ["zones", "Zones", Shield],
                   ["stuff", "Stuff", Flame],
                   ["notes", "Notes", FileText],
+                  ["forensics", "Bin", Cpu],
                 ] as const
               ).map(([tabId, label, Icon]) => (
                 <button
@@ -595,13 +995,14 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               {/* TAB 1: PLAYERS */}
               {activeTab === "players" && (
                 <div className="space-y-4">
-                  {([0, 1] as const).map((team) => {
+                  {([usTeam, oppTeam] as const).map((team) => {
+                    const isUs = team === usTeam;
                     const teamPlayers = replay.players.filter((p) => !p.isSpectator && p.team === team);
                     return (
                       <div key={team} className="space-y-1.5">
                         <div className="flex items-center justify-between text-[11px] font-medium px-1">
-                          <span className={team === 0 ? "text-teal-400" : "text-rose-400"}>
-                            {team === 0 ? "Us" : "Opponent"} ({replay.meta.finalScore[team]})
+                          <span className={isUs ? "text-teal-400" : "text-rose-400"}>
+                            {isUs ? "Us" : "Opponent"} ({replay.meta.finalScore[team]})
                           </span>
                           <span className="text-slate-500 font-mono">K / D / ADR</span>
                         </div>
@@ -613,7 +1014,10 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                               <button
                                 key={p.id}
                                 type="button"
-                                onClick={() => setFollowedPlayerId((prev) => (prev === p.id ? null : p.id))}
+                                onClick={() => {
+                                  setSelectedPlayerId(p.id);
+                                  setFollowedPlayerId((prev) => (prev === p.id ? null : p.id));
+                                }}
                                 title="Click to follow player camera in 2D replay"
                                 className={`w-full text-left px-2.5 py-2 flex items-center justify-between gap-2 transition-colors ${
                                   isFocused ? "bg-amber-500/10" : "hover:bg-white/[0.03]"
@@ -623,7 +1027,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                                   <div className="flex items-center gap-1.5">
                                     <span
                                       className={`w-2 h-2 rounded-full shrink-0 ${
-                                        team === 0 ? "bg-teal-400" : "bg-rose-400"
+                                        isUs ? "bg-teal-400" : "bg-rose-400"
                                       }`}
                                     />
                                     <span className="font-medium text-slate-100 truncate">{p.ign}</span>
@@ -646,6 +1050,40 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                                       · {gf?.trades ?? 0}T / {gf?.untradedIsolatedDeaths ?? 0}U
                                     </span>
                                   </div>
+                                  {(p.profile?.deviceModel ||
+                                    (p.profile?.accountBind && p.profile.accountBind !== "none") ||
+                                    p.movement) && (
+                                    <div className="text-[10px] text-slate-400 pl-3.5 mt-0.5 flex flex-wrap items-center gap-1 font-mono">
+                                      {p.profile?.accountBind && p.profile.accountBind !== "none" && (
+                                        <span className="px-1 rounded bg-white/10 text-[9px] uppercase text-slate-300">
+                                          {p.profile.accountBind === "facebook"
+                                            ? "FB"
+                                            : p.profile.accountBind === "garena"
+                                              ? "Garena"
+                                              : "Linked"}
+                                        </span>
+                                      )}
+                                      {p.profile?.deviceModel && (
+                                        <span className="text-slate-400 truncate max-w-[115px]">
+                                          {p.profile.deviceModel}
+                                        </span>
+                                      )}
+                                      {p.profile?.minPingMs !== undefined && (
+                                        <span className="text-teal-300/90">{p.profile.minPingMs}ms</span>
+                                      )}
+                                      {p.movement && (
+                                        <span className="text-slate-500">
+                                          {p.movement.slides}S/{p.movement.jumps}J
+                                        </span>
+                                      )}
+                                      {gf?.avgTtkMs !== null && gf?.avgTtkMs !== undefined && (
+                                        <span className="text-amber-300/90">
+                                          {Math.round(gf.avgTtkMs)}ms TTK
+                                          {gf.avgBulletsToKill ? ` · ${gf.avgBulletsToKill}B` : ""}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                                 <div className="text-right font-mono tabular-nums shrink-0">
                                   <div className="text-slate-200">
@@ -678,27 +1116,56 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                     const wName = ev.weaponId ? lookupWeapon(ev.weaponId).name : null;
                     const vHeld = (ev.data as { victimHeldWeaponId?: number } | undefined)?.victimHeldWeaponId;
                     const vMelee = vHeld ? lookupWeapon(vHeld).category === "Melee" : false;
+                    const gfLog = (analytics?.gunfights?.gunfightLogs ?? []).find(
+                      (g) =>
+                        g.tMs === ev.tMs &&
+                        g.killerId === ev.actorId &&
+                        g.victimId === ev.targetId,
+                    );
                     return (
                       <button
                         key={`${ev.tMs}-${idx}`}
                         type="button"
                         onClick={() => setTimeMs(Math.max(0, ev.tMs - 800))}
-                        className="w-full flex items-center justify-between rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1.5 hover:border-teal-500/50 text-left"
+                        className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1.5 hover:border-teal-500/50 text-left space-y-1"
                       >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
-                            {formatClockMs(ev.tMs)}
-                          </span>
-                          <span className={`truncate font-medium ${killer?.team === 1 ? "text-rose-400" : "text-teal-400"}`}>
-                            {killer?.ign ?? "?"}
-                          </span>
-                          <span className="text-slate-500">›</span>
-                          <span className={`truncate font-medium ${victim?.team === 1 ? "text-rose-400" : "text-teal-400"}`}>
-                            {victim?.ign ?? "?"}
-                          </span>
-                          {wName && <span className="text-[10px] font-mono text-slate-400 truncate">({wName})</span>}
-                          {vMelee && <span className="text-[10px] font-mono text-amber-300">no gun</span>}
+                        <div className="flex items-center justify-between gap-1.5 min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
+                              {formatClockMs(ev.tMs)}
+                            </span>
+                            <span className={`truncate font-medium ${killer?.team === 1 ? "text-rose-400" : "text-teal-400"}`}>
+                              {killer?.ign ?? "?"}
+                            </span>
+                            <span className="text-slate-500">›</span>
+                            <span className={`truncate font-medium ${victim?.team === 1 ? "text-rose-400" : "text-teal-400"}`}>
+                              {victim?.ign ?? "?"}
+                            </span>
+                            {wName && <span className="text-[10px] font-mono text-slate-400 truncate">({wName})</span>}
+                            {vMelee && <span className="text-[10px] font-mono text-amber-300">no gun</span>}
+                          </div>
                         </div>
+                        {gfLog && (
+                          <div className="flex flex-wrap items-center gap-1.5 pl-10 text-[10px] font-mono text-slate-400">
+                            {gfLog.bulletsHit > 0 && (
+                              <span className="text-slate-300">{gfLog.bulletsHit}B hit</span>
+                            )}
+                            {gfLog.headshots > 0 && (
+                              <span className="px-1 rounded bg-amber-500/20 text-amber-300">
+                                {gfLog.headshots} HS
+                              </span>
+                            )}
+                            {gfLog.ttkMs !== null && (
+                              <span className="text-teal-300">{Math.round(gfLog.ttkMs)}ms</span>
+                            )}
+                            {gfLog.distanceM !== null && (
+                              <span>{gfLog.distanceM.toFixed(1)}m</span>
+                            )}
+                            {gfLog.killerStance && gfLog.killerStance !== "stand" && (
+                              <span className="uppercase text-sky-300">{gfLog.killerStance}</span>
+                            )}
+                          </div>
+                        )}
                       </button>
                     );
                   })}
@@ -801,8 +1268,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                       <div className="grid grid-cols-2 gap-2">
                         {utilityAnalysis.teams.map((t) => (
                           <div key={t.team} className="rounded border border-white/10 bg-[#0b0d11] p-2 font-mono">
-                            <div className={`text-[11px] font-semibold ${t.team === 0 ? "text-teal-400" : "text-rose-400"}`}>
-                              {t.team === 0 ? "Us" : "Opponent"} · {t.pressurePct}% eff
+                            <div className={`text-[11px] font-semibold ${t.team === usTeam ? "text-teal-400" : "text-rose-400"}`}>
+                              {t.team === usTeam ? "Us" : "Opponent"} · {t.pressurePct}% eff
                             </div>
                             <div className="text-[10px] text-slate-400 tabular-nums mt-0.5">
                               {t.direct}✓ · {t.pressure}~ · {t.wasted}✗ · {t.trophyIntercepts} Trophy
@@ -810,6 +1277,34 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                           </div>
                         ))}
                       </div>
+
+                      {utilityAnalysis.players.length > 0 && (
+                        <div className="rounded border border-white/10 bg-[#0b0d11] p-2 space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-200">
+                            <span>Prop Summary (Util · Op · Streaks)</span>
+                            <span className="font-mono text-[10px] text-slate-400">L+T+🛡 / Op / SS</span>
+                          </div>
+                          <div className="space-y-1 max-h-40 overflow-y-auto pr-1 font-mono text-[10px] tabular-nums">
+                            {[...utilityAnalysis.players]
+                              .sort(
+                                (a, b) =>
+                                  (b.propScore ?? 0) - (a.propScore ?? 0) ||
+                                  (b.lethalTacticalTotal ?? b.throwsTotal) - (a.lethalTacticalTotal ?? a.throwsTotal),
+                              )
+                              .map((ps) => (
+                                <div key={ps.playerId} className="flex items-center justify-between gap-2 text-slate-300">
+                                  <span className={`font-sans truncate ${ps.team === usTeam ? "text-teal-300" : "text-rose-300"}`}>
+                                    {ps.ign}
+                                  </span>
+                                  <span className="shrink-0 text-slate-400">
+                                    ×{ps.lethalTacticalTotal ?? ps.lethals + ps.smokes + ps.tacticals + ps.trophies} · Op×
+                                    {ps.operatorActivations ?? ps.operators} · SS×{ps.scorestreaks}
+                                  </span>
+                                </div>
+                              ))}
+                          </div>
+                        </div>
+                      )}
 
                       <div className="flex gap-1 text-[11px]">
                         {(
@@ -944,7 +1439,164 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   </div>
                 </div>
               )}
-            </div>
+
+              {/* TAB 6: BIN FORENSICS */}
+              {activeTab === "forensics" && (
+                <div className="space-y-3" data-testid="bin-forensics-tab">
+                  <div className="text-[11px] font-mono text-slate-400">
+                    Native `.bin` Forensic Telemetry (offline decoded)
+                  </div>
+
+                  {/* Stream & Opcode Census */}
+                  <div className="rounded border border-white/10 bg-[#0b0d11] p-2.5 space-y-1.5 font-mono text-[10px]">
+                    <div className="text-slate-200 font-sans font-semibold text-[11px]">
+                      Stream &amp; Opcode Census
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 text-slate-400">
+                      <div>
+                        Format: <span className="text-slate-200">v{replay.meta.formatVersion} · 20 Hz</span>
+                      </div>
+                      <div>
+                        Ticks: <span className="text-slate-200">{replay.ticks.length}</span>
+                      </div>
+                      {replay.forensics && (
+                        <>
+                          <div>
+                            Chunks: <span className="text-slate-200">{replay.forensics.chunkCount}</span>
+                          </div>
+                          <div>
+                            Packets: <span className="text-slate-200">{replay.forensics.totalSubpackets}</span>
+                          </div>
+                          <div>
+                            0x07 Spawns: <span className="text-teal-300">{replay.forensics.nativeSpawnCount}</span>
+                          </div>
+                          <div>
+                            0x06 Hits: <span className="text-amber-300">{replay.forensics.damageHitCount}</span>
+                          </div>
+                          <div>
+                            0x13 Equip: <span className="text-slate-200">{replay.forensics.equipmentUpdateCount}</span>
+                          </div>
+                          <div>
+                            Header: <span className="text-slate-200">{replay.forensics.headerBytes}B</span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    {replay.forensics?.serverToken && (
+                      <div className="text-slate-500 truncate">
+                        Server: {replay.forensics.serverToken}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Lobby Hardware & Profile Intel */}
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-slate-200">
+                      Lobby Hardware &amp; Account Profiles
+                    </div>
+                    {replay.players
+                      .filter((p) => !p.isSpectator)
+                      .map((p) => {
+                        const prof = p.profile;
+                        const mov = p.movement;
+                        const mastery = prof?.weaponMastery
+                          ? lookupWeapon(prof.weaponMastery.weaponId).name
+                          : null;
+                        return (
+                          <div
+                            key={p.id}
+                            className="rounded border border-white/10 bg-[#0b0d11] p-2 space-y-1 text-[10px]"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span
+                                  className={`font-semibold truncate ${
+                                    p.team === usTeam ? "text-teal-300" : "text-rose-300"
+                                  }`}
+                                >
+                                  {p.ign}
+                                </span>
+                                {prof?.clan && (
+                                  <span className="text-slate-400 font-mono">[{prof.clan}]</span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0 font-mono">
+                                {prof?.accountBind && (
+                                  <span className="px-1 rounded bg-white/10 uppercase text-[9px] text-slate-300">
+                                    {prof.accountBind === "facebook" ? "FB" : prof.accountBind}
+                                  </span>
+                                )}
+                                {prof?.mpRankPoints !== undefined && (
+                                  <span className="text-amber-300">{prof.mpRankPoints} RP</span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="font-mono text-slate-400 flex flex-wrap gap-x-2 gap-y-0.5">
+                              <span>{prof?.deviceModel ?? "Unknown Device"}</span>
+                              {prof?.osVersion && <span>· {prof.osVersion}</span>}
+                              {prof?.gpu && <span>· {prof.gpu}</span>}
+                              {prof?.networkType && <span>· {prof.networkType}</span>}
+                              {prof?.minPingMs !== undefined && (
+                                <span className="text-teal-300">{prof.minPingMs}ms ping</span>
+                              )}
+                            </div>
+                            {(mov || mastery || prof?.level) && (
+                              <div className="font-mono text-slate-500 flex flex-wrap gap-x-2">
+                                {prof?.level && <span>Lv.{prof.level}</span>}
+                                {mastery && (
+                                  <span className="text-slate-300">
+                                    Mastery: {prof?.weaponMastery?.customName || mastery}
+                                  </span>
+                                )}
+                                {mov && (
+                                  <span>
+                                    {mov.slides} SLD · {mov.jumps} JMP · {mov.prones} PRN · {Math.round(mov.distanceM)}m
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </div>
+
+                  {/* Gunsmith Loadout Presets (0x3e) */}
+                  {replay.loadoutPresets && replay.loadoutPresets.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-slate-200">
+                        Gunsmith Loadouts &amp; Attachments ({replay.loadoutPresets.length})
+                      </div>
+                      <div className="space-y-1 max-h-56 overflow-y-auto">
+                        {replay.loadoutPresets.slice(0, 20).map((lp, idx) => {
+                          const owner = playerMap.get(lp.playerId);
+                          const primary = lp.primaryId ? lookupWeapon(lp.primaryId).name : null;
+                          return (
+                            <div
+                              key={`${lp.playerId}-${lp.slot}-${idx}`}
+                              className="rounded border border-white/10 bg-[#0b0d11] px-2 py-1.5 text-[10px] font-mono"
+                            >
+                              <div className="flex justify-between text-slate-200">
+                                <span className="truncate font-sans font-medium">
+                                  {owner?.ign ?? lp.playerId} · #{lp.slot + 1} {lp.name}
+                                </span>
+                                {primary && <span className="text-teal-300">{primary}</span>}
+                              </div>
+                              {lp.attachmentIds.length > 0 && (
+                                <div className="text-slate-500 truncate">
+                                  Attachments: {lp.attachmentIds.join(", ")}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+              </div>
+            </aside>
+          )}
           </div>
         </div>
       )}
@@ -952,7 +1604,20 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
       {/* VIEW 2: FULL-WIDTH MATCH ANALYSIS & DEBRIEF */}
       {viewMode === "analysis" && (
         <div className="space-y-4">
-          {!debrief ? (
+          {analyticsLoading && !debrief ? (
+            <div className="rounded-lg border border-white/10 bg-[#12161d] p-6 space-y-4">
+              <div className="flex items-center gap-2 text-xs font-medium text-teal-300">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Computing post-match debrief &amp; ratings...
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <SkeletonBlock className="h-24 w-full" />
+                <SkeletonBlock className="h-24 w-full" />
+                <SkeletonBlock className="h-24 w-full" />
+              </div>
+              <SkeletonBlock className="h-44 w-full" />
+            </div>
+          ) : !debrief ? (
             <div className="rounded-lg border border-white/10 bg-[#12161d] p-8 text-center text-sm text-slate-400">
               Match debrief analysis unavailable.
             </div>
@@ -1113,6 +1778,98 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 </div>
               </div>
 
+              {utilityAnalysis && (
+                <div className="rounded-lg border border-white/10 bg-[#12161d] overflow-hidden text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-white/10">
+                    <span className="font-semibold text-slate-100 flex items-center gap-2">
+                      <Flame className="w-4 h-4 text-teal-400" />
+                      Post-Game Prop, Utility &amp; Operator Usage
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Decoded from 0x13 equip, 0x0140/0x02 projectiles &amp; 110xx operator sessions
+                    </span>
+                  </div>
+                  {utilityAnalysis.players.length === 0 ? (
+                    <div className="px-4 py-4 text-slate-400 text-center">No per-player prop usage recorded.</div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left">
+                        <thead className="border-b border-white/10 bg-[#0b0d11] text-slate-400">
+                          <tr>
+                            <th className="px-4 py-2 font-medium">Player</th>
+                            <th className="px-4 py-2 text-right font-medium">Prop Score</th>
+                            <th className="px-4 py-2 font-medium">Lethal / Tactical / Trophy</th>
+                            <th className="px-4 py-2 font-medium">Operator Skill</th>
+                            <th className="px-4 py-2 font-medium">Scorestreaks</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/5 font-mono tabular-nums">
+                          {[...utilityAnalysis.players]
+                            .sort(
+                              (a, b) =>
+                                (b.propScore ?? 0) - (a.propScore ?? 0) ||
+                                (b.operatorActivations ?? b.operators) - (a.operatorActivations ?? a.operators),
+                            )
+                            .map((ps) => {
+                              const ltTotal =
+                                ps.lethalTacticalTotal ??
+                                ps.lethals + ps.smokes + ps.tacticals + ps.trophies;
+                              const opActs = ps.operatorActivations ?? ps.operators;
+                              const opKills = ps.operatorKills ?? 0;
+                              const opNames = ps.operatorNames ?? [];
+                              const ssKills = ps.scorestreakKills ?? 0;
+                              const ssNames = ps.scorestreakNames ?? [];
+                              const propScore = ps.propScore ?? 0;
+                              return (
+                                <tr key={ps.playerId} className="hover:bg-white/[0.02]">
+                                  <td className="px-4 py-2">
+                                    <span
+                                      className={`font-sans font-medium ${
+                                        ps.team === usTeam ? "text-teal-300" : "text-rose-300"
+                                      }`}
+                                    >
+                                      {ps.ign}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-2 text-right font-semibold text-white">{propScore}</td>
+                                  <td className="px-4 py-2 text-slate-200">
+                                    <span>×{ltTotal}</span>
+                                    <span className="text-slate-500 text-[11px] ml-2">
+                                      ({ps.lethals}L · {ps.smokes + ps.tacticals}T · {ps.trophies}🛡 · {ps.pressurePct}% eff)
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-2 text-slate-200">
+                                    <span>×{opActs}</span>
+                                    {opKills > 0 && (
+                                      <span className="text-teal-300 text-[11px] ml-1.5">{opKills}K</span>
+                                    )}
+                                    {opNames.length > 0 && (
+                                      <span className="text-slate-400 font-sans text-[11px] ml-2">
+                                        {opNames.join(", ")}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-4 py-2 text-slate-200">
+                                    <span>×{ps.scorestreaks}</span>
+                                    {ssKills > 0 && (
+                                      <span className="text-amber-300 text-[11px] ml-1.5">{ssKills}K</span>
+                                    )}
+                                    {ssNames.length > 0 && (
+                                      <span className="text-slate-400 font-sans text-[11px] ml-2">
+                                        {ssNames.join(", ")}
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Spawn Relay + Why You Died + 5v5 Matrix + Control Rounds */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
                 {analytics?.gunfights?.teams && analytics.gunfights.teams.length > 0 && (
@@ -1237,6 +1994,14 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   </div>
                 )}
               </div>
+
+              {analytics?.coaching && (
+                <CoachingInsightsPanel
+                  coaching={analytics.coaching}
+                  usTeam={usTeam}
+                  onWatchAtTime={watchAtTime}
+                />
+              )}
             </>
           )}
         </div>

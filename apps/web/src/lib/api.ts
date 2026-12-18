@@ -1,5 +1,6 @@
 import type {
   AffineMatrix,
+  CoachingAnalysis,
   ControlAnalysis,
   GunfightAnalysis,
   HardpointAnalysis,
@@ -10,8 +11,12 @@ import type {
   MatchDebrief,
   MatchRatingAnalysis,
   MultiMatchUtilitySummary,
+  ObjectiveMetricKey,
   PixelPoint2D,
+  PlayerProfileAnalysis,
   ScoutingAnalysis,
+  SessionDebriefResult,
+  SmoothWarpAnchor,
   SnDAnalysis,
   SpawnRelayAnalysis,
   SpawnTimingBucket,
@@ -65,6 +70,9 @@ export interface ReplaySummary {
   durationMs: number;
   finalScore: [number, number];
   scrimId: string | null;
+  teamTag?: string | null;
+  focusTeam?: TeamId;
+  focusSource?: "roster" | "player" | "pov";
   notes: string | null;
   povPlayerIds: string[];
   players: ReplayPlayerSummary[];
@@ -90,6 +98,7 @@ export interface ReplayRowMeta {
   scoreTeam0: number;
   scoreTeam1: number;
   scrimId: string | null;
+  teamTag?: string | null;
   notes: string | null;
   createdAt: number;
 }
@@ -114,12 +123,37 @@ export interface ScrimRecord {
   id: string;
   name: string;
   opponent: string | null;
+  teamTag?: string | null;
   playedAt: number | null;
   notes: string | null;
   createdAt: number;
   replayCount?: number;
   wins?: number;
   losses?: number;
+}
+
+export interface TeamRosterRecord {
+  id: string;
+  name: string;
+  anchorPlayerId: string | null;
+  memberIds: string[];
+  isDefault: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface KnownPlayerRecord {
+  id: string;
+  ign: string;
+  allIgns: string[];
+  matchesCount: number;
+  customCount: number;
+  lastSeenAt: number;
+}
+
+export interface PerspectiveSettings {
+  playerId: string | null;
+  rosterId: string | null;
 }
 
 export interface ZoneOverride {
@@ -131,20 +165,76 @@ export interface ZoneOverride {
   depthM: number;
   shape?: "circle" | "rect" | "polygon";
   polygon?: WorldPoint2D[];
+  pixelPolygon?: PixelPoint2D[];
 }
 
 export interface MapCalibrationTransform {
   presetSlug?: string | null;
-  imageStyle?: "tactical" | "ingame" | "blueprint" | "custom" | null;
+  imageStyle?: "tactical" | "ingame" | "blueprint" | "v1" | "v2" | "custom" | null;
   opacity?: number;
   contrast?: number;
   mirrorX?: boolean;
+  mirrorY?: boolean;
+  mirrorReplayX?: boolean;
+  flipReplayY?: boolean;
+  useLocalWarp?: boolean;
+  smoothWarpAnchors?: SmoothWarpAnchor[];
   zoneOverrides?: ZoneOverride[];
+}
+
+export interface PointGeometryShape {
+  id: string;
+  label: string;
+  kind: "hardpoint" | "bomb_site" | "control_zone" | "spawn";
+  shape: "polygon" | "circle" | "rect";
+  polygon: WorldPoint2D[];
+  pixelPolygon?: PixelPoint2D[];
+  center?: WorldPoint2D;
+  pixelCenter?: PixelPoint2D;
+  radiusM?: number;
+  widthM?: number;
+  depthM?: number;
+}
+
+export interface PointPinRecord {
+  label: string;
+  kind: "hardpoint" | "bomb_site" | "control_zone" | "spawn";
+  pixel: PixelPoint2D;
+}
+
+export interface MapPointGeometryRecord {
+  slug: string;
+  shapes: PointGeometryShape[];
+  pins?: PointPinRecord[];
+  fittedMatrix?: AffineMatrix | null;
+  smoothWarpAnchors?: SmoothWarpAnchor[];
+  useLocalWarp?: boolean;
+  externalDrawnFilename?: string | null;
+  notes?: string | null;
+  updatedAt: number;
+}
+
+export interface MapGuideAnchor {
+  label: string;
+  kind: "hardpoint" | "bomb_site" | "control_zone" | "spawn";
+  x: number;
+  z: number;
+  polygon?: Array<[number, number]>;
+}
+
+export interface MapGuideCloud {
+  slug: string;
+  hasTelemetry: boolean;
+  pts: Array<[number, number]>;
+  hills: Array<{ label: string; x: number; z: number; polygon?: Array<[number, number]> }>;
+  plants: Array<{ site: string; x: number; z: number }>;
+  spawns: Array<{ team: string; x: number; z: number }>;
+  anchors?: MapGuideAnchor[];
 }
 
 export interface MapCalibrationRecord {
   mapId: string;
-  mode: "svg" | "local_image" | "blueprint" | "tactical" | "ingame";
+  mode: "svg" | "local_image" | "blueprint" | "tactical" | "ingame" | "v1" | "v2";
   worldToPixel: AffineMatrix;
   reflectZ: boolean;
   p1: PixelPoint2D | null;
@@ -240,6 +330,7 @@ export interface ReplayAnalyticsResponse {
   mode: GameMode;
   roomType?: "custom" | "ranked" | "training";
   gunfights: GunfightAnalysis;
+  coaching?: CoachingAnalysis;
   mapControl?: MapControlAnalysis;
   spawnRelay?: SpawnRelayAnalysis;
   rating?: MatchRatingAnalysis;
@@ -355,36 +446,56 @@ function buildQuery(params: Record<string, string | number | boolean | undefined
 
 export async function fetchReplays(params?: {
   scrimId?: string;
+  teamTag?: string;
   mode?: GameMode;
   roomType?: "custom" | "ranked" | "training" | "all";
   mapId?: number;
   includeTraining?: boolean;
+  signal?: AbortSignal;
 }): Promise<{ replays: ReplaySummary[] }> {
   const q = buildQuery({
     scrimId: params?.scrimId,
+    teamTag: params?.teamTag,
     mode: params?.mode,
     roomType: params?.roomType,
     mapId: params?.mapId,
     includeTraining: params?.includeTraining,
   });
-  return requestJson(`/api/replays${q}`);
+  return requestJson(`/api/replays${q}`, params?.signal ? { signal: params.signal } : undefined);
 }
 
-export async function fetchReplayDetail(id: string): Promise<ReplayDetailResponse> {
-  return requestJson(`/api/replays/${encodeURIComponent(id)}`);
+export async function fetchReplayDetail(
+  id: string,
+  opts?: { signal?: AbortSignal },
+): Promise<ReplayDetailResponse> {
+  return requestJson(
+    `/api/replays/${encodeURIComponent(id)}`,
+    opts?.signal ? { signal: opts.signal } : undefined,
+  );
+}
+
+export interface BulkUploadResponse {
+  total: number;
+  imported: number;
+  duplicates: number;
+  errors: Array<{ file: string; error: string }>;
+  replays: ReplaySummary[];
 }
 
 export async function uploadReplayFile(
   file: File,
   opts?: {
     scrimId?: string | null;
+    teamTag?: string | null;
     region?: ReplayRegion;
     packageName?: string;
     notes?: string;
+    signal?: AbortSignal;
   },
 ): Promise<{ duplicate: boolean; id: string; summary: ReplaySummary; replay?: MatchReplayV1 }> {
   const form = new FormData();
   if (opts?.scrimId) form.append("scrimId", opts.scrimId);
+  if (opts?.teamTag) form.append("teamTag", opts.teamTag);
   if (opts?.region) form.append("region", opts.region);
   if (opts?.packageName) form.append("packageName", opts.packageName);
   if (opts?.notes) form.append("notes", opts.notes);
@@ -392,18 +503,98 @@ export async function uploadReplayFile(
   return requestJson("/api/replays/upload", {
     method: "POST",
     body: form,
+    signal: opts?.signal,
   });
+}
+
+export async function uploadReplayFilesBulk(
+  files: File[],
+  opts?: {
+    scrimId?: string | null;
+    teamTag?: string | null;
+    region?: ReplayRegion;
+    packageName?: string;
+    notes?: string;
+    signal?: AbortSignal;
+    onProgress?: (processed: number, total: number) => void;
+  },
+): Promise<BulkUploadResponse> {
+  const MAX_BATCH_FILES = 10;
+  const MAX_BATCH_BYTES = 45 * 1024 * 1024;
+
+  const batches: File[][] = [];
+  let current: File[] = [];
+  let currentBytes = 0;
+
+  for (const file of files) {
+    if (
+      current.length > 0 &&
+      (current.length >= MAX_BATCH_FILES || currentBytes + file.size > MAX_BATCH_BYTES)
+    ) {
+      batches.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(file);
+    currentBytes += file.size;
+  }
+  if (current.length > 0) {
+    batches.push(current);
+  }
+
+  let imported = 0;
+  let duplicates = 0;
+  const replays: ReplaySummary[] = [];
+  const errors: Array<{ file: string; error: string }> = [];
+  let processed = 0;
+
+  for (const batch of batches) {
+    if (opts?.signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    const form = new FormData();
+    if (opts?.scrimId) form.append("scrimId", opts.scrimId);
+    if (opts?.teamTag) form.append("teamTag", opts.teamTag);
+    if (opts?.region) form.append("region", opts.region);
+    if (opts?.packageName) form.append("packageName", opts.packageName);
+    if (opts?.notes) form.append("notes", opts.notes);
+    for (const file of batch) {
+      form.append("file", file, file.name);
+    }
+
+    const res = await requestJson<BulkUploadResponse>("/api/replays/upload-bulk", {
+      method: "POST",
+      body: form,
+      signal: opts?.signal,
+    });
+    imported += res.imported;
+    duplicates += res.duplicates;
+    replays.push(...res.replays);
+    errors.push(...res.errors);
+    processed += batch.length;
+    opts?.onProgress?.(processed, files.length);
+  }
+
+  return {
+    total: files.length,
+    imported,
+    duplicates,
+    errors,
+    replays,
+  };
 }
 
 export async function mergeReplayPov(
   primaryReplayId: string,
   input: { secondaryReplayId: string } | { file: File; region?: ReplayRegion },
+  opts?: { signal?: AbortSignal },
 ): Promise<{ id: string; replay: MatchReplayV1; summary: ReplaySummary; povs: ReplayPovRecord[] }> {
   if ("secondaryReplayId" in input) {
     return requestJson(`/api/replays/${encodeURIComponent(primaryReplayId)}/merge-pov`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ secondaryReplayId: input.secondaryReplayId }),
+      signal: opts?.signal,
     });
   }
   const form = new FormData();
@@ -412,12 +603,13 @@ export async function mergeReplayPov(
   return requestJson(`/api/replays/${encodeURIComponent(primaryReplayId)}/merge-pov`, {
     method: "POST",
     body: form,
+    signal: opts?.signal,
   });
 }
 
 export async function patchReplay(
   id: string,
-  patch: { scrimId?: string | null; mapName?: string; notes?: string | null },
+  patch: { scrimId?: string | null; teamTag?: string | null; mapName?: string; notes?: string | null },
 ): Promise<{ metaRow: ReplayRowMeta; summary: ReplaySummary }> {
   return requestJson(`/api/replays/${encodeURIComponent(id)}`, {
     method: "PATCH",
@@ -432,27 +624,109 @@ export async function deleteReplay(id: string): Promise<{ deleted: boolean; id: 
   });
 }
 
-export async function exportBundle(): Promise<ExportBundleV1> {
-  return requestJson("/api/replays/export");
+export async function exportBundle(opts?: { signal?: AbortSignal }): Promise<ExportBundleV1> {
+  return requestJson("/api/replays/export", opts?.signal ? { signal: opts.signal } : undefined);
 }
 
 export async function importBundle(
   bundle: ExportBundleV1,
+  opts?: { signal?: AbortSignal },
 ): Promise<{ ok: boolean; imported: Record<string, number> }> {
   return requestJson("/api/replays/import", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(bundle),
+    signal: opts?.signal,
   });
 }
 
-export async function fetchScrims(): Promise<{ scrims: ScrimRecord[] }> {
-  return requestJson("/api/scrims");
+export async function fetchTeams(opts?: { signal?: AbortSignal }): Promise<{
+  teams: string[];
+  rosters?: TeamRosterRecord[];
+  perspective?: PerspectiveSettings;
+}> {
+  return requestJson("/api/teams", opts?.signal ? { signal: opts.signal } : undefined);
+}
+
+export async function fetchKnownPlayers(opts?: {
+  signal?: AbortSignal;
+}): Promise<{ players: KnownPlayerRecord[] }> {
+  return requestJson("/api/players", opts?.signal ? { signal: opts.signal } : undefined);
+}
+
+export async function fetchRosters(opts?: {
+  signal?: AbortSignal;
+}): Promise<{ rosters: TeamRosterRecord[]; perspective: PerspectiveSettings }> {
+  return requestJson("/api/rosters", opts?.signal ? { signal: opts.signal } : undefined);
+}
+
+export async function createRoster(body: {
+  name: string;
+  anchorPlayerId?: string | null;
+  memberIds: string[];
+  isDefault?: boolean;
+}): Promise<{ roster: TeamRosterRecord }> {
+  return requestJson("/api/rosters", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateRoster(
+  id: string,
+  body: {
+    name?: string;
+    anchorPlayerId?: string | null;
+    memberIds?: string[];
+    isDefault?: boolean;
+  },
+): Promise<{ roster: TeamRosterRecord }> {
+  return requestJson(`/api/rosters/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteRoster(id: string): Promise<{ deleted: boolean; id: string }> {
+  return requestJson(`/api/rosters/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export async function setPerspective(body: {
+  playerId?: string | null;
+  rosterId?: string | null;
+}): Promise<{ perspective: PerspectiveSettings }> {
+  return requestJson("/api/perspective", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateMapDisplayName(
+  mapId: number,
+  displayName: string | null,
+): Promise<{ mapId: number; displayName: string }> {
+  return requestJson(`/api/maps/${mapId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ displayName }),
+  });
+}
+
+export async function fetchScrims(opts?: {
+  teamTag?: string;
+  signal?: AbortSignal;
+}): Promise<{ scrims: ScrimRecord[] }> {
+  const q = buildQuery({ teamTag: opts?.teamTag });
+  return requestJson(`/api/scrims${q}`, opts?.signal ? { signal: opts.signal } : undefined);
 }
 
 export async function createScrim(body: {
   name: string;
   opponent?: string | null;
+  teamTag?: string | null;
   playedAt?: number | null;
   notes?: string | null;
 }): Promise<{ scrim: ScrimRecord }> {
@@ -468,6 +742,7 @@ export async function updateScrim(
   patch: {
     name?: string;
     opponent?: string | null;
+    teamTag?: string | null;
     playedAt?: number | null;
     notes?: string | null;
   },
@@ -491,10 +766,12 @@ export async function fetchOverviewAnalytics(params?: {
   roomType?: "custom" | "ranked" | "training" | "all";
   opponent?: string;
   scrimId?: string;
+  teamTag?: string;
   from?: string;
   to?: string;
   includeTraining?: boolean;
   includeBots?: boolean;
+  signal?: AbortSignal;
 }): Promise<OverviewAnalyticsResponse> {
   const q = buildQuery({
     mapId: params?.mapId,
@@ -502,50 +779,68 @@ export async function fetchOverviewAnalytics(params?: {
     roomType: params?.roomType,
     opponent: params?.opponent,
     scrimId: params?.scrimId,
+    teamTag: params?.teamTag,
     from: params?.from,
     to: params?.to,
     includeTraining: params?.includeTraining,
     includeBots: params?.includeBots,
   });
-  return requestJson(`/api/analytics/overview${q}`);
+  return requestJson(
+    `/api/analytics/overview${q}`,
+    params?.signal ? { signal: params.signal } : undefined,
+  );
 }
 
 export async function fetchReplayAnalytics(
   id: string,
   includeBots?: boolean,
+  opts?: { signal?: AbortSignal },
 ): Promise<ReplayAnalyticsResponse> {
   const q = buildQuery({ includeBots });
-  return requestJson(`/api/analytics/replay/${encodeURIComponent(id)}${q}`);
+  return requestJson(
+    `/api/analytics/replay/${encodeURIComponent(id)}${q}`,
+    opts?.signal ? { signal: opts.signal } : undefined,
+  );
 }
 
-export async function fetchHeatmap(body: {
-  replayIds?: string[];
-  kind: HeatmapKind;
-  playerIds?: string[];
-  team?: TeamId;
-  roundLabels?: string[];
-  excludeTraining?: boolean;
-  excludeBots?: boolean;
-  epsM?: number;
-  cellSizeM?: number;
-  minPoints?: number;
-}): Promise<HeatmapResult> {
+export async function fetchHeatmap(
+  body: {
+    replayIds?: string[];
+    kind: HeatmapKind;
+    playerIds?: string[];
+    team?: TeamId;
+    roundLabels?: string[];
+    excludeTraining?: boolean;
+    excludeBots?: boolean;
+    epsM?: number;
+    cellSizeM?: number;
+    minPoints?: number;
+  },
+  opts?: { signal?: AbortSignal },
+): Promise<HeatmapResult> {
   return requestJson("/api/analytics/heatmap", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: opts?.signal,
   });
 }
 
-export async function fetchMaps(): Promise<{
+export async function fetchMaps(opts?: { signal?: AbortSignal }): Promise<{
   maps: CatalogMapEntry[];
   calibrations: MapCalibrationRecord[];
 }> {
-  return requestJson("/api/maps");
+  return requestJson("/api/maps", opts?.signal ? { signal: opts.signal } : undefined);
 }
 
-export async function fetchMapDetail(mapId: string | number): Promise<MapDetailResponse> {
-  return requestJson(`/api/maps/${encodeURIComponent(String(mapId))}`);
+export async function fetchMapDetail(
+  mapId: string | number,
+  opts?: { signal?: AbortSignal },
+): Promise<MapDetailResponse> {
+  return requestJson(
+    `/api/maps/${encodeURIComponent(String(mapId))}`,
+    opts?.signal ? { signal: opts.signal } : undefined,
+  );
 }
 
 export async function uploadMapImage(
@@ -570,7 +865,7 @@ export async function uploadMapImage(
 export async function saveMapCalibration(
   mapId: string | number,
   body: {
-    mode: "svg" | "local_image" | "blueprint" | "tactical" | "ingame";
+    mode: "svg" | "local_image" | "blueprint" | "tactical" | "ingame" | "v1" | "v2";
     worldToPixel?: AffineMatrix;
     reflectZ?: boolean;
     p1?: PixelPoint2D | null;
@@ -589,10 +884,83 @@ export async function saveMapCalibration(
   });
 }
 
+export async function fetchPointGeometries(opts?: { signal?: AbortSignal }): Promise<{
+  records: Record<string, MapPointGeometryRecord>;
+}> {
+  return requestJson("/api/maps/point-geometry", opts?.signal ? { signal: opts.signal } : undefined);
+}
+
+export async function fetchMapPointGeometry(
+  slug: string,
+  opts?: { signal?: AbortSignal },
+): Promise<{ record: MapPointGeometryRecord }> {
+  return requestJson(
+    `/api/maps/${encodeURIComponent(slug)}/point-geometry`,
+    opts?.signal ? { signal: opts.signal } : undefined,
+  );
+}
+
+export async function saveMapPointGeometry(
+  slug: string,
+  shapes: PointGeometryShape[],
+  opts?: {
+    pins?: PointPinRecord[];
+    notes?: string | null;
+    fittedMatrix?: AffineMatrix | null;
+    smoothWarpAnchors?: SmoothWarpAnchor[];
+    useLocalWarp?: boolean;
+    applyToReplays?: boolean;
+  },
+): Promise<{ record: MapPointGeometryRecord; updatedCalibrations?: number }> {
+  return requestJson(`/api/maps/${encodeURIComponent(slug)}/point-geometry`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      shapes,
+      pins: opts?.pins ?? undefined,
+      notes: opts?.notes ?? null,
+      fittedMatrix: opts?.fittedMatrix ?? undefined,
+      smoothWarpAnchors: opts?.smoothWarpAnchors ?? undefined,
+      useLocalWarp: opts?.useLocalWarp ?? undefined,
+      applyToReplays: opts?.applyToReplays ?? undefined,
+    }),
+  });
+}
+
+export async function uploadExternalDrawnV1(
+  slug: string,
+  file: File,
+): Promise<{ slug: string; imageUrl: string; record: MapPointGeometryRecord }> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  return requestJson(`/api/maps/${encodeURIComponent(slug)}/v1-drawn`, {
+    method: "POST",
+    body: form,
+  });
+}
+
+export async function fetchMapGuideCloud(
+  slug: string,
+  opts?: { signal?: AbortSignal },
+): Promise<MapGuideCloud> {
+  return requestJson(
+    `/api/maps/${encodeURIComponent(slug)}/guide-cloud`,
+    opts?.signal ? { signal: opts.signal } : undefined,
+  );
+}
+
+export function getV1ZipExportUrl(): string {
+  return "/api/maps/v1/export.zip";
+}
+
 export async function fetchAnnotations(
   replayId: string,
+  opts?: { signal?: AbortSignal },
 ): Promise<{ replayId: string; annotations: AnnotationRecord[] }> {
-  return requestJson(`/api/annotations/${encodeURIComponent(replayId)}`);
+  return requestJson(
+    `/api/annotations/${encodeURIComponent(replayId)}`,
+    opts?.signal ? { signal: opts.signal } : undefined,
+  );
 }
 
 export async function createAnnotation(
@@ -625,50 +993,65 @@ export async function deleteAnnotation(
   );
 }
 
-export async function fetchAdbStatus(): Promise<AdbStatusResponse> {
-  return requestJson("/api/adb/status");
+export async function fetchAdbStatus(opts?: { signal?: AbortSignal }): Promise<AdbStatusResponse> {
+  return requestJson("/api/adb/status", opts?.signal ? { signal: opts.signal } : undefined);
 }
 
-export async function syncAdbReplays(body?: {
-  packageName?: SupportedCodmPackage;
-  serial?: string;
-  scrimId?: string | null;
-}): Promise<AdbSyncResponse> {
+export async function syncAdbReplays(
+  body?: {
+    packageName?: SupportedCodmPackage;
+    serial?: string;
+    scrimId?: string | null;
+  },
+  opts?: { signal?: AbortSignal },
+): Promise<AdbSyncResponse> {
   return requestJson("/api/adb/sync", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? { packageName: DEFAULT_CODM_PACKAGE }),
+    signal: opts?.signal,
   });
 }
 
-export async function fetchDriveStatus(): Promise<DriveStatusResponse> {
-  return requestJson("/api/drive/status");
+export async function fetchDriveStatus(opts?: { signal?: AbortSignal }): Promise<DriveStatusResponse> {
+  return requestJson("/api/drive/status", opts?.signal ? { signal: opts.signal } : undefined);
 }
 
-export async function importLocalDriveSamples(body?: {
-  dir?: string;
-  scrimId?: string | null;
-  region?: ReplayRegion;
-  filenames?: string[];
-}): Promise<DriveImportResponse> {
+export async function importLocalDriveSamples(
+  body?: {
+    dir?: string;
+    scrimId?: string | null;
+    teamTag?: string | null;
+    region?: ReplayRegion;
+    filenames?: string[];
+    recursive?: boolean;
+  },
+  opts?: { signal?: AbortSignal },
+): Promise<DriveImportResponse> {
   return requestJson("/api/drive/import-local", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
+    signal: opts?.signal,
   });
 }
 
-export async function syncRemoteDrive(body?: {
-  folderId?: string;
-  scrimId?: string | null;
-  region?: ReplayRegion;
-  filenames?: string[];
-  limit?: number;
-}): Promise<DriveImportResponse> {
+export async function syncRemoteDrive(
+  body?: {
+    folderId?: string;
+    scrimId?: string | null;
+    teamTag?: string | null;
+    region?: ReplayRegion;
+    filenames?: string[];
+    limit?: number;
+  },
+  opts?: { signal?: AbortSignal },
+): Promise<DriveImportResponse> {
   return requestJson("/api/drive/sync", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
+    signal: opts?.signal,
   });
 }
 
@@ -676,13 +1059,16 @@ export async function syncRemoteDrive(body?: {
 
 export async function fetchReplayDebrief(
   id: string,
-  params?: { focusTeam?: TeamId; includeBots?: boolean },
+  params?: { focusTeam?: TeamId; includeBots?: boolean; signal?: AbortSignal },
 ): Promise<{ id: string; debrief: MatchDebrief }> {
   const q = buildQuery({
     focusTeam: params?.focusTeam,
     includeBots: params?.includeBots,
   });
-  return requestJson(`/api/analytics/debrief/${encodeURIComponent(id)}${q}`);
+  return requestJson(
+    `/api/analytics/debrief/${encodeURIComponent(id)}${q}`,
+    params?.signal ? { signal: params.signal } : undefined,
+  );
 }
 
 export async function fetchReplayDebriefMarkdown(
@@ -700,33 +1086,46 @@ export async function fetchReplayDebriefMarkdown(
 export async function fetchReplayUtility(
   id: string,
   includeBots?: boolean,
+  opts?: { signal?: AbortSignal },
 ): Promise<{ id: string; utility: UtilityAnalysis }> {
   const q = buildQuery({ includeBots });
-  return requestJson(`/api/analytics/utility/${encodeURIComponent(id)}${q}`);
+  return requestJson(
+    `/api/analytics/utility/${encodeURIComponent(id)}${q}`,
+    opts?.signal ? { signal: opts.signal } : undefined,
+  );
 }
 
 export async function fetchUtilityMetaOverview(params?: {
   mapId?: number;
   mode?: GameMode;
   scrimId?: string;
+  teamTag?: string;
   includeBots?: boolean;
+  signal?: AbortSignal;
 }): Promise<MultiMatchUtilitySummary> {
-  const q = buildQuery(params ?? {});
-  return requestJson(`/api/analytics/utility${q}`);
+  const { signal, ...rest } = params ?? {};
+  const q = buildQuery(rest);
+  return requestJson(`/api/analytics/utility${q}`, signal ? { signal } : undefined);
 }
 
-export async function fetchHardpointSpawns(body?: {
-  replayIds?: string[];
-  mapId?: number;
-  hillIndex?: number;
-  timing?: SpawnTimingBucket;
-  team?: TeamId | "all";
-  includeBots?: boolean;
-}): Promise<HardpointSpawnAnalysis> {
+export async function fetchHardpointSpawns(
+  body?: {
+    replayIds?: string[];
+    mapId?: number;
+    hillIndex?: number;
+    timing?: SpawnTimingBucket;
+    team?: TeamId | "all";
+    teamTag?: string;
+    roomType?: "custom" | "ranked" | "training" | "all";
+    includeBots?: boolean;
+  },
+  opts?: { signal?: AbortSignal },
+): Promise<HardpointSpawnAnalysis> {
   return requestJson("/api/analytics/spawns", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
+    signal: opts?.signal,
   });
 }
 
@@ -735,22 +1134,19 @@ export async function fetchScouting(params?: {
   mapId?: number;
   focusTeam?: TeamId;
   focusClanTag?: string;
+  teamTag?: string;
+  roomType?: "custom" | "ranked" | "training" | "all";
   includeBots?: boolean;
+  signal?: AbortSignal;
 }): Promise<ScoutingAnalysis> {
-  const q = buildQuery(params ?? {});
-  return requestJson(`/api/analytics/scouting${q}`);
+  const { signal, ...rest } = params ?? {};
+  const q = buildQuery(rest);
+  return requestJson(`/api/analytics/scouting${q}`, signal ? { signal } : undefined);
 }
 
 // --- v3 Development: Objectives, Playbook Strats & Callouts, Mental Check-in ---
 
-export type ObjectiveMetricKey =
-  | "untraded_isolated_pct"
-  | "utility_pressure_pct"
-  | "no_gun_deaths"
-  | "hp_3rd_arrival_sec"
-  | "snd_first_blood_win_pct"
-  | "match_rating"
-  | "kd";
+export type { ObjectiveMetricKey };
 
 export interface ObjectiveEvaluationPoint {
   replayId: string;
@@ -833,8 +1229,8 @@ export interface MentalDashboardResponse {
   }>;
 }
 
-export async function fetchObjectives(): Promise<{ objectives: EvaluatedObjective[] }> {
-  return requestJson("/api/objectives");
+export async function fetchObjectives(opts?: { signal?: AbortSignal }): Promise<{ objectives: EvaluatedObjective[] }> {
+  return requestJson("/api/objectives", opts?.signal ? { signal: opts.signal } : undefined);
 }
 
 export async function createObjective(body: {
@@ -870,9 +1266,11 @@ export async function deleteObjective(id: string): Promise<{ deleted: boolean; i
 export async function fetchStrats(params?: {
   mapId?: string;
   mode?: string;
+  signal?: AbortSignal;
 }): Promise<{ strats: StratRecord[] }> {
-  const q = buildQuery(params ?? {});
-  return requestJson(`/api/strats${q}`);
+  const { signal, ...rest } = params ?? {};
+  const q = buildQuery(rest);
+  return requestJson(`/api/strats${q}`, signal ? { signal } : undefined);
 }
 
 export async function saveStrat(body: {
@@ -896,9 +1294,12 @@ export async function deleteStrat(id: string): Promise<{ deleted: boolean; id: s
   return requestJson(`/api/strats/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
-export async function fetchCallouts(mapId?: string): Promise<{ callouts: CalloutRecord[] }> {
+export async function fetchCallouts(
+  mapId?: string,
+  opts?: { signal?: AbortSignal },
+): Promise<{ callouts: CalloutRecord[] }> {
   const q = buildQuery({ mapId });
-  return requestJson(`/api/callouts${q}`);
+  return requestJson(`/api/callouts${q}`, opts?.signal ? { signal: opts.signal } : undefined);
 }
 
 export async function createCallout(body: {
@@ -919,8 +1320,8 @@ export async function deleteCallout(id: string): Promise<{ deleted: boolean; id:
   return requestJson(`/api/callouts/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
-export async function fetchMentalDashboard(): Promise<MentalDashboardResponse> {
-  return requestJson("/api/mental");
+export async function fetchMentalDashboard(opts?: { signal?: AbortSignal }): Promise<MentalDashboardResponse> {
+  return requestJson("/api/mental", opts?.signal ? { signal: opts.signal } : undefined);
 }
 
 export async function saveMentalLog(body: {
@@ -940,4 +1341,137 @@ export async function saveMentalLog(body: {
 
 export async function deleteMentalLog(id: string): Promise<{ deleted: boolean; id: string }> {
   return requestJson(`/api/mental/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+// --- v4 GSN Parity: Session Debrief, My Stats & Post-Session Reviews ---
+
+export interface SessionReviewRecord {
+  id: string;
+  sessionKey: string;
+  scrimId: string | null;
+  reviewerName: string;
+  focusPlayerId: string | null;
+  stars: number;
+  comms: number;
+  teamwork: number;
+  mental: number;
+  aim: number;
+  notes: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DebriefSessionItem {
+  sessionKey: string;
+  label: string;
+  date: string;
+  scrimId: string | null;
+  roomType: "custom" | "ranked" | "training";
+  opponent: string | null;
+  mapCount: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  modes: GameMode[];
+  replayIds: string[];
+  latestAt: number;
+}
+
+export interface DebriefSessionResponse {
+  sessionKey: string | null;
+  session: {
+    sessionKey: string;
+    label: string;
+    date: string;
+    scrimId: string | null;
+    roomType: "custom" | "ranked" | "training";
+    opponent: string | null;
+    mapCount: number;
+    latestAt: number;
+  } | null;
+  debrief: SessionDebriefResult;
+  reviews: SessionReviewRecord[];
+}
+
+export interface MyStatsResponse {
+  roomType: "custom" | "ranked" | "training" | "all";
+  profile: PlayerProfileAnalysis;
+}
+
+export async function fetchDebriefSessions(params?: {
+  roomType?: "custom" | "ranked" | "training" | "all";
+  teamTag?: string;
+  rosterId?: string;
+  focusPlayerId?: string;
+  includeTraining?: boolean;
+  signal?: AbortSignal;
+}): Promise<{ sessions: DebriefSessionItem[] }> {
+  const { signal, ...rest } = params ?? {};
+  const q = buildQuery(rest);
+  return requestJson(`/api/analytics/debrief/sessions${q}`, signal ? { signal } : undefined);
+}
+
+export async function fetchSessionDebrief(params?: {
+  sessionKey?: string;
+  roomType?: "custom" | "ranked" | "training" | "all";
+  teamTag?: string;
+  rosterId?: string;
+  focusPlayerId?: string;
+  includeBots?: boolean;
+  signal?: AbortSignal;
+}): Promise<DebriefSessionResponse> {
+  const { signal, ...rest } = params ?? {};
+  const q = buildQuery(rest);
+  return requestJson(`/api/analytics/debrief/session${q}`, signal ? { signal } : undefined);
+}
+
+export async function fetchMyStats(params?: {
+  playerId?: string;
+  roomType?: "custom" | "ranked" | "training" | "all";
+  mapId?: number;
+  mode?: GameMode;
+  teamTag?: string;
+  rosterId?: string;
+  lastN?: number;
+  from?: string;
+  to?: string;
+  progressionMetric?: ObjectiveMetricKey;
+  includeBots?: boolean;
+  signal?: AbortSignal;
+}): Promise<MyStatsResponse> {
+  const { signal, ...rest } = params ?? {};
+  const q = buildQuery(rest);
+  return requestJson(`/api/analytics/my-stats${q}`, signal ? { signal } : undefined);
+}
+
+export async function fetchSessionReviews(
+  sessionKey?: string,
+  opts?: { signal?: AbortSignal },
+): Promise<{ reviews: SessionReviewRecord[] }> {
+  const q = buildQuery({ sessionKey });
+  return requestJson(`/api/reviews${q}`, opts?.signal ? { signal: opts.signal } : undefined);
+}
+
+export async function saveSessionReview(body: {
+  id?: string;
+  sessionKey: string;
+  scrimId?: string | null;
+  reviewerName: string;
+  focusPlayerId?: string | null;
+  stars: number;
+  comms: number;
+  teamwork: number;
+  mental: number;
+  aim: number;
+  notes?: string | null;
+}): Promise<{ review: SessionReviewRecord }> {
+  return requestJson("/api/reviews", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteSessionReview(id: string): Promise<{ deleted: boolean; id: string }> {
+  return requestJson(`/api/reviews/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

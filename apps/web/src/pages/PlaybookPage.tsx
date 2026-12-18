@@ -17,6 +17,13 @@ import {
   Undo2,
 } from "lucide-react";
 import {
+  InlineErrorBanner,
+  isAbortError,
+  SkeletonBlock,
+  UpdatingBadge,
+  useGlobalLoadingIndicator,
+} from "../components/LoadingUI";
+import {
   createCallout,
   deleteCallout,
   deleteStrat,
@@ -56,6 +63,14 @@ export const PlaybookPage: React.FC = () => {
   const [drawColor, setDrawColor] = useState<string>(COLORS[0]);
   const [calloutInput, setCalloutInput] = useState("");
   const [banner, setBanner] = useState<string | null>(null);
+  const [loadingMaps, setLoadingMaps] = useState(true);
+  const [loadingMapData, setLoadingMapData] = useState(true);
+  const [hasLoadedMapData, setHasLoadedMapData] = useState(false);
+  const [savingStrat, setSavingStrat] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const mapDataAbortRef = useRef<AbortController | null>(null);
+
+  useGlobalLoadingIndicator("playbook-fetch", loadingMaps || loadingMapData);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [bgImg, setBgImg] = useState<HTMLImageElement | null>(null);
@@ -107,42 +122,65 @@ export const PlaybookPage: React.FC = () => {
     });
   }, []);
 
-  const loadMapsAndPlaybook = useCallback(async () => {
+  const loadMapsAndPlaybook = useCallback(async (signal?: AbortSignal) => {
+    setLoadingMaps(true);
     try {
-      const mRes = await fetchMaps().catch(() => ({
-        maps: staticMaps.map((m) => ({
-          ...m,
-          svgUrl: `/api/maps/${m.mapId}/svg`,
-          userImageUrl: null,
-          calibration: null,
-        })),
-        calibrations: [],
-      }));
-      setMaps(mRes.maps);
-    } catch {
-      // ignore
+      const mRes = await fetchMaps({ signal }).catch((err) => {
+        if (isAbortError(err)) throw err;
+        return {
+          maps: staticMaps.map((m) => ({
+            ...m,
+            svgUrl: `/api/maps/${m.mapId}/svg`,
+            userImageUrl: null,
+            calibration: null,
+          })),
+          calibrations: [],
+        };
+      });
+      if (!signal?.aborted) setMaps(mRes.maps);
+    } catch (err) {
+      if (isAbortError(err)) return;
+    } finally {
+      if (!signal?.aborted) setLoadingMaps(false);
     }
   }, [staticMaps]);
 
   useEffect(() => {
-    loadMapsAndPlaybook();
+    const controller = new AbortController();
+    loadMapsAndPlaybook(controller.signal);
+    return () => controller.abort();
   }, [loadMapsAndPlaybook]);
 
   const loadMapData = useCallback(async () => {
+    mapDataAbortRef.current?.abort();
+    const controller = new AbortController();
+    mapDataAbortRef.current = controller;
+
+    setLoadingMapData(true);
+    setLoadError(null);
     try {
       const [sRes, cRes] = await Promise.all([
-        fetchStrats({ mapId: selectedMapId }),
-        fetchCallouts(selectedMapId),
+        fetchStrats({ mapId: selectedMapId, signal: controller.signal }),
+        fetchCallouts(selectedMapId, { signal: controller.signal }),
       ]);
+      if (controller.signal.aborted) return;
       setStrats(sRes.strats);
       setCallouts(cRes.callouts);
-    } catch {
-      // ignore
+      setHasLoadedMapData(true);
+    } catch (err) {
+      if (isAbortError(err)) return;
+      setLoadError(err instanceof Error ? err.message : "Failed to load strats & callouts");
+      setHasLoadedMapData(true);
+    } finally {
+      if (mapDataAbortRef.current === controller) {
+        setLoadingMapData(false);
+      }
     }
   }, [selectedMapId]);
 
   useEffect(() => {
     loadMapData();
+    return () => mapDataAbortRef.current?.abort();
   }, [loadMapData]);
 
   const activeMap = useMemo(() => {
@@ -491,23 +529,28 @@ export const PlaybookPage: React.FC = () => {
   const handleSaveStrat = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const tags = tagsText
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const res = await saveStrat({
-      id: activeStratId,
-      mapId: selectedMapId,
-      mode: modeFilter,
-      title: title.trim(),
-      side: side.trim() || null,
-      tags,
-      strokes,
-      notes: notes.trim() || null,
-    });
-    setActiveStratId(res.strat.id);
-    setBanner(`Saved strat "${res.strat.title}".`);
-    await loadMapData();
+    setSavingStrat(true);
+    try {
+      const tags = tagsText
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await saveStrat({
+        id: activeStratId,
+        mapId: selectedMapId,
+        mode: modeFilter,
+        title: title.trim(),
+        side: side.trim() || null,
+        tags,
+        strokes,
+        notes: notes.trim() || null,
+      });
+      setActiveStratId(res.strat.id);
+      setBanner(`Saved strat "${res.strat.title}".`);
+      await loadMapData();
+    } finally {
+      setSavingStrat(false);
+    }
   };
 
   const loadStrat = (s: StratRecord) => {
@@ -534,6 +577,7 @@ export const PlaybookPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          {loadingMapData && hasLoadedMapData && <UpdatingBadge label="Loading map data..." />}
           <select
             aria-label="Playbook map"
             value={selectedMapId}
@@ -766,16 +810,30 @@ export const PlaybookPage: React.FC = () => {
             />
             <button
               type="submit"
-              className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded bg-teal-500 text-slate-950 font-semibold hover:bg-teal-400"
+              disabled={savingStrat || !title.trim()}
+              className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded bg-teal-500 text-slate-950 font-semibold hover:bg-teal-400 disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
-              Save Strat ({strokes.length} strokes)
+              {savingStrat ? "Saving Strat..." : `Save Strat (${strokes.length} strokes)`}
             </button>
           </form>
 
-          <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2 text-xs">
+          {loadError && (
+            <InlineErrorBanner
+              message={loadError}
+              onRetry={loadMapData}
+              onDismiss={() => setLoadError(null)}
+            />
+          )}
+
+          <div className={`rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2 text-xs transition-opacity ${hasLoadedMapData && loadingMapData ? "opacity-60" : ""}`}>
             <div className="font-semibold text-slate-200">Saved Strats ({strats.length})</div>
-            {strats.length === 0 ? (
+            {!hasLoadedMapData && loadingMapData ? (
+              <div className="space-y-2">
+                <SkeletonBlock className="h-10 w-full" />
+                <SkeletonBlock className="h-10 w-full" />
+              </div>
+            ) : strats.length === 0 ? (
               <div className="text-slate-500">No saved strats for this map yet.</div>
             ) : (
               <div className="space-y-1.5 max-h-56 overflow-y-auto">
@@ -812,9 +870,14 @@ export const PlaybookPage: React.FC = () => {
             )}
           </div>
 
-          <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2 text-xs">
+          <div className={`rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2 text-xs transition-opacity ${hasLoadedMapData && loadingMapData ? "opacity-60" : ""}`}>
             <div className="font-semibold text-slate-200">Custom Callouts ({callouts.length})</div>
-            {callouts.length === 0 ? (
+            {!hasLoadedMapData && loadingMapData ? (
+              <div className="flex gap-2">
+                <SkeletonBlock className="h-7 w-20" />
+                <SkeletonBlock className="h-7 w-24" />
+              </div>
+            ) : callouts.length === 0 ? (
               <div className="text-slate-500">Select Add Callout above and click the map to pin one.</div>
             ) : (
               <div className="flex flex-wrap gap-1.5">

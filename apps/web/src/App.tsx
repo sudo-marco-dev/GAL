@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  Award,
   BarChart3,
   Crosshair,
   FolderKanban,
@@ -9,14 +10,22 @@ import {
   Target,
   X,
 } from "lucide-react";
+import {
+  GlobalLoadingProvider,
+  TopProgressBar,
+  useGlobalLoadingActive,
+  useGlobalLoadingIndicator,
+} from "./components/LoadingUI";
 import { fetchReplays } from "./lib/api";
+import { DebriefPage } from "./pages/DebriefPage";
 import { DevelopmentPage } from "./pages/DevelopmentPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { PlaybookPage } from "./pages/PlaybookPage";
+import { PointDrawerStudio } from "./components/PointDrawerStudio";
 import { ReplayPage } from "./pages/ReplayPage";
 import { StatsPage } from "./pages/StatsPage";
 
-export type AppView = "library" | "replay" | "stats" | "playbook" | "development";
+export type AppView = "library" | "replay" | "debrief" | "stats" | "playbook" | "point-studio" | "development";
 
 interface RouteState {
   view: AppView;
@@ -44,11 +53,17 @@ function parseLocation(): RouteState {
       replayTabMode: tabParam,
     };
   }
+  if (pathname.startsWith("/debrief")) {
+    return { view: "debrief", replayId: null, timeMs: 0 };
+  }
   if (pathname.startsWith("/stats") || pathname.startsWith("/analytics")) {
     return { view: "stats", replayId: null, timeMs: 0 };
   }
   if (pathname.startsWith("/playbook")) {
     return { view: "playbook", replayId: null, timeMs: 0 };
+  }
+  if (pathname.startsWith("/point-studio")) {
+    return { view: "point-studio", replayId: null, timeMs: 0 };
   }
   if (pathname.startsWith("/development")) {
     return { view: "development", replayId: null, timeMs: 0 };
@@ -56,9 +71,12 @@ function parseLocation(): RouteState {
   return { view: "library", replayId: null, timeMs: 0 };
 }
 
-export const App: React.FC = () => {
+const AppShell: React.FC = () => {
   const [route, setRoute] = useState<RouteState>(() => parseLocation());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [navigatingReplay, setNavigatingReplay] = useState(false);
+  const globalLoading = useGlobalLoadingActive();
+  useGlobalLoadingIndicator("app-nav", navigatingReplay);
 
   useEffect(() => {
     const onPopState = () => setRoute(parseLocation());
@@ -92,6 +110,7 @@ export const App: React.FC = () => {
         });
         return;
       }
+      setNavigatingReplay(true);
       fetchReplays({ includeTraining: true })
         .then((res) => {
           const best = res.replays.find((r) => r.mode !== "training") ?? res.replays[0];
@@ -104,14 +123,17 @@ export const App: React.FC = () => {
             setRoute((prev) => ({ ...prev, view: "library" }));
           }
         })
-        .catch(() => setRoute((prev) => ({ ...prev, view: "library" })));
+        .catch(() => setRoute((prev) => ({ ...prev, view: "library" })))
+        .finally(() => setNavigatingReplay(false));
       return;
     }
 
     const urlMap: Record<Exclude<AppView, "replay">, string> = {
       library: "/",
+      debrief: "/debrief",
       stats: "/stats",
       playbook: "/playbook",
+      "point-studio": "/point-studio",
       development: "/development",
     };
     if (typeof window !== "undefined") {
@@ -129,18 +151,23 @@ export const App: React.FC = () => {
       items: [
         { id: "library", label: "Matches", Icon: FolderKanban },
         { id: "replay", label: "2D Replay", Icon: Play },
-        { id: "stats", label: "Analytics", Icon: BarChart3 },
+        { id: "debrief", label: "Debrief", Icon: Award },
+        { id: "stats", label: "My Stats", Icon: BarChart3 },
         { id: "development", label: "Objectives & Mental", Icon: Target },
       ],
     },
     {
       group: "Prep",
-      items: [{ id: "playbook", label: "Playbook & Callouts", Icon: MapIcon }],
+      items: [
+        { id: "playbook", label: "Playbook & Callouts", Icon: MapIcon },
+        { id: "point-studio", label: "Point & Site Studio", Icon: Crosshair },
+      ],
     },
   ];
 
   return (
     <div className="min-h-screen bg-[#0b0d11] text-slate-100 flex">
+      <TopProgressBar active={globalLoading || navigatingReplay} />
       <aside
         className={`fixed inset-y-0 left-0 z-40 w-56 border-r border-white/10 bg-[#12161d] flex flex-col justify-between transition-transform lg:static lg:translate-x-0 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
@@ -188,7 +215,7 @@ export const App: React.FC = () => {
                       }`}
                     >
                       <Icon className={`w-4 h-4 ${active ? "text-teal-400" : "text-slate-500"}`} />
-                      <span>{label}</span>
+                      <span>{id === "replay" && navigatingReplay ? "Opening Replay..." : label}</span>
                     </button>
                   );
                 })}
@@ -228,16 +255,37 @@ export const App: React.FC = () => {
               replayId={route.replayId}
               initialTimeMs={route.timeMs}
               initialViewMode={route.replayTabMode}
+              onSelectReplay={(id) =>
+                navigate("replay", {
+                  replayId: id,
+                  timeMs: 0,
+                  replayTabMode: route.replayTabMode ?? "replay",
+                })
+              }
               onBackToLibrary={() => navigate("library")}
+            />
+          )}
+          {route.view === "debrief" && (
+            <DebriefPage
+              onOpenReplay={(id, tMs = 0) =>
+                navigate("replay", { replayId: id, timeMs: tMs, replayTabMode: "replay" })
+              }
             />
           )}
           {route.view === "stats" && <StatsPage />}
           {route.view === "playbook" && <PlaybookPage />}
+          {route.view === "point-studio" && <PointDrawerStudio />}
           {route.view === "development" && <DevelopmentPage />}
         </main>
       </div>
     </div>
   );
 };
+
+export const App: React.FC = () => (
+  <GlobalLoadingProvider>
+    <AppShell />
+  </GlobalLoadingProvider>
+);
 
 export default App;

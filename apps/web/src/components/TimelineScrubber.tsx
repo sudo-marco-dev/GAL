@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { formatClockMs, formatSignedMatchClockMs } from "../lib/telemetry";
 
-const SPEEDS = [0.25, 0.5, 1, 2, 4, 8] as const;
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 4, 8] as const;
 
 export interface TimelineScrubberProps {
   durationMs: number;
@@ -50,20 +50,56 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
   onShareTimestamp,
   copiedLink = false,
 }) => {
+  const trackWrapRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLCanvasElement | null>(null);
+  const bgCacheRef = useRef<ImageData | null>(null);
   const draggingRef = useRef(false);
   const [hoverTimeMs, setHoverTimeMs] = useState<number | null>(null);
+  const [trackDims, setTrackDims] = useState<{ w: number; h: number }>({ w: 920, h: 40 });
   const hasPreMatch = liveStartMs > 3500;
   const windowStartMs = !showPreMatch && hasPreMatch ? Math.max(0, liveStartMs - 3000) : 0;
 
+  // Match scrubber backing canvas to actual displayed width at HiDPI (prevents P1-P4 label horizontal stretch)
+  useEffect(() => {
+    const syncTrackSize = () => {
+      const wrap = trackWrapRef.current;
+      const w = wrap && wrap.clientWidth > 0 ? Math.floor(wrap.clientWidth) : 920;
+      const h = 40;
+      setTrackDims((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    syncTrackSize();
+    const ro =
+      typeof ResizeObserver !== "undefined" && trackWrapRef.current
+        ? new ResizeObserver(() => syncTrackSize())
+        : null;
+    if (ro && trackWrapRef.current) ro.observe(trackWrapRef.current);
+    if (typeof window === "undefined") {
+      return () => ro?.disconnect();
+    }
+    window.addEventListener("resize", syncTrackSize);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", syncTrackSize);
+    };
+  }, []);
+
+  // Effect 1: Render and cache static round blocks & kill density ticks (GSN V.tlImg pattern)
   useEffect(() => {
     const canvas = trackRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const w = canvas.width;
-    const h = canvas.height;
+    const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
+    const w = trackDims.w;
+    const h = trackDims.h;
+    const targetW = Math.max(1, Math.round(w * dpr));
+    const targetH = Math.max(1, Math.round(h * dpr));
+    if (canvas.width !== targetW) canvas.width = targetW;
+    if (canvas.height !== targetH) canvas.height = targetH;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const dur = Math.max(1, durationMs - windowStartMs);
     const toX = (ms: number) => ((ms - windowStartMs) / dur) * w;
 
@@ -121,6 +157,31 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
       }
     }
 
+    ctx.restore();
+
+    bgCacheRef.current =
+      typeof ctx.getImageData === "function" ? ctx.getImageData(0, 0, canvas.width, canvas.height) : null;
+  }, [durationMs, windowStartMs, rounds, events, trackDims]);
+
+  // Effect 2: Fast playhead + hover overlay using cached background ImageData
+  useEffect(() => {
+    const canvas = trackRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
+    const w = trackDims.w;
+    const h = trackDims.h;
+    const dur = Math.max(1, durationMs - windowStartMs);
+    const toX = (ms: number) => ((ms - windowStartMs) / dur) * w;
+
+    if (bgCacheRef.current && typeof ctx.putImageData === "function") {
+      ctx.putImageData(bgCacheRef.current, 0, 0);
+    }
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // Hover marker
     if (hoverTimeMs !== null) {
       const hx = toX(hoverTimeMs);
@@ -140,7 +201,8 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
     ctx.moveTo(px, 0);
     ctx.lineTo(px, h);
     ctx.stroke();
-  }, [durationMs, windowStartMs, timeMs, rounds, events, hoverTimeMs]);
+    ctx.restore();
+  }, [durationMs, windowStartMs, timeMs, rounds, events, hoverTimeMs, trackDims]);
 
   const timeFromPointer = (e: React.PointerEvent<HTMLCanvasElement>): number => {
     const c = trackRef.current!;
@@ -153,7 +215,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
   return (
     <div className="border-t border-white/10 bg-[#12161d] px-3 py-2.5 space-y-2">
       {/* Multi-Track Canvas Scrubber */}
-      <div className="relative">
+      <div ref={trackWrapRef} className="relative">
         <canvas
           ref={trackRef}
           width={920}

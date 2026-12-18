@@ -6,7 +6,22 @@
     <title>CODM Replay Analytics · Tactical Telemetry &amp; Scrim Lab</title>
   </head>
   <body class="bg-[#0b0f14] text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-100">
-    <div id="root"></div>
+    <div id="root">
+      <div
+        style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0d11;color:#e2e8f0;font-family:Inter,ui-sans-serif,system-ui,sans-serif;"
+      >
+        <div style="text-align:center;">
+          <div
+            style="width:36px;height:36px;margin:0 auto 12px;border-radius:8px;border:2px solid rgba(20,184,166,0.25);border-top-color:#14b8a6;animation:codm-boot-spin 0.8s linear infinite;"
+          ></div>
+          <div style="font-size:13px;font-weight:600;letter-spacing:-0.01em;">CODM Tactical</div>
+          <div style="font-size:11px;color:#94a3b8;margin-top:4px;">Loading workspace &amp; telemetry...</div>
+        </div>
+      </div>
+      <style>
+        @keyframes codm-boot-spin { to { transform: rotate(360deg); } }
+      </style>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

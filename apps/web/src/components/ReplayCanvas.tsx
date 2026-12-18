@@ -3,9 +3,11 @@ import {
   applyAffine,
   buildHeatmap,
   inverseAffine,
+  projectWithSmoothWarp,
   type AffineMatrix,
   type HardpointRotationAnalysis,
   type HeatmapKind,
+  type PixelPoint2D,
   type WorldPoint2D,
 } from "@codm/analytics";
 import {
@@ -29,7 +31,13 @@ import {
   RotateCcw,
   Target,
   Users,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
+import {
+  ReplayAudioEngine,
+  type ReplayAudioSettings,
+} from "../lib/replayAudio";
 import {
   saveMapCalibration,
   uploadMapImage,
@@ -48,12 +56,17 @@ import {
 import {
   adjustAffineMatrix,
   buildSmoothMotionTracks,
+  evaluateBulletTracersAtTime,
   evaluateSmoothFrame,
   extractSmoothTrails,
   formatClockMs,
   resolveBombStateAtTime,
   resolveLiveMatchHudAtTime,
+  screenDeltaToBaseOffset,
+  type SmoothedEntityFrame,
 } from "../lib/telemetry";
+import type { BroadcastPlayerSnapshot } from "../lib/broadcastHud";
+import { SelectedPlayerCard } from "./broadcast/SelectedPlayerCard";
 import {
   buildChamferedZonePolygon,
   extractZonePolygonFromImage,
@@ -65,7 +78,7 @@ import { ReplayLegendPopover } from "./ReplayLegendPopover";
 import { TelestratorToolbar, TELESTRATOR_COLORS, type DrawToolMode } from "./TelestratorToolbar";
 import { TimelineScrubber } from "./TimelineScrubber";
 
-export type MapLayerMode = "tactical" | "ingame" | "blueprint" | "local_image" | "svg" | "schematic";
+export type MapLayerMode = "v2" | "v1" | "tactical" | "ingame" | "blueprint" | "local_image" | "svg" | "schematic";
 
 export interface LocalDraftStroke {
   id: string;
@@ -84,8 +97,16 @@ export interface ReplayCanvasProps {
   utilityEvents?: UtilityImpactBadge[];
   timeMs: number;
   onTimeChange: (nextMs: number) => void;
+  focusTeam?: TeamId;
   focusedPlayerId?: string | null;
   onFocusPlayerChange?: (playerId: string | null) => void;
+  selectedPlayerId?: string | null;
+  selectedDisplaySlot?: number;
+  onSelectPlayer?: (playerId: string | null) => void;
+  broadcastSnapshots?: Map<string, BroadcastPlayerSnapshot>;
+  hideInternalScoreboard?: boolean;
+  swapTeams?: boolean;
+  onSwapTeamsChange?: (next: boolean) => void;
   onCreateAnnotation?: (payload: {
     roundLabel: string | null;
     tMs: number;
@@ -99,7 +120,44 @@ export interface ReplayCanvasProps {
   onOpenMergePov?: () => void;
   onOpenCalibrator?: () => void;
   onShareTimestamp?: (tMs: number) => void;
+  gunfightStatsByPlayer?: Map<
+    string,
+    {
+      shotsHit: number;
+      headshotPct: number;
+      avgBulletsToKill: number;
+      avgTtkMs: number;
+      kills: number;
+      deaths: number;
+    }
+  >;
 }
+
+const VALID_PLAYBACK_SPEEDS = new Set([0.25, 0.5, 0.75, 1, 1.5, 2, 4, 8]);
+const SPEED_STORAGE_KEY = "codm_replay_speed_v1";
+
+function loadInitialPlaybackSpeed(): number {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(SPEED_STORAGE_KEY);
+      if (raw !== null) {
+        const parsed = Number(raw);
+        if (VALID_PLAYBACK_SPEEDS.has(parsed)) return parsed;
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 0.75;
+}
+
+const STANCE_SHORT_LABEL: Record<string, string> = {
+  slide: "SLD",
+  jump: "JMP",
+  prone: "PRN",
+  crouch: "CRC",
+  mantle: "MNT",
+};
 
 interface CameraState {
   zoom: number;
@@ -176,27 +234,64 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   utilityEvents,
   timeMs,
   onTimeChange,
+  focusTeam = 0,
   focusedPlayerId,
   onFocusPlayerChange,
+  selectedPlayerId,
+  selectedDisplaySlot,
+  onSelectPlayer,
+  broadcastSnapshots,
+  hideInternalScoreboard = false,
+  swapTeams: swapTeamsProp,
+  onSwapTeamsChange,
   onCreateAnnotation,
   onDeleteAnnotation,
   onCalibrationSaved,
   onOpenMergePov,
   onOpenCalibrator,
   onShareTimestamp,
+  gunfightStatsByPlayer,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageDimsRef = useRef<{ w: number; h: number }>({ w: 960, h: 660 });
 
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState<number>(1);
+  const [speed, setSpeed] = useState<number>(loadInitialPlaybackSpeed);
+  const handleSpeedChange = useCallback((nextSpeed: number) => {
+    setSpeed(nextSpeed);
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.setItem(SPEED_STORAGE_KEY, String(nextSpeed));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const audioEngineRef = useRef<ReplayAudioEngine | null>(null);
+  if (!audioEngineRef.current) {
+    audioEngineRef.current = new ReplayAudioEngine();
+  }
+  const [audioSettings, setAudioSettings] = useState<ReplayAudioSettings>(() =>
+    audioEngineRef.current!.getSettings(),
+  );
+  const updateAudioSettings = useCallback((patch: Partial<ReplayAudioSettings>) => {
+    if (!audioEngineRef.current) return;
+    setAudioSettings(audioEngineRef.current.updateSettings(patch));
+  }, []);
+  const latestEntitiesRef = useRef<SmoothedEntityFrame[]>([]);
+
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [bgLoading, setBgLoading] = useState(false);
 
   // Top-right Popover Toggles
   const [showMapMenu, setShowMapMenu] = useState(false);
   const [showLayersMenu, setShowLayersMenu] = useState(false);
   const [showDrawMenu, setShowDrawMenu] = useState(false);
+  const [showAudioMenu, setShowAudioMenu] = useState(false);
   const [showLegend, setShowLegend] = useState(false);
 
   const staticMaps = useMemo(() => listTacticalMaps(), []);
@@ -214,19 +309,25 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     [presetSlug, catalogOrFallbackMap],
   );
 
-  // Layer Mode: default to Gamecoach dark tactical floorplan when available, then in-game minimap, then blueprint
+  // Layer Mode: default to custom 1:1 v2 if generated, else v1/tactical, then in-game minimap, then blueprint
   const detectInitialLayerMode = useCallback((): MapLayerMode => {
     if (calibration?.mode === "local_image" && userImageUrl) return "local_image";
+    if (calibration?.mode === "v2" && activeBlueprintMap.v2MapUrl) return "v2";
+    if (calibration?.mode === "v1" && activeBlueprintMap.v1MapUrl) return "v1";
     if (calibration?.mode === "ingame" && activeBlueprintMap.ingameMapUrl) return "ingame";
     if (calibration?.mode === "blueprint" && activeBlueprintMap.blueprintUrl) return "blueprint";
     if (calibration?.mode === "tactical" && activeBlueprintMap.tacticalMapUrl) return "tactical";
+    if (activeBlueprintMap.v2MapUrl) return "v2";
     if (activeBlueprintMap.tacticalMapUrl) return "tactical";
+    if (activeBlueprintMap.v1MapUrl) return "v1";
     if (activeBlueprintMap.ingameMapUrl) return "ingame";
     if (activeBlueprintMap.blueprintUrl) return "blueprint";
     return "svg";
   }, [
     calibration?.mode,
     userImageUrl,
+    activeBlueprintMap.v2MapUrl,
+    activeBlueprintMap.v1MapUrl,
     activeBlueprintMap.tacticalMapUrl,
     activeBlueprintMap.ingameMapUrl,
     activeBlueprintMap.blueprintUrl,
@@ -240,6 +341,10 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   useEffect(() => {
     if (calibration?.mode === "local_image" && userImageUrl) {
       setLayerMode("local_image");
+    } else if (calibration?.mode === "v2" && activeBlueprintMap.v2MapUrl) {
+      setLayerMode("v2");
+    } else if (calibration?.mode === "v1" && activeBlueprintMap.v1MapUrl) {
+      setLayerMode("v1");
     } else if (calibration?.mode === "ingame" && activeBlueprintMap.ingameMapUrl) {
       setLayerMode("ingame");
     } else if (calibration?.mode === "blueprint" && activeBlueprintMap.blueprintUrl) {
@@ -250,6 +355,8 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   }, [
     calibration?.mode,
     userImageUrl,
+    activeBlueprintMap.v2MapUrl,
+    activeBlueprintMap.v1MapUrl,
     activeBlueprintMap.tacticalMapUrl,
     activeBlueprintMap.ingameMapUrl,
     activeBlueprintMap.blueprintUrl,
@@ -274,10 +381,44 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   const [alignMirrorX, setAlignMirrorX] = useState<boolean>(
     Boolean(calibration?.transform?.mirrorX),
   );
+  const [alignMirrorY, setAlignMirrorY] = useState<boolean>(
+    Boolean(calibration?.transform?.mirrorY),
+  );
+  const [mirrorReplayX, setMirrorReplayX] = useState<boolean>(
+    Boolean(calibration?.transform?.mirrorReplayX),
+  );
+  const [flipReplayY, setFlipReplayY] = useState<boolean>(
+    Boolean(calibration?.transform?.flipReplayY),
+  );
+  useEffect(() => {
+    setAlignMirrorX(Boolean(calibration?.transform?.mirrorX));
+    setAlignMirrorY(Boolean(calibration?.transform?.mirrorY));
+    setMirrorReplayX(Boolean(calibration?.transform?.mirrorReplayX));
+    setFlipReplayY(Boolean(calibration?.transform?.flipReplayY));
+  }, [
+    calibration?.transform?.mirrorX,
+    calibration?.transform?.mirrorY,
+    calibration?.transform?.mirrorReplayX,
+    calibration?.transform?.flipReplayY,
+  ]);
   const [customMatrixOverride, setCustomMatrixOverride] = useState<AffineMatrix | null>(null);
   const [savingAlign, setSavingAlign] = useState(false);
   const [mapRotationSteps, setMapRotationSteps] = useState(0);
-  const [swapTeams, setSwapTeams] = useState(false);
+  const [internalSwapTeams, setInternalSwapTeams] = useState(focusTeam === 1);
+  useEffect(() => {
+    setInternalSwapTeams(focusTeam === 1);
+  }, [focusTeam]);
+  const swapTeams = swapTeamsProp !== undefined ? swapTeamsProp : internalSwapTeams;
+  const setSwapTeams = useCallback(
+    (updater: boolean | ((prev: boolean) => boolean)) => {
+      const next = typeof updater === "function" ? updater(swapTeams) : updater;
+      if (swapTeamsProp === undefined) {
+        setInternalSwapTeams(next);
+      }
+      onSwapTeamsChange?.(next);
+    },
+    [swapTeams, swapTeamsProp, onSwapTeamsChange],
+  );
   const [showPreMatch, setShowPreMatch] = useState(false);
 
   // Camera Pan, Zoom & Focus Follow / Auto-Focus
@@ -301,6 +442,12 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   const [showUtility, setShowUtility] = useState(true);
   const [showCallouts, setShowCallouts] = useState(true);
   const [showSpawns, setShowSpawns] = useState(true);
+  const [showSpawnPops, setShowSpawnPops] = useState(true);
+  const [showHpBars, setShowHpBars] = useState(true);
+  const [showTracers, setShowTracers] = useState(true);
+  const [showStanceFx, setShowStanceFx] = useState(true);
+  const [showDamageNumbers, setShowDamageNumbers] = useState(false);
+  const [showStancePills, setShowStancePills] = useState(false);
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [heatmapKind, setHeatmapKind] = useState<HeatmapKind>("deaths");
   const [showGhost, setShowGhost] = useState(true);
@@ -367,6 +514,12 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     if (layerMode === "local_image" && calibration) {
       return calibration.worldToPixel;
     }
+    if (layerMode === "v2" && activeVectorMeta.v2MapMatrix) {
+      return activeVectorMeta.v2MapMatrix;
+    }
+    if (layerMode === "v1" && activeVectorMeta.v1MapMatrix) {
+      return activeVectorMeta.v1MapMatrix;
+    }
     if (layerMode === "tactical") {
       return (
         activeVectorMeta.tacticalMapMatrix ??
@@ -395,15 +548,31 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     return activeVectorMeta.worldToSvgMatrix;
   }, [customMatrixOverride, layerMode, calibration, activeVectorMeta]);
 
+  const alignPivot = useMemo(
+    () => ({
+      x: layerMode === "svg" || layerMode === "schematic" ? 500 : bgDims.w / 2,
+      y: layerMode === "svg" || layerMode === "schematic" ? 500 : bgDims.h / 2,
+    }),
+    [layerMode, bgDims.w, bgDims.h],
+  );
+
   const activeMatrix: AffineMatrix = useMemo(() => {
-    if (mapRotationSteps === 0) return baseWorldMatrix;
-    const pivot = layerMode === "svg" || layerMode === "schematic" ? 500 : 1000;
-    return adjustAffineMatrix(baseWorldMatrix, {
-      rotationDeg: mapRotationSteps * 90,
-      pivotPx: pivot,
-      pivotPy: pivot,
-    });
-  }, [baseWorldMatrix, mapRotationSteps, layerMode]);
+    let m = baseWorldMatrix;
+    if (mapRotationSteps !== 0) {
+      m = adjustAffineMatrix(m, {
+        rotationDeg: mapRotationSteps * 90,
+        pivotPx: alignPivot.x,
+        pivotPy: alignPivot.y,
+      });
+    }
+    if (mirrorReplayX) {
+      m = [-m[0], -m[1], 2 * alignPivot.x - m[2], m[3], m[4], m[5]];
+    }
+    if (flipReplayY) {
+      m = [m[0], m[1], m[2], -m[3], -m[4], 2 * alignPivot.y - m[5]];
+    }
+    return m;
+  }, [baseWorldMatrix, mapRotationSteps, mirrorReplayX, flipReplayY, alignPivot]);
 
   // Smooth Motion Caches (memoized per replay & ghostReplay)
   const smoothCache = useMemo(() => buildSmoothMotionTracks(replay), [replay]);
@@ -445,7 +614,14 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   const extractedHillPolygons = useMemo(() => {
     const out = new Map<string, ZonePoint2D[]>();
     if (!bgImg || !bgImg.complete || bgImg.naturalWidth <= 0) return out;
-    if (layerMode !== "tactical" && layerMode !== "ingame" && layerMode !== "blueprint" && layerMode !== "local_image") {
+    if (
+      layerMode !== "v1" &&
+      layerMode !== "v2" &&
+      layerMode !== "tactical" &&
+      layerMode !== "ingame" &&
+      layerMode !== "blueprint" &&
+      layerMode !== "local_image"
+    ) {
       return out;
     }
     const curatedByLabel = new Map<string, (typeof activeVectorMeta.objectives)[number]>();
@@ -486,6 +662,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           depthM: ov.depthM,
           shape: ov.shape ?? ("rect" as const),
           polygon: ov.polygon,
+          pixelPolygon: ov.pixelPolygon,
         };
       }
       if (curated?.shape === "circle") {
@@ -562,16 +739,19 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     let objectUrl: string | null = null;
 
     const loadPngUrl = (url: string) => {
+      setBgLoading(true);
       const img = new Image();
       img.onload = () => {
         if (cancelled) return;
         setBgImg(img);
         setBgDims({ w: img.naturalWidth || 2000, h: img.naturalHeight || 2000 });
+        setBgLoading(false);
       };
       img.onerror = () => {
         if (!cancelled) {
           setBgImg(null);
           setBgDims({ w: 2000, h: 2000 });
+          setBgLoading(false);
         }
       };
       img.src = url;
@@ -579,6 +759,20 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
 
     if (layerMode === "local_image" && userImageUrl) {
       loadPngUrl(userImageUrl);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (layerMode === "v2" && activeVectorMeta.v2MapUrl) {
+      loadPngUrl(activeVectorMeta.v2MapUrl);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (layerMode === "v1" && activeVectorMeta.v1MapUrl) {
+      loadPngUrl(activeVectorMeta.v1MapUrl);
       return () => {
         cancelled = true;
       };
@@ -609,9 +803,11 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     if (!svgText || typeof Blob === "undefined") {
       setBgImg(null);
       setBgDims({ w: activeVectorMeta.width || 1000, h: activeVectorMeta.height || 1000 });
+      setBgLoading(false);
       return;
     }
 
+    setBgLoading(true);
     const img = new Image();
     img.onload = () => {
       if (cancelled) return;
@@ -620,9 +816,13 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
         w: activeVectorMeta.width || img.naturalWidth || 1000,
         h: activeVectorMeta.height || img.naturalHeight || 1000,
       });
+      setBgLoading(false);
     };
     img.onerror = () => {
-      if (!cancelled) setBgImg(null);
+      if (!cancelled) {
+        setBgImg(null);
+        setBgLoading(false);
+      }
     };
 
     try {
@@ -766,6 +966,13 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       ) {
         return;
       }
+      if (e.key === "Escape") {
+        if (document.fullscreenElement) {
+          document.exitFullscreen?.().catch(() => {});
+        }
+        setIsFullscreen(false);
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -837,20 +1044,45 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      const logicalW = 960;
-      const logicalH = 660;
+      const { w: logicalW, h: logicalH } = stageDimsRef.current;
       const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
-      if (canvas.width !== logicalW * dpr || canvas.height !== logicalH * dpr) {
-        canvas.width = logicalW * dpr;
-        canvas.height = logicalH * dpr;
-      }
 
       ctx.save();
-      ctx.scale(dpr, dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       const { scale, offsetX, offsetY, mapW, mapH } = getViewportTransform(logicalW, logicalH);
 
+      const activeWarpAnchors =
+        layerMode === "tactical" && calibration?.transform?.useLocalWarp
+          ? calibration.transform.smoothWarpAnchors
+          : undefined;
+
+      const basePixelToCanvas = (px: number, py: number) => {
+        let rx = px;
+        let ry = py;
+        if (mapRotationSteps !== 0) {
+          const rad = (mapRotationSteps * 90 * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          const dx = rx - alignPivot.x;
+          const dy = ry - alignPivot.y;
+          rx = alignPivot.x + dx * cos - dy * sin;
+          ry = alignPivot.y + dx * sin + dy * cos;
+        }
+        if (mirrorReplayX) {
+          rx = 2 * alignPivot.x - rx;
+        }
+        if (flipReplayY) {
+          ry = 2 * alignPivot.y - ry;
+        }
+        return { cx: rx * scale + offsetX, cy: ry * scale + offsetY };
+      };
+
       const toCanvas = (wx: number, wz: number) => {
+        if (activeWarpAnchors && activeWarpAnchors.length > 0 && !customMatrixOverride) {
+          const p = projectWithSmoothWarp(baseWorldMatrix, activeWarpAnchors, wx, wz);
+          return basePixelToCanvas(p.x, p.y);
+        }
         const p = applyAffine(activeMatrix, wx, wz);
         return { cx: p.x * scale + offsetX, cy: p.y * scale + offsetY };
       };
@@ -874,9 +1106,14 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
         ctx.save();
         ctx.globalAlpha = alignOpacity;
         ctx.filter = `contrast(${alignContrast})`;
-        if (alignMirrorX) {
-          ctx.translate(offsetX + mapW * scale, offsetY);
-          ctx.scale(-1, 1);
+        if (alignMirrorX || alignMirrorY) {
+          const sx = alignMirrorX ? -1 : 1;
+          const sy = alignMirrorY ? -1 : 1;
+          ctx.translate(
+            alignMirrorX ? offsetX + mapW * scale : offsetX,
+            alignMirrorY ? offsetY + mapH * scale : offsetY,
+          );
+          ctx.scale(sx, sy);
           ctx.drawImage(bgImg, 0, 0, mapW * scale, mapH * scale);
         } else {
           ctx.drawImage(bgImg, offsetX, offsetY, mapW * scale, mapH * scale);
@@ -916,6 +1153,8 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       if (
         showCallouts &&
         activeVectorMeta.callouts.length > 0 &&
+        layerMode !== "v1" &&
+        layerMode !== "v2" &&
         layerMode !== "blueprint" &&
         layerMode !== "tactical" &&
         layerMode !== "ingame"
@@ -1015,7 +1254,22 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           ctx.lineWidth = isCurrent || isSelectedForEdit || alignOpen ? 2 : 1.3;
           ctx.lineJoin = "round";
 
-          if (hill.shape === "circle") {
+          const hillPixelPoly =
+            layerMode === "tactical" && "pixelPolygon" in hill
+              ? (hill.pixelPolygon as PixelPoint2D[] | undefined)
+              : undefined;
+
+          if (hillPixelPoly && hillPixelPoly.length >= 3) {
+            ctx.beginPath();
+            hillPixelPoly.forEach((v, i) => {
+              const cp = basePixelToCanvas(v.x, v.y);
+              if (i === 0) ctx.moveTo(cp.cx, cp.cy);
+              else ctx.lineTo(cp.cx, cp.cy);
+            });
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          } else if (hill.shape === "circle") {
             const rPx = Math.max(14, (hill.radiusM ?? 5.8) * mapScalePx);
             ctx.beginPath();
             ctx.arc(pt.cx, pt.cy, rPx, 0, Math.PI * 2);
@@ -1052,7 +1306,17 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           // Compute clean label anchor (inside polygon bbox or center)
           let labelX = pt.cx;
           let labelY = pt.cy;
-          if (hill.polygon && hill.polygon.length >= 3) {
+          if (hillPixelPoly && hillPixelPoly.length >= 3) {
+            let sx = 0;
+            let sy = 0;
+            for (const v of hillPixelPoly) {
+              const cp = basePixelToCanvas(v.x, v.y);
+              sx += cp.cx;
+              sy += cp.cy;
+            }
+            labelX = sx / hillPixelPoly.length;
+            labelY = sy / hillPixelPoly.length;
+          } else if (hill.polygon && hill.polygon.length >= 3) {
             let sx = 0;
             let sy = 0;
             for (const v of hill.polygon) {
@@ -1080,21 +1344,64 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       if (replay.meta.mode === "snd") {
         for (const obj of activeVectorMeta.objectives) {
           if (obj.kind !== "bomb_site") continue;
-          const pt = toCanvas(obj.x, obj.z);
+          const shortLbl = obj.label.replace(/^Site\s+/i, "").trim();
+          const ov = zoneOverrides.find(
+            (z) =>
+              z.label === obj.label ||
+              z.label === `Site ${shortLbl}` ||
+              z.label === shortLbl ||
+              z.id === obj.id,
+          );
+          const ovPxPoly = layerMode === "tactical" ? ov?.pixelPolygon : undefined;
+          const ovWorldPoly = ov?.polygon ?? obj.polygon;
+
+          let lblPt = toCanvas(obj.x, obj.z);
           ctx.save();
           ctx.setLineDash([5, 4]);
-          ctx.strokeStyle = "rgba(239, 68, 68, 0.55)";
-          ctx.fillStyle = "rgba(239, 68, 68, 0.08)";
-          const rPx = Math.max(14, (obj.radiusM ?? 5) * mapScalePx);
-          ctx.beginPath();
-          ctx.arc(pt.cx, pt.cy, rPx, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          ctx.strokeStyle = "rgba(239, 68, 68, 0.7)";
+          ctx.fillStyle = "rgba(239, 68, 68, 0.11)";
+          if (ovPxPoly && ovPxPoly.length >= 3) {
+            ctx.beginPath();
+            let sx = 0;
+            let sy = 0;
+            ovPxPoly.forEach((v, i) => {
+              const cp = basePixelToCanvas(v.x, v.y);
+              sx += cp.cx;
+              sy += cp.cy;
+              if (i === 0) ctx.moveTo(cp.cx, cp.cy);
+              else ctx.lineTo(cp.cx, cp.cy);
+            });
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            lblPt = { cx: sx / ovPxPoly.length, cy: sy / ovPxPoly.length };
+          } else if (ovWorldPoly && ovWorldPoly.length >= 3) {
+            ctx.beginPath();
+            let sx = 0;
+            let sy = 0;
+            ovWorldPoly.forEach((v, i) => {
+              const cp = toCanvas(v.x, v.z);
+              sx += cp.cx;
+              sy += cp.cy;
+              if (i === 0) ctx.moveTo(cp.cx, cp.cy);
+              else ctx.lineTo(cp.cx, cp.cy);
+            });
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            lblPt = { cx: sx / ovWorldPoly.length, cy: sy / ovWorldPoly.length };
+          } else {
+            const rPx = Math.max(14, (obj.radiusM ?? 5) * mapScalePx);
+            ctx.beginPath();
+            ctx.arc(lblPt.cx, lblPt.cy, rPx, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
           ctx.restore();
           ctx.fillStyle = "#fca5a5";
           ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.textAlign = "center";
-          ctx.fillText(obj.label, pt.cx, pt.cy + 4);
+          ctx.fillText(obj.label, lblPt.cx, lblPt.cy + 4);
         }
         if (bombState.planted) {
           const bp = toCanvas(bombState.planted.x, bombState.planted.z);
@@ -1118,7 +1425,17 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       if (replay.meta.mode === "control") {
         for (const obj of activeVectorMeta.objectives) {
           if (obj.kind !== "control_zone") continue;
-          const pt = toCanvas(obj.x, obj.z);
+          const shortLbl = obj.label.replace(/^Zone\s+/i, "").trim();
+          const ov = zoneOverrides.find(
+            (z) =>
+              z.label === obj.label ||
+              z.label === `Zone ${shortLbl}` ||
+              z.label === shortLbl ||
+              z.id === obj.id,
+          );
+          const ovPxPoly = layerMode === "tactical" ? ov?.pixelPolygon : undefined;
+          const ovWorldPoly = ov?.polygon ?? obj.polygon;
+          let pt = toCanvas(obj.x, obj.z);
           const pct =
             obj.label === "A"
               ? (hudState.zoneAProgressPct ?? 0)
@@ -1136,16 +1453,36 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
               : "rgba(148, 163, 184, 0.08)";
           ctx.lineWidth = cap || pct > 0 ? 2 : 1.4;
 
-          if (obj.shape === "polygon" && obj.polygon && obj.polygon.length >= 3) {
+          if (ovPxPoly && ovPxPoly.length >= 3) {
             ctx.beginPath();
-            obj.polygon.forEach((v, i) => {
-              const cp = toCanvas(v.x, v.z);
+            let sx = 0;
+            let sy = 0;
+            ovPxPoly.forEach((v, i) => {
+              const cp = basePixelToCanvas(v.x, v.y);
+              sx += cp.cx;
+              sy += cp.cy;
               if (i === 0) ctx.moveTo(cp.cx, cp.cy);
               else ctx.lineTo(cp.cx, cp.cy);
             });
             ctx.closePath();
             ctx.fill();
             ctx.stroke();
+            pt = { cx: sx / ovPxPoly.length, cy: sy / ovPxPoly.length };
+          } else if (ovWorldPoly && ovWorldPoly.length >= 3) {
+            ctx.beginPath();
+            let sx = 0;
+            let sy = 0;
+            ovWorldPoly.forEach((v, i) => {
+              const cp = toCanvas(v.x, v.z);
+              sx += cp.cx;
+              sy += cp.cy;
+              if (i === 0) ctx.moveTo(cp.cx, cp.cy);
+              else ctx.lineTo(cp.cx, cp.cy);
+            });
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            pt = { cx: sx / ovWorldPoly.length, cy: sy / ovWorldPoly.length };
           } else {
             const boxW = Math.max(22, (obj.widthM ?? 11.5) * mapScalePx);
             const boxH = Math.max(22, (obj.depthM ?? 11.5) * mapScalePx);
@@ -1174,6 +1511,26 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           const col = ev.team === 1 ? tColors[1].fill : tColors[0].fill;
           const isFreshRespawn = frameMs - ev.tMs <= 4500;
           drawSpawnMarker(ctx, sp.cx, sp.cy, col, isFreshRespawn ? "respawn_ring" : "rotation_diamond");
+        }
+      }
+
+      // 6b. Standalone 0x07 Spawn Pop Ripples (drawn directly from events so occluded respawns still pulse without drifting dots)
+      if (showSpawnPops) {
+        for (const ev of replay.events) {
+          if (ev.type !== "spawn" || ev.x === undefined || ev.z === undefined) continue;
+          const popAge = frameMs - ev.tMs;
+          if (popAge < 0 || popAge > 450) continue;
+          const spPt = toCanvas(ev.x, ev.z);
+          const spCol = ev.team === 1 ? tColors[1].fill : tColors[0].fill;
+          const spProg = Math.min(1, Math.max(0, popAge / 450));
+          ctx.save();
+          ctx.globalAlpha = Math.max(0.06, 1 - spProg);
+          ctx.beginPath();
+          ctx.arc(spPt.cx, spPt.cy, 8 + spProg * 16, 0, Math.PI * 2);
+          ctx.strokeStyle = spCol;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
         }
       }
 
@@ -1369,6 +1726,67 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
         }
       }
 
+      // 0x06 Bullet Tracers, Headshot Sparks & Floating Damage Numbers
+      if (showTracers || showDamageNumbers) {
+        const windowMs = showDamageNumbers ? 600 : 180;
+        const tracers = evaluateBulletTracersAtTime(replay, frameMs, windowMs, smoothCache);
+        for (const tr of tracers) {
+          const ageMs = frameMs - tr.tMs;
+          const fromPt = toCanvas(tr.fromX, tr.fromZ);
+          const toPt = toCanvas(tr.toX, tr.toZ);
+          const trColor = tr.team === 1 ? tColors[1] : tColors[0];
+
+          if (showTracers && ageMs <= 180) {
+            const fade = Math.max(0.08, 1 - ageMs / 180);
+            ctx.save();
+            ctx.globalAlpha = fade;
+            ctx.strokeStyle = tr.headshot ? "#facc15" : trColor.fill;
+            ctx.lineWidth = tr.headshot ? 2.2 : 1.5;
+            ctx.beginPath();
+            ctx.moveTo(fromPt.cx, fromPt.cy);
+            ctx.lineTo(toPt.cx, toPt.cy);
+            ctx.stroke();
+
+            ctx.fillStyle = tr.headshot ? "#fef08a" : trColor.stroke;
+            ctx.beginPath();
+            ctx.arc(toPt.cx, toPt.cy, tr.headshot ? 3.5 : 2.1, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (tr.headshot) {
+              ctx.strokeStyle = "#facc15";
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.moveTo(toPt.cx - 6, toPt.cy);
+              ctx.lineTo(toPt.cx + 6, toPt.cy);
+              ctx.moveTo(toPt.cx, toPt.cy - 6);
+              ctx.lineTo(toPt.cx, toPt.cy + 6);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          if (showDamageNumbers && tr.damage > 0 && ageMs <= 600) {
+            const dmgProgress = ageMs / 600;
+            const riseY = toPt.cy - 11 - dmgProgress * 18;
+            ctx.save();
+            ctx.globalAlpha = Math.max(0.05, 1 - dmgProgress);
+            ctx.font = tr.headshot
+              ? "700 10px ui-monospace, SFMono-Regular, Menlo, monospace"
+              : "600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.textAlign = "center";
+            ctx.fillStyle = tr.headshot ? "#facc15" : "#f8fafc";
+            ctx.fillText(
+              `-${Math.round(tr.damage)}${tr.headshot ? " HS" : ""}`,
+              toPt.cx,
+              riseY,
+            );
+            ctx.restore();
+          }
+        }
+      }
+
+      latestEntitiesRef.current = entities;
+
       // Living Players
       for (const ent of entities) {
         if (!ent.alive) continue;
@@ -1377,13 +1795,18 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
         const isFollowed = followedPlayerId === ent.playerId;
         const isOnPoint = Boolean(activeHillObj && pointInZoneShape(ent.x, ent.z, activeHillObj));
 
-        if (showCones) {
-          const rad = (ent.yawDeg * Math.PI) / 180;
-          const fwdWx = Math.sin(rad);
-          const fwdWz = Math.cos(rad);
-          const sx = activeMatrix[0] * fwdWx + activeMatrix[1] * fwdWz;
-          const sy = activeMatrix[3] * fwdWx + activeMatrix[4] * fwdWz;
-          const canvasYaw = Math.atan2(sy, sx);
+        const rad = (ent.yawDeg * Math.PI) / 180;
+        const fwdWx = Math.sin(rad);
+        const fwdWz = Math.cos(rad);
+        const sx = activeMatrix[0] * fwdWx + activeMatrix[1] * fwdWz;
+        const sy = activeMatrix[3] * fwdWx + activeMatrix[4] * fwdWz;
+        const canvasYaw = Math.atan2(sy, sx);
+
+        ctx.save();
+        const staleAlpha = (1 - 0.65 * ent.stale) * (ent.isEstimated ? 0.75 : 1);
+        ctx.globalAlpha = Math.max(0.2, staleAlpha);
+
+        if (showCones && ent.hasFreshView) {
           const coneLen = 28;
           const spread = Math.PI / 6;
 
@@ -1402,6 +1825,61 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           ctx.stroke();
         }
 
+        // Stance & Movement FX
+        const isJumping = ent.stance === "jump" || (ent.vy !== undefined && ent.vy > 0.35);
+        if (showStanceFx) {
+          if (ent.stance === "slide") {
+            ctx.save();
+            ctx.strokeStyle = "#e0f2fe";
+            ctx.lineWidth = 1.5;
+            for (const offset of [9.5, 13.5]) {
+              const bx = pt.cx - Math.cos(canvasYaw) * offset;
+              const by = pt.cy - Math.sin(canvasYaw) * offset;
+              ctx.beginPath();
+              ctx.moveTo(
+                bx + Math.cos(canvasYaw - 2.35) * 4.5,
+                by + Math.sin(canvasYaw - 2.35) * 4.5,
+              );
+              ctx.lineTo(bx, by);
+              ctx.lineTo(
+                bx + Math.cos(canvasYaw + 2.35) * 4.5,
+                by + Math.sin(canvasYaw + 2.35) * 4.5,
+              );
+              ctx.stroke();
+            }
+            ctx.restore();
+          } else if (isJumping) {
+            ctx.save();
+            ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+            ctx.beginPath();
+            ctx.ellipse(pt.cx, pt.cy + 5.5, 5.2, 2.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#f8fafc";
+            ctx.lineWidth = 1.25;
+            ctx.beginPath();
+            ctx.arc(pt.cx, pt.cy, 8.8, -Math.PI * 0.85, -Math.PI * 0.15);
+            ctx.stroke();
+            ctx.restore();
+          } else if (ent.stance === "crouch") {
+            ctx.save();
+            ctx.setLineDash([2.5, 2.5]);
+            ctx.beginPath();
+            ctx.arc(pt.cx, pt.cy, 8.2, 0, Math.PI * 2);
+            ctx.strokeStyle = colors.stroke;
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+            ctx.restore();
+          } else if (ent.stance === "mantle") {
+            ctx.save();
+            ctx.strokeStyle = "#fbbf24";
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(pt.cx, pt.cy - 1, 9.5, -Math.PI * 0.8, -Math.PI * 0.2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
         if (isOnPoint && !isFollowed) {
           ctx.save();
           ctx.beginPath();
@@ -1412,24 +1890,39 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           ctx.restore();
         }
 
-        if (ent.isEstimated || isFollowed) {
+        const isSelectedRing = !isFollowed && selectedPlayerId === ent.playerId;
+        if (ent.stale > 0 || ent.isEstimated || isFollowed || isSelectedRing) {
           ctx.save();
-          if (ent.isEstimated) ctx.setLineDash([3, 2]);
+          if (ent.stale > 0 || ent.isEstimated) ctx.setLineDash([2.5, 2.5]);
           ctx.beginPath();
-          ctx.arc(pt.cx, pt.cy, isFollowed ? 11.5 : 9.5, 0, Math.PI * 2);
-          ctx.strokeStyle = isFollowed ? "#facc15" : "#e2e8f0";
-          ctx.lineWidth = isFollowed ? 2 : 1.25;
+          ctx.arc(pt.cx, pt.cy, isFollowed ? 11.5 : isSelectedRing ? 10.8 : 9.5, 0, Math.PI * 2);
+          ctx.strokeStyle = isFollowed ? "#facc15" : isSelectedRing ? "#38bdf8" : "#ffffff";
+          ctx.lineWidth = isFollowed || isSelectedRing ? 2 : 1.25;
           ctx.stroke();
           ctx.restore();
         }
 
-        ctx.beginPath();
-        ctx.arc(pt.cx, pt.cy, 6.5, 0, Math.PI * 2);
-        ctx.fillStyle = colors.fill;
-        ctx.fill();
-        ctx.strokeStyle = "#0b0d11";
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+        if (showStanceFx && ent.stance === "prone") {
+          ctx.save();
+          ctx.translate(pt.cx, pt.cy);
+          ctx.rotate(canvasYaw);
+          ctx.beginPath();
+          ctx.roundRect(-9.5, -4, 19, 8, 4);
+          ctx.fillStyle = colors.fill;
+          ctx.fill();
+          ctx.strokeStyle = "#0b0d11";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.beginPath();
+          ctx.arc(pt.cx, pt.cy, 6.5, 0, Math.PI * 2);
+          ctx.fillStyle = colors.fill;
+          ctx.fill();
+          ctx.strokeStyle = "#0b0d11";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
 
         // Prominent 2F (▲) / Underground (▼) marker on shoulder
         drawElevationTriangle(ctx, pt.cx, pt.cy, ent.elevation);
@@ -1443,6 +1936,19 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           ctx.fillText("B", pt.cx + 10, pt.cy - 3);
         }
 
+        // Compact 24px Live HP Bar under player dot
+        if (showHpBars) {
+          const hpFrac = Math.max(0, Math.min(1, (ent.hp ?? 100) / 100));
+          const barW = 24;
+          const barH = 3;
+          const bx = pt.cx - barW / 2;
+          const by = pt.cy + 9;
+          ctx.fillStyle = "rgba(11, 13, 17, 0.86)";
+          ctx.fillRect(bx - 0.5, by - 0.5, barW + 1, barH + 1);
+          ctx.fillStyle = hpFrac > 0.6 ? "#10b981" : hpFrac >= 0.3 ? "#f59e0b" : "#ef4444";
+          ctx.fillRect(bx, by, Math.max(1, barW * hpFrac), barH);
+        }
+
         if (showNames) {
           ctx.font = "500 10px ui-sans-serif, system-ui, sans-serif";
           ctx.textAlign = "center";
@@ -1453,9 +1959,31 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           ctx.fillText(ent.player.ign, pt.cx, pt.cy - 12);
         }
 
+        if (showStancePills) {
+          const stShort = ent.stance ? STANCE_SHORT_LABEL[ent.stance] ?? "" : "";
+          const ammoTxt =
+            ent.ammoInMag !== undefined
+              ? ent.ammoReserve !== undefined
+                ? `${ent.ammoInMag}/${ent.ammoReserve}`
+                : `${ent.ammoInMag}`
+              : "";
+          const pillText = [stShort, ammoTxt].filter(Boolean).join(" · ");
+          if (pillText) {
+            ctx.font = "600 8.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.textAlign = "center";
+            const pw = ctx.measureText(pillText).width + 6;
+            const py = pt.cy + (showHpBars ? 14 : 10);
+            ctx.fillStyle = "rgba(11, 13, 17, 0.82)";
+            ctx.fillRect(pt.cx - pw / 2, py, pw, 10.5);
+            ctx.fillStyle = "#cbd5e1";
+            ctx.fillText(pillText, pt.cx, py + 8);
+          }
+        }
+
         if (ent.isMeleeOut) {
           drawKnifeBadge(ctx, pt.cx, pt.cy);
         }
+        ctx.restore();
       }
 
       // 11. Draw Saved Annotations + Local Telestrator Strokes
@@ -1564,11 +2092,20 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       alignOpacity,
       alignContrast,
       alignMirrorX,
+      alignMirrorY,
+      mirrorReplayX,
+      flipReplayY,
       showCallouts,
       showHeatmap,
       heatmapKind,
       heatmapResult,
       showSpawns,
+      showSpawnPops,
+      showHpBars,
+      showTracers,
+      showStanceFx,
+      showDamageNumbers,
+      showStancePills,
       ghostSmoothCache,
       showGhost,
       ghostPlayerMap,
@@ -1586,6 +2123,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       showCones,
       showNames,
       swapTeams,
+      selectedPlayerId,
       annotations,
       localStrokes,
       draftPointsPx,
@@ -1666,8 +2204,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       }
 
       if (wx === null || wz === null) return null;
-      const logicalW = 960;
-      const logicalH = 660;
+      const { w: logicalW, h: logicalH } = stageDimsRef.current;
       const mapW = Math.max(1, bgDims.w);
       const mapH = Math.max(1, bgDims.h);
       const baseScale = Math.min(logicalW / mapW, logicalH / mapH);
@@ -1720,11 +2257,57 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [playing, followedPlayerId, autoFocus, timeMs, computeFocusCameraTarget, renderFrame]);
 
+  const renderFrameRef = useRef(renderFrame);
+  renderFrameRef.current = renderFrame;
+
+  // Sync HiDPI backing store directly to full stage width × height (fills stage edge-to-edge with 1:1 uniform world scale, zero dead sidebars & zero stretch)
   useEffect(() => {
-    renderFrame(playing ? timeRef.current : timeMs);
+    const syncStageAndBacking = () => {
+      const stage = stageRef.current;
+      const c = canvasRef.current;
+      const availW = stage && stage.clientWidth > 0 ? Math.floor(stage.clientWidth) : 960;
+      const availH = stage && stage.clientHeight > 0 ? Math.floor(stage.clientHeight) : 660;
+      stageDimsRef.current = { w: availW, h: availH };
+      if (c) {
+        const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
+        const targetW = Math.max(1, Math.round(availW * dpr));
+        const targetH = Math.max(1, Math.round(availH * dpr));
+        if (c.width !== targetW) c.width = targetW;
+        if (c.height !== targetH) c.height = targetH;
+      }
+      renderFrameRef.current(timeRef.current);
+    };
+    syncStageAndBacking();
+    const ro =
+      typeof ResizeObserver !== "undefined" && stageRef.current
+        ? new ResizeObserver(() => {
+            syncStageAndBacking();
+          })
+        : null;
+    if (ro && stageRef.current) ro.observe(stageRef.current);
+    const onFsChange = () => {
+      const isNativeFs = document.fullscreenElement === containerRef.current;
+      setIsFullscreen(isNativeFs);
+      syncStageAndBacking();
+    };
+    if (typeof window === "undefined") {
+      return () => ro?.disconnect();
+    }
+    window.addEventListener("resize", syncStageAndBacking);
+    document?.addEventListener("fullscreenchange", onFsChange);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", syncStageAndBacking);
+      document?.removeEventListener("fullscreenchange", onFsChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (playing) return;
+    renderFrame(timeMs);
   }, [renderFrame, playing, timeMs, camera]);
 
-  // 60fps requestAnimationFrame Loop (imperative canvas draws + smooth Focus damping + throttled React HUD sync)
+  // 60fps requestAnimationFrame Loop (imperative canvas draws + smooth Focus damping + 250ms React HUD sync)
   useEffect(() => {
     if (!playing) return;
     let rafId = 0;
@@ -1732,9 +2315,10 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     let lastReactSync = performance.now();
 
     const step = (now: number) => {
-      const dt = Math.min(80, Math.max(0, now - lastTs));
+      const dt = Math.min(100, Math.max(0, now - lastTs));
       lastTs = now;
-      const next = Math.min(durationMs, timeRef.current + dt * speed);
+      const prev = timeRef.current;
+      const next = Math.min(durationMs, prev + dt * speed);
       timeRef.current = next;
 
       const focusTarget = computeFocusCameraTarget(next);
@@ -1750,7 +2334,12 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
 
       renderFrame(next);
 
-      if (now - lastReactSync >= 85 || next >= durationMs) {
+      const slides = latestEntitiesRef.current
+        .filter((e) => e.alive && e.stance === "slide")
+        .map((e) => ({ playerId: e.playerId }));
+      audioEngineRef.current?.advance(prev, next, speed, replay, slides);
+
+      if (now - lastReactSync >= 250 || next >= durationMs) {
         lastReactSync = now;
         onTimeChangeRef.current(Math.round(next));
         if (focusTarget) {
@@ -1771,15 +2360,17 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   const clientToLogical = (clientX: number, clientY: number): { x: number; y: number } => {
     const c = canvasRef.current!;
     const rect = c.getBoundingClientRect();
+    const { w: logicalW, h: logicalH } = stageDimsRef.current;
     return {
-      x: rect.width > 0 ? ((clientX - rect.left) * 960) / rect.width : 0,
-      y: rect.height > 0 ? ((clientY - rect.top) * 660) / rect.height : 0,
+      x: rect.width > 0 ? ((clientX - rect.left) * logicalW) / rect.width : 0,
+      y: rect.height > 0 ? ((clientY - rect.top) * logicalH) / rect.height : 0,
     };
   };
 
   const logicalToWorld = useCallback(
     (lx: number, ly: number): WorldPoint2D => {
-      const { scale, offsetX, offsetY } = getViewportTransform(960, 660);
+      const { w: logicalW, h: logicalH } = stageDimsRef.current;
+      const { scale, offsetX, offsetY } = getViewportTransform(logicalW, logicalH);
       return inverseAffine(activeMatrix, (lx - offsetX) / scale, (ly - offsetY) / scale);
     },
     [activeMatrix, getViewportTransform],
@@ -1787,7 +2378,8 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
 
   const eraseAtLogicalPoint = useCallback(
     (lx: number, ly: number) => {
-      const { scale, offsetX, offsetY } = getViewportTransform(960, 660);
+      const { w: logicalW, h: logicalH } = stageDimsRef.current;
+      const { scale, offsetX, offsetY } = getViewportTransform(logicalW, logicalH);
       const hitStroke = (geom: AnnotationGeometry): boolean => {
         const toLx = (wp: WorldPoint2D) => {
           const p = applyAffine(activeMatrix, wp.x, wp.z);
@@ -1843,12 +2435,11 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.12 : 0.89;
     if (alignOpen && e.shiftKey) {
-      const pivot = layerMode === "svg" || layerMode === "schematic" ? 500 : 1000;
       setCustomMatrixOverride((prev) =>
         adjustAffineMatrix(prev ?? baseWorldMatrix, {
           scaleMul: factor,
-          pivotPx: pivot,
-          pivotPy: pivot,
+          pivotPx: alignPivot.x,
+          pivotPy: alignPivot.y,
         }),
       );
       return;
@@ -1859,8 +2450,8 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       const nextZoom = Math.min(6, Math.max(1, prev.zoom * factor));
       if (nextZoom === 1) return { zoom: 1, panX: 0, panY: 0 };
       const ratio = nextZoom / prev.zoom;
-      const cx = 480;
-      const cy = 330;
+      const cx = stageDimsRef.current.w / 2;
+      const cy = stageDimsRef.current.h / 2;
       return {
         zoom: nextZoom,
         panX: pt.x - cx - (pt.x - cx - prev.panX) * ratio,
@@ -1872,7 +2463,10 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pt = clientToLogical(e.clientX, e.clientY);
     if (alignOpen && editZonesMode && drawTool === "select") {
-      const { scale, offsetX, offsetY } = getViewportTransform(960, 660);
+      const { scale, offsetX, offsetY } = getViewportTransform(
+        stageDimsRef.current.w,
+        stageDimsRef.current.h,
+      );
       let hitZone: (typeof effectiveHills)[number] | null = null;
       let minDist = 28;
       for (const hill of effectiveHills) {
@@ -1943,11 +2537,19 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       const dy = pt.y - inter.lastPxY;
       inter.lastPxX = pt.x;
       inter.lastPxY = pt.y;
-      const { scale } = getViewportTransform(960, 660);
+      const { scale } = getViewportTransform(stageDimsRef.current.w, stageDimsRef.current.h);
+      const { offsetX, offsetY } = screenDeltaToBaseOffset(
+        dx,
+        dy,
+        scale,
+        mapRotationSteps,
+        mirrorReplayX,
+        flipReplayY,
+      );
       setCustomMatrixOverride((prev) =>
         adjustAffineMatrix(prev ?? baseWorldMatrix, {
-          offsetX: dx / Math.max(0.1, scale),
-          offsetY: dy / Math.max(0.1, scale),
+          offsetX,
+          offsetY,
         }),
       );
       return;
@@ -1994,7 +2596,10 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
 
     if (inter.kind === "pan" && !inter.moved) {
       const pt = clientToLogical(e.clientX, e.clientY);
-      const { scale, offsetX, offsetY } = getViewportTransform(960, 660);
+      const { scale, offsetX, offsetY } = getViewportTransform(
+        stageDimsRef.current.w,
+        stageDimsRef.current.h,
+      );
       const entities = evaluateSmoothFrame(smoothCache, timeRef.current, playerMap);
       let closestId: string | null = null;
       let bestDist = 18;
@@ -2008,6 +2613,9 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           bestDist = d;
           closestId = ent.playerId;
         }
+      }
+      if (closestId) {
+        onSelectPlayer?.(closestId);
       }
       updateFollowedPlayer(followedPlayerIdRef.current === closestId ? null : closestId);
       return;
@@ -2075,20 +2683,32 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       const saveMode: MapCalibrationRecord["mode"] =
         layerMode === "local_image"
           ? "local_image"
-          : layerMode === "tactical" || layerMode === "ingame" || layerMode === "blueprint"
+          : layerMode === "v1" || layerMode === "v2" || layerMode === "tactical" || layerMode === "ingame" || layerMode === "blueprint"
             ? layerMode
             : "tactical";
       const imageStyle =
         layerMode === "local_image"
           ? "custom"
-          : layerMode === "ingame"
-            ? "ingame"
-            : layerMode === "blueprint"
-              ? "blueprint"
-              : "tactical";
+          : layerMode === "v2"
+            ? "v2"
+            : layerMode === "v1"
+              ? "v1"
+              : layerMode === "ingame"
+                ? "ingame"
+                : layerMode === "blueprint"
+                  ? "blueprint"
+                  : "tactical";
+      const savedWorldToPixel =
+        mapRotationSteps !== 0
+          ? adjustAffineMatrix(baseWorldMatrix, {
+              rotationDeg: mapRotationSteps * 90,
+              pivotPx: alignPivot.x,
+              pivotPy: alignPivot.y,
+            })
+          : baseWorldMatrix;
       const res = await saveMapCalibration(replay.meta.mapId, {
         mode: saveMode,
-        worldToPixel: baseWorldMatrix,
+        worldToPixel: savedWorldToPixel,
         reflectZ: true,
         transform: {
           presetSlug,
@@ -2096,9 +2716,16 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           opacity: alignOpacity,
           contrast: alignContrast,
           mirrorX: alignMirrorX,
+          mirrorY: alignMirrorY,
+          mirrorReplayX,
+          flipReplayY,
           ...(zoneOverrides.length > 0 ? { zoneOverrides } : {}),
         },
       });
+      if (mapRotationSteps !== 0) {
+        setMapRotationSteps(0);
+        setCustomMatrixOverride(savedWorldToPixel);
+      }
       onCalibrationSaved?.(
         res.calibration,
         userImageUrl ?? activeVectorMeta.tacticalMapUrl ?? activeVectorMeta.blueprintUrl ?? null,
@@ -2166,12 +2793,12 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   const toggleFullscreen = () => {
     const el = containerRef.current;
     if (!el || typeof document === "undefined") return;
-    if (!document.fullscreenElement) {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    if (next) {
       el.requestFullscreen?.().catch(() => {});
-      setIsFullscreen(true);
-    } else {
+    } else if (document.fullscreenElement) {
       document.exitFullscreen?.().catch(() => {});
-      setIsFullscreen(false);
     }
   };
 
@@ -2187,22 +2814,40 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       .reverse();
   }, [replay.events, timeMs]);
 
+  const activeSelectedId = selectedPlayerId !== undefined ? selectedPlayerId : followedPlayerId;
+  const selectedBroadcastSnap =
+    activeSelectedId && broadcastSnapshots ? broadcastSnapshots.get(activeSelectedId) ?? null : null;
+  const followedPlayer = followedPlayerId ? playerMap.get(followedPlayerId) ?? null : null;
+  const followedLiveEntity = useMemo(() => {
+    if (!followedPlayerId) return null;
+    return evaluateSmoothFrame(smoothCache, timeMs, playerMap).find(
+      (e) => e.playerId === followedPlayerId,
+    ) ?? null;
+  }, [followedPlayerId, smoothCache, timeMs, playerMap]);
+  const selectedOrFollowedId = activeSelectedId ?? followedPlayerId;
+  const selectedGunfight = selectedOrFollowedId ? gunfightStatsByPlayer?.get(selectedOrFollowedId) ?? null : null;
+
   return (
     <div
       ref={containerRef}
-      className="relative flex flex-col rounded-lg border border-white/10 bg-[#0b0d11] overflow-hidden"
+      className={`flex flex-col border border-white/10 bg-[#0b0d11] overflow-hidden ${
+        isFullscreen ? "fixed inset-0 z-50 w-screen h-screen rounded-none border-0" : "relative rounded-lg"
+      }`}
     >
-      {/* Main Interactive Map Stage */}
-      <div className="relative bg-[#0b0d11] flex items-center justify-center overflow-hidden">
+      {/* Main Interactive Map Stage (dynamic stage width × height at uniform 1:1 scale — zero dead space & zero stretch) */}
+      <div
+        ref={stageRef}
+        className={`relative w-full bg-[#0b0d11] flex items-center justify-center overflow-hidden ${
+          isFullscreen ? "flex-1 min-h-0" : "h-[clamp(420px,calc(100vh-270px),680px)]"
+        }`}
+      >
         <canvas
           ref={canvasRef}
-          width={960}
-          height={660}
           onWheel={handleWheel}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
-          className={`w-full h-auto max-h-[680px] block select-none ${
+          className={`w-full h-full block select-none ${
             drawTool === "eraser"
               ? "cursor-cell"
               : drawTool !== "select"
@@ -2216,32 +2861,45 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           data-zoom={camera.zoom.toFixed(2)}
         />
 
-        {/* Top-Center Live Score + Hill Rotation Countdown / Control Lives Pill */}
-        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-3 rounded-lg border border-white/10 bg-[#12161d]/90 px-3.5 py-1.5 backdrop-blur-md shadow-lg">
-          <span className="text-sm font-semibold font-mono tabular-nums text-teal-400">
-            {liveHud.score0}
-            {liveHud.lives0 !== undefined && (
-              <span className="ml-1.5 text-[10px] text-teal-300/80">({liveHud.lives0}♥)</span>
-            )}
-          </span>
-          <div className="text-center leading-tight">
-            <div className="text-[11px] font-semibold text-slate-100">{liveHud.phaseLabel}</div>
-            <div className="text-[10px] font-mono text-slate-400 tabular-nums">
-              {liveHud.subLabel}
-              {liveHud.lives0 !== undefined && (
-                <span className="ml-1.5 text-amber-300">
-                  · A {liveHud.zoneACaptured ? "✓" : `${liveHud.zoneAProgressPct ?? 0}%`} · B {liveHud.zoneBCaptured ? "✓" : `${liveHud.zoneBProgressPct ?? 0}%`}
+        {bgLoading && (
+          <div className="pointer-events-none absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-[#12161d]/90 px-2.5 py-1 text-[11px] font-medium text-teal-300 backdrop-blur-md shadow">
+            <span className="inline-block w-2 h-2 rounded-full bg-teal-400 animate-pulse" />
+            Loading map layer...
+          </div>
+        )}
+
+        {/* Top-Center Live Score + Hill Rotation Countdown / Control Lives Pill (hidden when BroadcastTopBar owns header) */}
+        {!hideInternalScoreboard && (
+          <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-3 rounded-lg border border-white/10 bg-[#12161d]/90 px-3.5 py-1.5 backdrop-blur-md shadow-lg">
+            <span className="text-sm font-semibold font-mono tabular-nums text-teal-400">
+              {swapTeams ? liveHud.score1 : liveHud.score0}
+              {(swapTeams ? liveHud.lives1 : liveHud.lives0) !== undefined && (
+                <span className="ml-1.5 text-[10px] text-teal-300/80">
+                  ({swapTeams ? liveHud.lives1 : liveHud.lives0}♥)
                 </span>
               )}
+            </span>
+            <div className="text-center leading-tight">
+              <div className="text-[11px] font-semibold text-slate-100">{liveHud.phaseLabel}</div>
+              <div className="text-[10px] font-mono text-slate-400 tabular-nums">
+                {liveHud.subLabel}
+                {liveHud.lives0 !== undefined && (
+                  <span className="ml-1.5 text-amber-300">
+                    · A {liveHud.zoneACaptured ? "✓" : `${liveHud.zoneAProgressPct ?? 0}%`} · B {liveHud.zoneBCaptured ? "✓" : `${liveHud.zoneBProgressPct ?? 0}%`}
+                  </span>
+                )}
+              </div>
             </div>
+            <span className="text-sm font-semibold font-mono tabular-nums text-rose-400">
+              {(swapTeams ? liveHud.lives0 : liveHud.lives1) !== undefined && (
+                <span className="mr-1.5 text-[10px] text-rose-300/80">
+                  ({swapTeams ? liveHud.lives0 : liveHud.lives1}♥)
+                </span>
+              )}
+              {swapTeams ? liveHud.score0 : liveHud.score1}
+            </span>
           </div>
-          <span className="text-sm font-semibold font-mono tabular-nums text-rose-400">
-            {liveHud.lives1 !== undefined && (
-              <span className="mr-1.5 text-[10px] text-rose-300/80">({liveHud.lives1}♥)</span>
-            )}
-            {liveHud.score1}
-          </span>
-        </div>
+        )}
 
         {/* Live Kill Feed Strip (Top-Left quiet) */}
         {recentFeedKills.length > 0 && !showDrawMenu && (
@@ -2290,7 +2948,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                 Layers
               </button>
               {showLayersMenu && (
-                <div className="absolute right-full mr-2 top-9 w-56 rounded-lg border border-white/10 bg-[#12161d]/95 p-3 shadow-2xl z-30 space-y-1.5 text-xs backdrop-blur-md">
+                <div className="absolute right-full mr-2 top-0 max-h-[min(340px,calc(100vh-300px))] overflow-y-auto w-56 rounded-lg border border-white/10 bg-[#12161d]/95 p-3 shadow-2xl z-30 space-y-1.5 text-xs backdrop-blur-md">
                   {(
                     [
                       ["Names", showNames, setShowNames],
@@ -2301,9 +2959,15 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                       ["Death ✕ Spots", showDeathMarks, setShowDeathMarks],
                       ["All Match Deaths", showAllMatchDeaths, setShowAllMatchDeaths],
                       ["◆ Spawns", showSpawns, setShowSpawns],
+                      ["Spawn Pop Ripples", showSpawnPops, setShowSpawnPops],
+                      ["Live HP Bars", showHpBars, setShowHpBars],
+                      ["Bullet Tracers & HS", showTracers, setShowTracers],
+                      ["Stance & Movement FX", showStanceFx, setShowStanceFx],
                       ["Kill Vectors", showKillLines, setShowKillLines],
                       ["Utility & Icons", showUtility, setShowUtility],
                       ["Callout Labels", showCallouts, setShowCallouts],
+                      ["Floating Damage (-24 / HS)", showDamageNumbers, setShowDamageNumbers],
+                      ["Live Stance & Ammo Pills", showStancePills, setShowStancePills],
                     ] as Array<[string, boolean, React.Dispatch<React.SetStateAction<boolean>>]>
                   ).map(([label, checked, setter]) => (
                     <label key={label} className="flex items-center justify-between cursor-pointer text-slate-200">
@@ -2380,6 +3044,8 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                   <div className="grid grid-cols-2 gap-1">
                     {(
                       [
+                        ...(activeVectorMeta.v2MapUrl ? [["v2", "Custom 1:1 (v2)"]] : []),
+                        ...(activeVectorMeta.v1MapUrl ? [["v1", "Clean 1:1 (v1)"]] : []),
                         ...(activeVectorMeta.tacticalMapUrl ? [["tactical", "Gamecoach"]] : []),
                         ...(activeVectorMeta.ingameMapUrl ? [["ingame", "In-Game"]] : []),
                         ["blueprint", "Blueprint"],
@@ -2431,6 +3097,13 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                       className="w-full text-left px-2 py-1 rounded hover:bg-white/5 text-slate-200"
                     >
                       Rotate View 90° ({mapRotationSteps * 90}°)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMirrorReplayX((m) => !m)}
+                      className="w-full text-left px-2 py-1 rounded hover:bg-white/5 text-slate-200"
+                    >
+                      {mirrorReplayX ? "✓ Replay Mirrored" : "Mirror Replay Overlay"}
                     </button>
                     <button
                       type="button"
@@ -2511,12 +3184,118 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
               </button>
             )}
 
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAudioMenu((v) => !v);
+                  setShowLayersMenu(false);
+                  setShowMapMenu(false);
+                  setShowLegend(false);
+                  setShowDrawMenu(false);
+                }}
+                aria-label="Replay Audio"
+                title="Replay Audio Foley"
+                className={`w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border backdrop-blur-md text-[11px] font-medium ${
+                  showAudioMenu
+                    ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
+                    : audioSettings.muted
+                      ? "border-white/10 bg-[#12161d]/90 text-slate-400 hover:border-white/25"
+                      : "border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25"
+                }`}
+              >
+                {audioSettings.muted ? (
+                  <VolumeX className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                )}
+                Audio
+              </button>
+              {showAudioMenu && (
+                <div className="absolute right-full mr-2 top-0 w-56 rounded-lg border border-white/10 bg-[#12161d]/95 p-3 shadow-2xl z-30 space-y-2 text-xs backdrop-blur-md">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-200">Replay Foley Audio</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngineRef.current?.ensureContext();
+                        updateAudioSettings({ muted: !audioSettings.muted });
+                      }}
+                      className={`px-2 py-0.5 rounded border text-[10px] font-mono ${
+                        audioSettings.muted
+                          ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                          : "border-teal-500/40 bg-teal-500/15 text-teal-300"
+                      }`}
+                    >
+                      {audioSettings.muted ? "Muted" : "Active"}
+                    </button>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[11px] text-slate-400">
+                      <span>Volume</span>
+                      <span className="font-mono text-slate-200">
+                        {Math.round(audioSettings.volume * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={Math.round(audioSettings.volume * 100)}
+                      onChange={(e) => {
+                        audioEngineRef.current?.ensureContext();
+                        updateAudioSettings({
+                          volume: Number(e.target.value) / 100,
+                          muted: false,
+                        });
+                      }}
+                      aria-label="Replay audio volume"
+                      className="w-full accent-teal-400"
+                    />
+                  </div>
+                  <div className="pt-1.5 border-t border-white/10 space-y-1">
+                    {(
+                      [
+                        ["combat", "Combat (Shots / HS / Slides)"],
+                        ["utility", "Utility (Smoke / Frag / Trophy)"],
+                        ["objectives", "Objectives (Hills / Bomb)"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label
+                        key={key}
+                        className="flex items-center justify-between cursor-pointer text-[11px] text-slate-200"
+                      >
+                        <span>{label}</span>
+                        <input
+                          type="checkbox"
+                          checked={audioSettings.categories[key]}
+                          onChange={(e) =>
+                            updateAudioSettings({
+                              categories: {
+                                ...audioSettings.categories,
+                                [key]: e.target.checked,
+                              },
+                            })
+                          }
+                          className="accent-teal-400"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    Gunfire softens at 1.5x-2x and mutes above 2x.
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => {
                 setShowLegend((v) => !v);
                 setShowLayersMenu(false);
                 setShowMapMenu(false);
+                setShowAudioMenu(false);
               }}
               aria-label="Legend"
               className={`w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border backdrop-blur-md text-[11px] font-medium ${
@@ -2566,17 +3345,26 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           imageStyle={
             layerMode === "local_image"
               ? "custom"
-              : layerMode === "ingame"
-                ? "ingame"
-                : layerMode === "blueprint"
-                  ? "blueprint"
-                  : "tactical"
+              : layerMode === "v2"
+                ? "v2"
+                : layerMode === "v1"
+                  ? "v1"
+                  : layerMode === "ingame"
+                    ? "ingame"
+                    : layerMode === "blueprint"
+                      ? "blueprint"
+                      : "tactical"
           }
+          hasV1Map={Boolean(activeVectorMeta.v1MapUrl)}
+          hasV2Map={Boolean(activeVectorMeta.v2MapUrl)}
           hasTacticalMap={Boolean(activeVectorMeta.tacticalMapUrl)}
           hasIngameMap={Boolean(activeVectorMeta.ingameMapUrl)}
           opacity={alignOpacity}
           contrast={alignContrast}
           mirrorX={alignMirrorX}
+          mirrorY={alignMirrorY}
+          mirrorReplayX={mirrorReplayX}
+          flipReplayY={flipReplayY}
           editZonesMode={editZonesMode}
           selectedZoneLabel={
             effectiveHills.find((h) => `hp-${h.index}` === selectedZoneId)?.label ?? null
@@ -2587,11 +3375,15 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
             setCustomMatrixOverride(null);
             const target = getTacticalMapById(slug);
             setLayerMode(
-              target?.tacticalMapUrl
-                ? "tactical"
-                : target?.ingameMapUrl
-                  ? "ingame"
-                  : "blueprint",
+              target?.v2MapUrl
+                ? "v2"
+                : target?.v1MapUrl
+                  ? "v1"
+                  : target?.tacticalMapUrl
+                    ? "tactical"
+                    : target?.ingameMapUrl
+                      ? "ingame"
+                      : "blueprint",
             );
           }}
           onSelectStyle={(style) => {
@@ -2602,9 +3394,9 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           onRotate={(deg) =>
             setCustomMatrixOverride((prev) =>
               adjustAffineMatrix(prev ?? baseWorldMatrix, {
-                rotationDeg: deg,
-                pivotPx: layerMode === "svg" || layerMode === "schematic" ? 500 : 1000,
-                pivotPy: layerMode === "svg" || layerMode === "schematic" ? 500 : 1000,
+                rotationDeg: mirrorReplayX ? -deg : deg,
+                pivotPx: alignPivot.x,
+                pivotPy: alignPivot.y,
               }),
             )
           }
@@ -2612,12 +3404,15 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
             setCustomMatrixOverride((prev) =>
               adjustAffineMatrix(prev ?? baseWorldMatrix, {
                 scaleMul: mul,
-                pivotPx: layerMode === "svg" || layerMode === "schematic" ? 500 : 1000,
-                pivotPy: layerMode === "svg" || layerMode === "schematic" ? 500 : 1000,
+                pivotPx: alignPivot.x,
+                pivotPy: alignPivot.y,
               }),
             )
           }
           onToggleMirror={() => setAlignMirrorX((m) => !m)}
+          onToggleMirrorY={() => setAlignMirrorY((m) => !m)}
+          onToggleMirrorReplay={() => setMirrorReplayX((m) => !m)}
+          onToggleFlipReplayY={() => setFlipReplayY((m) => !m)}
           onToggleEditZones={() => setEditZonesMode((v) => !v)}
           onResizeSelectedZone={(deltaM) => {
             if (!selectedZoneId) return;
@@ -2648,6 +3443,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
             setAlignOpacity(0.92);
             setAlignContrast(1.08);
             setAlignMirrorX(false);
+            setMirrorReplayX(false);
           }}
           onSave={handleSaveAlign}
           onClose={() => {
@@ -2656,84 +3452,201 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           }}
         />
 
-        {/* Bottom-Left Subtle Map Tag & Focus Pill */}
-        <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 text-[11px] font-mono">
-          <div className="rounded border border-white/10 bg-[#12161d]/85 px-2 py-1 text-slate-300 backdrop-blur-sm">
-            {activeVectorMeta.displayName}
+        {/* Bottom-Left Map Tag, Focus Indicator & Compact Zoom Controls */}
+        <div className="pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-2 text-[11px] font-mono max-w-[360px] z-20">
+          {!selectedBroadcastSnap && followedPlayer && (
+            <div
+              data-testid="player-telemetry-card"
+              className="pointer-events-auto w-full rounded-lg border border-white/15 bg-[#12161d]/95 p-2.5 shadow-xl backdrop-blur-md space-y-1.5 text-[11px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      (followedPlayer.team === focusTeam) ? "bg-teal-400" : "bg-rose-400"
+                    }`}
+                  />
+                  <span className="font-sans font-semibold text-slate-100 truncate">
+                    {followedPlayer.ign}
+                  </span>
+                  {followedPlayer.profile?.accountBind && followedPlayer.profile.accountBind !== "none" && (
+                    <span className="px-1 py-0.2 rounded bg-white/10 text-[9px] uppercase text-slate-300">
+                      {followedPlayer.profile.accountBind === "facebook"
+                        ? "FB"
+                        : followedPlayer.profile.accountBind === "garena"
+                          ? "Garena"
+                          : "Linked"}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => updateFollowedPlayer(null)}
+                  aria-label="Close telemetry card"
+                  className="text-slate-400 hover:text-white px-1"
+                >
+                  ×
+                </button>
+              </div>
+              {followedPlayer.profile?.deviceModel && (
+                <div className="text-[10px] text-slate-400 truncate">
+                  {followedPlayer.profile.deviceModel}
+                  {followedPlayer.profile.osVersion ? ` · ${followedPlayer.profile.osVersion}` : ""}
+                </div>
+              )}
+              <div className="flex items-center gap-2 text-[10px]">
+                <span className="text-slate-400">HP</span>
+                <div className="flex-1 h-1.5 rounded bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full ${
+                      (followedLiveEntity?.hp ?? 0) > 60
+                        ? "bg-emerald-500"
+                        : (followedLiveEntity?.hp ?? 0) >= 30
+                          ? "bg-amber-500"
+                          : "bg-rose-500"
+                    }`}
+                    style={{
+                      width: `${Math.max(0, Math.min(100, followedLiveEntity?.alive ? followedLiveEntity.hp : 0))}%`,
+                    }}
+                  />
+                </div>
+                <span className="tabular-nums text-slate-200">
+                  {followedLiveEntity?.alive ? Math.round(followedLiveEntity.hp) : "DEAD"}
+                </span>
+                {followedLiveEntity?.stance && (
+                  <span className="px-1 rounded bg-white/10 text-[9px] uppercase text-teal-300">
+                    {followedLiveEntity.stance}
+                  </span>
+                )}
+              </div>
+              {followedLiveEntity?.alive && (followedLiveEntity.weaponName || followedLiveEntity.ammoInMag !== undefined) && (
+                <div className="flex items-center justify-between text-[10px] text-slate-300">
+                  <span className="truncate">{followedLiveEntity.weaponName ?? "Weapon"}</span>
+                  {followedLiveEntity.ammoInMag !== undefined && (
+                    <span className="text-teal-300 tabular-nums">
+                      {followedLiveEntity.ammoInMag}
+                      {followedLiveEntity.ammoReserve !== undefined ? `/${followedLiveEntity.ammoReserve}` : ""}
+                    </span>
+                  )}
+                </div>
+              )}
+              {followedPlayer.movement && (
+                <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] text-slate-400 border-t border-white/10 pt-1">
+                  <span>SLD {followedPlayer.movement.slides}</span>
+                  <span>JMP {followedPlayer.movement.jumps}</span>
+                  <span>PRN {followedPlayer.movement.prones}</span>
+                  {selectedGunfight && (
+                    <>
+                      <span>{selectedGunfight.shotsHit} hit ({selectedGunfight.headshotPct}% HS)</span>
+                      <span>{selectedGunfight.avgBulletsToKill} BTK · {selectedGunfight.avgTtkMs}ms</span>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="rounded border border-white/10 bg-[#12161d]/85 px-2 py-1 text-slate-300 backdrop-blur-sm">
+              {activeVectorMeta.displayName}
+            </div>
+            {/* Zoom & Fullscreen Controls (anchored bottom-left to leave bottom-right free for Broadcast Selected Player card) */}
+            <div className="pointer-events-auto flex items-center gap-1 rounded-md border border-white/10 bg-[#12161d]/90 p-1 backdrop-blur-md text-xs">
+              <button
+                type="button"
+                onClick={() =>
+                  setCamera((c) => {
+                    const nz = Math.max(1, c.zoom / 1.25);
+                    return nz <= 1.01 ? { zoom: 1, panX: 0, panY: 0 } : { ...c, zoom: nz };
+                  })
+                }
+                aria-label="Zoom out"
+                title="Zoom out"
+                className="p-1 rounded text-slate-300 hover:text-white hover:bg-white/5"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={resetCamera}
+                aria-label="Reset zoom"
+                title="Reset zoom & pan (Fit)"
+                className="px-1.5 py-0.5 rounded font-mono text-[11px] tabular-nums text-slate-200 hover:bg-white/5 inline-flex items-center gap-1"
+              >
+                {camera.zoom > 1.02 && <RotateCcw className="w-3 h-3 text-teal-400" />}
+                {camera.zoom.toFixed(1)}×
+              </button>
+              <button
+                type="button"
+                onClick={() => setCamera((c) => ({ ...c, zoom: Math.min(6, c.zoom * 1.25) }))}
+                aria-label="Zoom in"
+                title="Zoom in"
+                className="p-1 rounded text-slate-300 hover:text-white hover:bg-white/5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                title="Toggle fullscreen"
+                className="p-1 rounded text-slate-300 hover:text-white hover:bg-white/5 border-l border-white/10 pl-1.5 ml-0.5"
+              >
+                {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+            {followedPlayerId && (
+              <div className="pointer-events-auto flex items-center gap-1.5 rounded border border-amber-400/40 bg-[#12161d]/90 px-2 py-1 text-amber-300">
+                <span>Following {playerMap.get(followedPlayerId)?.ign}</span>
+                <button
+                  type="button"
+                  onClick={() => updateFollowedPlayer(null)}
+                  aria-label="Stop following player"
+                  className="text-slate-400 hover:text-white"
+                >
+                  ×
+                </button>
+              </div>
+            )}
+            {!followedPlayerId && autoFocus && (
+              <div className="pointer-events-auto flex items-center gap-1.5 rounded border border-amber-400/40 bg-[#12161d]/90 px-2 py-1 text-amber-300">
+                <span>Auto Focus · Gunfights</span>
+                <button
+                  type="button"
+                  onClick={() => setAutoFocus(false)}
+                  aria-label="Disable auto focus"
+                  className="text-slate-400 hover:text-white"
+                >
+                  ×
+                </button>
+              </div>
+            )}
           </div>
-          {followedPlayerId && (
-            <div className="pointer-events-auto flex items-center gap-1.5 rounded border border-amber-400/40 bg-[#12161d]/90 px-2 py-1 text-amber-300">
-              <span>Following {playerMap.get(followedPlayerId)?.ign}</span>
-              <button
-                type="button"
-                onClick={() => updateFollowedPlayer(null)}
-                aria-label="Stop following player"
-                className="text-slate-400 hover:text-white"
-              >
-                ×
-              </button>
-            </div>
-          )}
-          {!followedPlayerId && autoFocus && (
-            <div className="pointer-events-auto flex items-center gap-1.5 rounded border border-amber-400/40 bg-[#12161d]/90 px-2 py-1 text-amber-300">
-              <span>Auto Focus · Gunfights</span>
-              <button
-                type="button"
-                onClick={() => setAutoFocus(false)}
-                aria-label="Disable auto focus"
-                className="text-slate-400 hover:text-white"
-              >
-                ×
-              </button>
-            </div>
-          )}
         </div>
 
-        {/* Bottom-Right Zoom & Fullscreen Controls */}
-        <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 rounded-md border border-white/10 bg-[#12161d]/90 p-1 backdrop-blur-md text-xs">
-          <button
-            type="button"
-            onClick={() =>
-              setCamera((c) => {
-                const nz = Math.max(1, c.zoom / 1.25);
-                return nz <= 1.01 ? { zoom: 1, panX: 0, panY: 0 } : { ...c, zoom: nz };
-              })
-            }
-            aria-label="Zoom out"
-            title="Zoom out"
-            className="p-1 rounded text-slate-300 hover:text-white hover:bg-white/5"
-          >
-            <Minus className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={resetCamera}
-            aria-label="Reset zoom"
-            title="Reset zoom & pan (Fit)"
-            className="px-1.5 py-0.5 rounded font-mono text-[11px] tabular-nums text-slate-200 hover:bg-white/5 inline-flex items-center gap-1"
-          >
-            {camera.zoom > 1.02 && <RotateCcw className="w-3 h-3 text-teal-400" />}
-            {camera.zoom.toFixed(1)}×
-          </button>
-          <button
-            type="button"
-            onClick={() => setCamera((c) => ({ ...c, zoom: Math.min(6, c.zoom * 1.25) }))}
-            aria-label="Zoom in"
-            title="Zoom in"
-            className="p-1 rounded text-slate-300 hover:text-white hover:bg-white/5"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-            title="Toggle fullscreen"
-            className="p-1 rounded text-slate-300 hover:text-white hover:bg-white/5 border-l border-white/10 pl-1.5 ml-0.5"
-          >
-            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-          </button>
-        </div>
+        {/* Bottom-Right Selected Player Live Broadcast Card */}
+        {selectedBroadcastSnap && !alignOpen && (
+          <div className="pointer-events-none absolute bottom-3 right-3 z-20">
+            <SelectedPlayerCard
+              snap={selectedBroadcastSnap}
+              displaySlot={selectedDisplaySlot}
+              mode={replay.meta.mode}
+              usTeam={focusTeam}
+              swapTeams={swapTeams}
+              isFollowing={followedPlayerId === selectedBroadcastSnap.player.id}
+              onToggleFollow={() => {
+                const pid = selectedBroadcastSnap.player.id;
+                updateFollowedPlayer(followedPlayerId === pid ? null : pid);
+              }}
+              onClose={() => {
+                onSelectPlayer?.(null);
+                if (followedPlayerId === selectedBroadcastSnap.player.id) {
+                  updateFollowedPlayer(null);
+                }
+              }}
+              gunfightStats={selectedGunfight}
+            />
+          </div>
+        )}
       </div>
 
       {/* Multi-Track Hill / Round / Kill Scrubber & Transport */}
@@ -2751,8 +3664,13 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           timeRef.current = ms;
           onTimeChange(ms);
         }}
-        onTogglePlay={() => setPlaying((p) => !p)}
-        onSpeedChange={setSpeed}
+        onTogglePlay={() => {
+          setPlaying((p) => {
+            if (!p) audioEngineRef.current?.ensureContext();
+            return !p;
+          });
+        }}
+        onSpeedChange={handleSpeedChange}
         onJumpRoundDelta={jumpToRoundIndex}
         onJumpKillDelta={jumpToKillDelta}
         onShareTimestamp={handleShareClick}

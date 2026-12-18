@@ -16,6 +16,16 @@ import {
   X,
 } from "lucide-react";
 import {
+  InlineErrorBanner,
+  isAbortError,
+  OperationProgressModal,
+  SkeletonBlock,
+  TableSkeletonRows,
+  UpdatingBadge,
+  useGlobalLoadingIndicator,
+} from "../components/LoadingUI";
+import { TeamRosterModal } from "../components/TeamRosterModal";
+import {
   createScrim,
   DEFAULT_CODM_PACKAGE,
   deleteReplay,
@@ -25,21 +35,47 @@ import {
   fetchDriveStatus,
   fetchReplays,
   fetchScrims,
+  fetchTeams,
   importBundle,
   importLocalDriveSamples,
   patchReplay,
   SUPPORTED_CODM_PACKAGES,
   syncAdbReplays,
   syncRemoteDrive,
-  uploadReplayFile,
+  uploadReplayFilesBulk,
   type AdbStatusResponse,
   type DriveStatusResponse,
   type ExportBundleV1,
+  type PerspectiveSettings,
   type ReplaySummary,
   type ScrimRecord,
   type SupportedCodmPackage,
+  type TeamRosterRecord,
 } from "../lib/api";
+import {
+  getLocalSnapshot,
+  getMemoryCache,
+  invalidateClientCache,
+  setLocalSnapshot,
+  setMemoryCache,
+} from "../lib/clientCache";
 import { formatDurationCompact, formatModeLabel } from "../lib/telemetry";
+
+interface LibraryFilterState {
+  teamTag: string;
+  scrimId: string;
+  mode: "" | GameMode;
+  roomType: "all" | "custom" | "ranked";
+  includeTraining: boolean;
+}
+
+const DEFAULT_LIBRARY_FILTERS: LibraryFilterState = {
+  teamTag: "",
+  scrimId: "",
+  mode: "",
+  roomType: "all",
+  includeTraining: false,
+};
 
 export interface LibraryPageProps {
   onOpenReplay: (replayId: string) => void;
@@ -50,116 +86,369 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   onOpenReplay,
   onOpenAnalysis,
 }) => {
-  const [replays, setReplays] = useState<ReplaySummary[]>([]);
-  const [scrims, setScrims] = useState<ScrimRecord[]>([]);
+  const initialSavedFilters = useMemo(
+    () => getLocalSnapshot<LibraryFilterState>("library:appliedFilters") ?? DEFAULT_LIBRARY_FILTERS,
+    [],
+  );
+  const [draftFilters, setDraftFilters] = useState<LibraryFilterState>(initialSavedFilters);
+  const [appliedFilters, setAppliedFilters] = useState<LibraryFilterState>(initialSavedFilters);
+  const initialCacheKey = useMemo(
+    () => `replays:lib:${JSON.stringify(initialSavedFilters)}`,
+    [initialSavedFilters],
+  );
+  const [replays, setReplays] = useState<ReplaySummary[]>(
+    () =>
+      getMemoryCache<ReplaySummary[]>(initialCacheKey) ??
+      getLocalSnapshot<ReplaySummary[]>(initialCacheKey) ??
+      [],
+  );
+  const [scrims, setScrims] = useState<ScrimRecord[]>(
+    () => getMemoryCache<ScrimRecord[]>("scrims:all") ?? getLocalSnapshot<ScrimRecord[]>("scrims:all") ?? [],
+  );
+  const [teams, setTeams] = useState<string[]>(
+    () => getMemoryCache<string[]>("teams") ?? getLocalSnapshot<string[]>("teams") ?? [],
+  );
+  const [rosters, setRosters] = useState<TeamRosterRecord[]>(
+    () => getMemoryCache<TeamRosterRecord[]>("rosters") ?? getLocalSnapshot<TeamRosterRecord[]>("rosters") ?? [],
+  );
+  const [perspective, setPerspective] = useState<PerspectiveSettings>(
+    () =>
+      getMemoryCache<PerspectiveSettings>("perspective") ??
+      getLocalSnapshot<PerspectiveSettings>("perspective") ?? { playerId: null, rosterId: null },
+  );
+  const [rosterModalOpen, setRosterModalOpen] = useState(false);
   const [adbStatus, setAdbStatus] = useState<AdbStatusResponse | null>(null);
   const [driveStatus, setDriveStatus] = useState<DriveStatusResponse | null>(null);
 
   const [selectedPackage, setSelectedPackage] =
     useState<SupportedCodmPackage>(DEFAULT_CODM_PACKAGE);
   const [uploadRegion, setUploadRegion] = useState<"auto" | ReplayRegion>("auto");
-  const [selectedScrimFilter, setSelectedScrimFilter] = useState<string>("");
-  const [modeFilter, setModeFilter] = useState<"" | GameMode>("");
-  const [roomTypeFilter, setRoomTypeFilter] = useState<"all" | "custom" | "ranked">("all");
   const [uploadScrimId, setUploadScrimId] = useState<string>("");
-  const [includeTraining, setIncludeTraining] = useState<boolean>(false);
+  const [uploadTeamTag, setUploadTeamTag] = useState<string>("");
 
   const [importDrawerOpen, setImportDrawerOpen] = useState(false);
   const [newScrimName, setNewScrimName] = useState("");
   const [newScrimOpponent, setNewScrimOpponent] = useState("");
+  const [newScrimTeamTag, setNewScrimTeamTag] = useState("");
   const [isDragging, setIsDragging] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(
+    () =>
+      (getMemoryCache<ReplaySummary[]>(initialCacheKey) ??
+        getLocalSnapshot<ReplaySummary[]>(initialCacheKey)) === null,
+  );
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
+  const [modalOp, setModalOp] = useState<{
+    title: string;
+    subtitle: string;
+    cancellable?: boolean;
+  } | null>(null);
+  const [localBulkDir, setLocalBulkDir] = useState("");
+  const [driveFolderInput, setDriveFolderInput] = useState("");
   const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
   const bundleInputRef = useRef<HTMLInputElement | null>(null);
+  const fetchAbortRef = useRef<AbortController | null>(null);
+  const opAbortRef = useRef<AbortController | null>(null);
+
+  const isFiltersDirty = JSON.stringify(draftFilters) !== JSON.stringify(appliedFilters);
+
+  useGlobalLoadingIndicator("library-fetch", initialLoading || isRefreshing);
 
   const refreshAll = useCallback(async () => {
+    fetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
+    const cacheKey = `replays:lib:${JSON.stringify(appliedFilters)}`;
+    const cached =
+      getMemoryCache<ReplaySummary[]>(cacheKey) ?? getLocalSnapshot<ReplaySummary[]>(cacheKey);
+    if (cached) {
+      setReplays(cached);
+      setInitialLoading(false);
+    }
+
+    setIsRefreshing(true);
+    setLoadError(null);
     try {
-      const [repRes, scrimRes, adbRes, drvRes] = await Promise.all([
+      const [repRes, scrimRes, teamsRes, adbRes, drvRes] = await Promise.all([
         fetchReplays({
-          scrimId: selectedScrimFilter || undefined,
-          mode: modeFilter || undefined,
-          roomType: roomTypeFilter === "all" ? undefined : roomTypeFilter,
-          includeTraining,
+          teamTag: appliedFilters.teamTag || undefined,
+          scrimId: appliedFilters.scrimId || undefined,
+          mode: appliedFilters.mode || undefined,
+          roomType: appliedFilters.roomType === "all" ? undefined : appliedFilters.roomType,
+          includeTraining: appliedFilters.includeTraining,
+          signal: controller.signal,
         }),
-        fetchScrims(),
-        fetchAdbStatus().catch(() => null),
-        fetchDriveStatus().catch(() => null),
+        fetchScrims({ signal: controller.signal }),
+        fetchTeams({ signal: controller.signal }).catch(() => ({
+          teams: [],
+          rosters: [],
+          perspective: { playerId: null, rosterId: null },
+        })),
+        fetchAdbStatus({ signal: controller.signal }).catch(() => null),
+        fetchDriveStatus({ signal: controller.signal }).catch(() => null),
       ]);
-      setReplays(repRes.replays);
-      setScrims(scrimRes.scrims);
+      if (controller.signal.aborted) return;
+      const nextReplays = repRes?.replays ?? [];
+      const nextScrims = scrimRes?.scrims ?? [];
+      const nextTeams = teamsRes?.teams ?? [];
+      const nextRosters = teamsRes?.rosters ?? [];
+      const nextPerspective = teamsRes?.perspective ?? { playerId: null, rosterId: null };
+      setReplays(nextReplays);
+      setScrims(nextScrims);
+      setTeams(nextTeams);
+      setRosters(nextRosters);
+      setPerspective(nextPerspective);
+      setMemoryCache(cacheKey, nextReplays);
+      setLocalSnapshot(cacheKey, nextReplays);
+      setMemoryCache("scrims:all", nextScrims);
+      setLocalSnapshot("scrims:all", nextScrims);
+      setMemoryCache("teams", nextTeams);
+      setLocalSnapshot("teams", nextTeams);
+      setMemoryCache("rosters", nextRosters);
+      setLocalSnapshot("rosters", nextRosters);
+      setMemoryCache("perspective", nextPerspective);
+      setLocalSnapshot("perspective", nextPerspective);
       if (adbRes) {
         setAdbStatus(adbRes);
         setSelectedPackage(adbRes.defaultPackage);
       }
       if (drvRes) setDriveStatus(drvRes);
+      setInitialLoading(false);
     } catch (err) {
-      setBanner({
-        kind: "err",
-        text: err instanceof Error ? err.message : "Failed to load replay library",
-      });
+      if (isAbortError(err)) return;
+      setLoadError(err instanceof Error ? err.message : "Failed to load replay library");
+      setInitialLoading(false);
+    } finally {
+      if (fetchAbortRef.current === controller) {
+        setIsRefreshing(false);
+      }
     }
-  }, [selectedScrimFilter, modeFilter, roomTypeFilter, includeTraining]);
+  }, [appliedFilters]);
 
   useEffect(() => {
     refreshAll();
+    return () => fetchAbortRef.current?.abort();
   }, [refreshAll]);
 
-  const handleFilesUpload = async (files: FileList | File[]) => {
-    const arr = Array.from(files);
-    if (arr.length === 0) return;
-    setBusyAction("upload");
-    setBanner(null);
-    let uploaded = 0;
-    let duplicates = 0;
-    const errors: string[] = [];
+  const handleApplyFilters = () => {
+    setLocalSnapshot("library:appliedFilters", draftFilters);
+    if (JSON.stringify(draftFilters) === JSON.stringify(appliedFilters)) {
+      refreshAll();
+    } else {
+      setAppliedFilters(draftFilters);
+    }
+  };
 
-    for (const file of arr) {
-      try {
-        const res = await uploadReplayFile(file, {
-          region: uploadRegion === "auto" ? undefined : uploadRegion,
-          scrimId: uploadScrimId || null,
-        });
-        if (res.duplicate) duplicates++;
-        else uploaded++;
-      } catch (err) {
-        errors.push(`${file.name}: ${err instanceof Error ? err.message : String(err)}`);
+  const handleResetFilters = () => {
+    setDraftFilters(appliedFilters);
+  };
+
+  const startCancelableOp = (title: string, subtitle: string): AbortController => {
+    opAbortRef.current?.abort();
+    const controller = new AbortController();
+    opAbortRef.current = controller;
+    setModalOp({ title, subtitle, cancellable: true });
+    return controller;
+  };
+
+  const handleCancelOp = () => {
+    opAbortRef.current?.abort();
+    opAbortRef.current = null;
+    setModalOp(null);
+    setBusyAction(null);
+    setUploadProgress(null);
+  };
+
+  const collectDroppedBinFiles = async (dataTransfer: DataTransfer): Promise<File[]> => {
+    const collected: File[] = [];
+    const items = dataTransfer.items;
+
+    const readEntry = async (entry: FileSystemEntry): Promise<void> => {
+      if (entry.isFile) {
+        const file = await new Promise<File>((resolve, reject) =>
+          (entry as FileSystemFileEntry).file(resolve, reject),
+        );
+        if (file.name.toLowerCase().endsWith(".bin")) {
+          collected.push(file);
+        }
+      } else if (entry.isDirectory) {
+        const reader = (entry as FileSystemDirectoryEntry).createReader();
+        const readAllEntries = async (): Promise<FileSystemEntry[]> => {
+          const out: FileSystemEntry[] = [];
+          while (true) {
+            const batch = await new Promise<FileSystemEntry[]>((resolve, reject) =>
+              reader.readEntries(resolve, reject),
+            );
+            if (batch.length === 0) break;
+            out.push(...batch);
+          }
+          return out;
+        };
+        const subEntries = await readAllEntries();
+        for (const sub of subEntries) {
+          await readEntry(sub);
+        }
+      }
+    };
+
+    if (items && items.length > 0 && typeof items[0].webkitGetAsEntry === "function") {
+      const entries: FileSystemEntry[] = [];
+      for (const item of Array.from(items)) {
+        const entry = item.webkitGetAsEntry();
+        if (entry) entries.push(entry);
+      }
+      if (entries.length > 0) {
+        for (const entry of entries) {
+          await readEntry(entry);
+        }
+        return collected;
       }
     }
 
-    await refreshAll();
-    setBusyAction(null);
-    if (errors.length > 0) {
-      setBanner({ kind: "err", text: errors.join(" | ") });
-    } else {
-      setBanner({
-        kind: "ok",
-        text: `Imported ${uploaded} replay(s) (${duplicates} duplicate skipped).`,
+    return Array.from(dataTransfer.files).filter((f) => f.name.toLowerCase().endsWith(".bin"));
+  };
+
+  const handleFilesUpload = async (files: FileList | File[]) => {
+    const allFiles = Array.from(files);
+    if (allFiles.length === 0) return;
+    const binFiles = allFiles.filter((f) => f.name.toLowerCase().endsWith(".bin"));
+    if (binFiles.length === 0) {
+      setBanner({ kind: "err", text: "No .bin replay files found in selection." });
+      return;
+    }
+
+    setBusyAction("upload");
+    setUploadProgress({ done: 0, total: binFiles.length });
+    setBanner(null);
+    const controller = startCancelableOp(
+      "Bulk Importing .bin Replays",
+      `Decoding and indexing ${binFiles.length} replay file(s)...`,
+    );
+
+    try {
+      const res = await uploadReplayFilesBulk(binFiles, {
+        region: uploadRegion === "auto" ? undefined : uploadRegion,
+        scrimId: uploadScrimId || null,
+        teamTag: uploadTeamTag.trim() || null,
+        signal: controller.signal,
+        onProgress: (done, total) => setUploadProgress({ done, total }),
       });
-      setImportDrawerOpen(false);
+
+      invalidateClientCache("all");
+      await refreshAll();
+      if (res.errors.length > 0) {
+        const errText = res.errors.map((e) => `${e.file}: ${e.error}`).join(" | ");
+        setBanner({
+          kind: "err",
+          text: `Imported ${res.imported}, duplicates ${res.duplicates}, failed ${res.errors.length}: ${errText}`,
+        });
+      } else {
+        setBanner({
+          kind: "ok",
+          text: `Bulk imported ${res.imported} .bin replay(s) (${res.duplicates} duplicate skipped out of ${res.total}).`,
+        });
+        setImportDrawerOpen(false);
+      }
+    } catch (err) {
+      if (isAbortError(err)) {
+        setBanner({ kind: "ok", text: "Bulk .bin import cancelled." });
+      } else {
+        setBanner({
+          kind: "err",
+          text: err instanceof Error ? err.message : String(err),
+        });
+      }
+    } finally {
+      opAbortRef.current = null;
+      setModalOp(null);
+      setBusyAction(null);
+      setUploadProgress(null);
+    }
+  };
+
+  const handleLocalDirBulkImport = async () => {
+    const dir = localBulkDir.trim();
+    if (!dir) return;
+    setBusyAction("local-dir");
+    setBanner(null);
+    const controller = startCancelableOp(
+      "Importing Local Folder",
+      `Scanning ${dir} for .bin replays...`,
+    );
+    try {
+      const res = await importLocalDriveSamples(
+        {
+          dir,
+          scrimId: uploadScrimId || null,
+          teamTag: uploadTeamTag.trim() || null,
+          region: uploadRegion === "auto" ? undefined : uploadRegion,
+          recursive: true,
+        },
+        { signal: controller.signal },
+      );
+      invalidateClientCache("all");
+      await refreshAll();
+      const errSuffix =
+        res.errors.length > 0 ? ` (${res.errors.length} failed)` : "";
+      setBanner({
+        kind: res.errors.length > 0 && res.imported === 0 ? "err" : "ok",
+        text: `Bulk folder import (${res.dir}): found ${res.found} .bin, imported ${res.imported}, duplicates ${res.duplicates}${errSuffix}.`,
+      });
+    } catch (err) {
+      if (isAbortError(err)) {
+        setBanner({ kind: "ok", text: "Folder import cancelled." });
+      } else {
+        setBanner({
+          kind: "err",
+          text: err instanceof Error ? err.message : "Bulk folder import failed",
+        });
+      }
+    } finally {
+      opAbortRef.current = null;
+      setModalOp(null);
+      setBusyAction(null);
     }
   };
 
   const handleAdbSync = async () => {
     setBusyAction("adb");
     setBanner(null);
+    const controller = startCancelableOp(
+      "Syncing Replays via Android USB ADB",
+      `Pulling replays from ${selectedPackage}...`,
+    );
     try {
-      const res = await syncAdbReplays({
-        packageName: selectedPackage,
-        scrimId: uploadScrimId || null,
-      });
+      const res = await syncAdbReplays(
+        {
+          packageName: selectedPackage,
+          scrimId: uploadScrimId || null,
+        },
+        { signal: controller.signal },
+      );
+      invalidateClientCache("all");
       await refreshAll();
       setBanner({
         kind: "ok",
         text: `ADB sync (${res.packageName}): found ${res.found}, imported ${res.imported}, duplicates ${res.duplicates}.`,
       });
     } catch (err) {
-      setBanner({
-        kind: "err",
-        text: err instanceof Error ? err.message : "ADB sync failed",
-      });
+      if (isAbortError(err)) {
+        setBanner({ kind: "ok", text: "ADB sync cancelled." });
+      } else {
+        setBanner({
+          kind: "err",
+          text: err instanceof Error ? err.message : "ADB sync failed",
+        });
+      }
     } finally {
+      opAbortRef.current = null;
+      setModalOp(null);
       setBusyAction(null);
     }
   };
@@ -167,19 +456,33 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   const handleDriveImport = async () => {
     setBusyAction("drive");
     setBanner(null);
+    const controller = startCancelableOp(
+      "Importing Local Drive Samples",
+      "Scanning local samples directory for .bin files...",
+    );
     try {
-      const res = await importLocalDriveSamples({ scrimId: uploadScrimId || null });
+      const res = await importLocalDriveSamples(
+        { scrimId: uploadScrimId || null },
+        { signal: controller.signal },
+      );
+      invalidateClientCache("all");
       await refreshAll();
       setBanner({
         kind: "ok",
         text: `Drive/Samples import: found ${res.found}, imported ${res.imported}, duplicates ${res.duplicates}.`,
       });
     } catch (err) {
-      setBanner({
-        kind: "err",
-        text: err instanceof Error ? err.message : "Drive sample import failed",
-      });
+      if (isAbortError(err)) {
+        setBanner({ kind: "ok", text: "Local sample import cancelled." });
+      } else {
+        setBanner({
+          kind: "err",
+          text: err instanceof Error ? err.message : "Drive sample import failed",
+        });
+      }
     } finally {
+      opAbortRef.current = null;
+      setModalOp(null);
       setBusyAction(null);
     }
   };
@@ -187,19 +490,42 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   const handleRemoteDriveSync = async () => {
     setBusyAction("drive-sync");
     setBanner(null);
+    const controller = startCancelableOp(
+      "Syncing from Google Drive",
+      driveFolderInput.trim()
+        ? `Listing & downloading .bin files from ${driveFolderInput.trim()}...`
+        : "Listing & downloading .bin files from Drive folder...",
+    );
     try {
-      const res = await syncRemoteDrive({ scrimId: uploadScrimId || null });
+      const res = await syncRemoteDrive(
+        {
+          folderId: driveFolderInput.trim() || undefined,
+          scrimId: uploadScrimId || null,
+          teamTag: uploadTeamTag.trim() || null,
+          region: uploadRegion === "auto" ? undefined : uploadRegion,
+        },
+        { signal: controller.signal },
+      );
+      invalidateClientCache("all");
       await refreshAll();
+      const errSuffix =
+        res.errors.length > 0 ? `, failed ${res.errors.length}` : "";
       setBanner({
-        kind: "ok",
-        text: `Live Drive sync: found ${res.found} .bin, imported ${res.imported}, duplicates ${res.duplicates}.`,
+        kind: res.errors.length > 0 && res.imported === 0 ? "err" : "ok",
+        text: `Live Drive sync: found ${res.found} .bin, imported ${res.imported}, duplicates ${res.duplicates}${errSuffix}.`,
       });
     } catch (err) {
-      setBanner({
-        kind: "err",
-        text: err instanceof Error ? err.message : "Live Google Drive sync failed",
-      });
+      if (isAbortError(err)) {
+        setBanner({ kind: "ok", text: "Google Drive sync cancelled." });
+      } else {
+        setBanner({
+          kind: "err",
+          text: err instanceof Error ? err.message : "Live Google Drive sync failed",
+        });
+      }
     } finally {
+      opAbortRef.current = null;
+      setModalOp(null);
       setBusyAction(null);
     }
   };
@@ -212,9 +538,12 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       await createScrim({
         name: newScrimName.trim(),
         opponent: newScrimOpponent.trim() || null,
+        teamTag: newScrimTeamTag.trim() || null,
       });
       setNewScrimName("");
       setNewScrimOpponent("");
+      setNewScrimTeamTag("");
+      invalidateClientCache("all");
       await refreshAll();
     } finally {
       setBusyAction(null);
@@ -223,8 +552,12 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
 
   const handleExportBundle = async () => {
     setBusyAction("export");
+    const controller = startCancelableOp(
+      "Exporting JSON Backup",
+      "Packaging replays, scrims, calibrations, and notes...",
+    );
     try {
-      const bundle = await exportBundle();
+      const bundle = await exportBundle({ signal: controller.signal });
       const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -233,42 +566,75 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       a.click();
       URL.revokeObjectURL(url);
       setBanner({ kind: "ok", text: "Exported portable JSON bundle." });
+    } catch (err) {
+      if (isAbortError(err)) {
+        setBanner({ kind: "ok", text: "Export cancelled." });
+      } else {
+        setBanner({
+          kind: "err",
+          text: err instanceof Error ? err.message : "Export bundle failed",
+        });
+      }
     } finally {
+      opAbortRef.current = null;
+      setModalOp(null);
       setBusyAction(null);
     }
   };
 
   const handleImportBundle = async (file: File) => {
     setBusyAction("import");
+    const controller = startCancelableOp(
+      "Restoring JSON Backup",
+      `Importing ${file.name}...`,
+    );
     try {
       const parsed = JSON.parse(await file.text()) as ExportBundleV1;
-      const res = await importBundle(parsed);
+      const res = await importBundle(parsed, { signal: controller.signal });
+      invalidateClientCache("all");
       await refreshAll();
       setBanner({
         kind: "ok",
         text: `Imported bundle: ${res.imported.replays ?? 0} replays, ${res.imported.scrims ?? 0} scrims.`,
       });
     } catch (err) {
-      setBanner({
-        kind: "err",
-        text: err instanceof Error ? err.message : "Import bundle failed",
-      });
+      if (isAbortError(err)) {
+        setBanner({ kind: "ok", text: "Restore cancelled." });
+      } else {
+        setBanner({
+          kind: "err",
+          text: err instanceof Error ? err.message : "Import bundle failed",
+        });
+      }
     } finally {
+      opAbortRef.current = null;
+      setModalOp(null);
       setBusyAction(null);
     }
   };
+
+  const resolveFocusScores = useCallback((r: ReplaySummary) => {
+    const povId = r.povPlayerIds?.[0];
+    const povPlayer = povId ? r.players?.find((p) => p.id === povId) : undefined;
+    const usTeam = r.focusTeam ?? povPlayer?.team ?? 0;
+    const oppTeam = usTeam === 0 ? 1 : 0;
+    const usScore = r.finalScore[usTeam] ?? 0;
+    const oppScore = r.finalScore[oppTeam] ?? 0;
+    return { usScore, oppScore };
+  }, []);
 
   const summaryStats = useMemo(() => {
     const nonTrain = replays.filter((r) => r.mode !== "training");
     let w = 0;
     let l = 0;
     for (const r of nonTrain) {
-      if (r.finalScore[0] > r.finalScore[1]) w++;
-      else if (r.finalScore[1] > r.finalScore[0]) l++;
+      const { usScore, oppScore } = resolveFocusScores(r);
+      if (usScore > oppScore) w++;
+      else if (oppScore > usScore) l++;
     }
     const wr = nonTrain.length > 0 ? Math.round((w / nonTrain.length) * 100) : 0;
     return { count: replays.length, wins: w, losses: l, winRate: wr };
-  }, [replays]);
+  }, [replays, resolveFocusScores]);
 
   return (
     <div
@@ -279,10 +645,15 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         setImportDrawerOpen(true);
       }}
       onDragLeave={() => setIsDragging(false)}
-      onDrop={(e) => {
+      onDrop={async (e) => {
         e.preventDefault();
         setIsDragging(false);
-        if (e.dataTransfer.files.length > 0) handleFilesUpload(e.dataTransfer.files);
+        const binFiles = await collectDroppedBinFiles(e.dataTransfer);
+        if (binFiles.length > 0) {
+          await handleFilesUpload(binFiles);
+        } else if (e.dataTransfer.files.length > 0) {
+          setBanner({ kind: "err", text: "No .bin replay files found in dropped items." });
+        }
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -328,6 +699,23 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         </div>
       )}
 
+      {loadError && (
+        <InlineErrorBanner
+          message={loadError}
+          onRetry={refreshAll}
+          onDismiss={() => setLoadError(null)}
+        />
+      )}
+
+      <OperationProgressModal
+        open={modalOp !== null}
+        title={modalOp?.title ?? ""}
+        subtitle={modalOp?.subtitle}
+        progress={uploadProgress}
+        cancellable={modalOp?.cancellable}
+        onCancel={handleCancelOp}
+      />
+
       {importDrawerOpen && (
         <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-4">
           <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
@@ -353,11 +741,11 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 <div className="flex items-center justify-between">
                   <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-2">
                     <Upload className="w-4 h-4 text-teal-400" />
-                    Import .bin Replay
+                    Bulk Import .bin Replays
                   </h2>
-                  <span className="text-[11px] font-mono text-slate-500">Max 50 MB</span>
+                  <span className="text-[11px] font-mono text-slate-500">50 MB / file</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="grid grid-cols-3 gap-2 text-xs">
                   <label className="space-y-1">
                     <span className="text-slate-400">Region</span>
                     <select
@@ -387,9 +775,20 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       ))}
                     </select>
                   </label>
+                  <label className="space-y-1">
+                    <span className="text-slate-400">Team Tag</span>
+                    <input
+                      type="text"
+                      placeholder="Roster..."
+                      aria-label="Team tag for imports"
+                      value={uploadTeamTag}
+                      onChange={(e) => setUploadTeamTag(e.target.value)}
+                      className="w-full rounded border border-white/10 bg-[#12161d] px-2 py-1 text-slate-200"
+                    />
+                  </label>
                 </div>
               </div>
-              <div className="pt-3">
+              <div className="pt-3 space-y-2">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -398,16 +797,59 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   className="hidden"
                   onChange={(e) => {
                     if (e.target.files) handleFilesUpload(e.target.files);
+                    e.target.value = "";
                   }}
                 />
-                <button
-                  type="button"
-                  disabled={busyAction === "upload"}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full py-2 px-3 rounded bg-teal-500 text-slate-950 font-semibold text-xs hover:bg-teal-400 disabled:opacity-50"
-                >
-                  {busyAction === "upload" ? "Uploading..." : "Select .bin File(s)"}
-                </button>
+                <input
+                  ref={folderInputRef}
+                  type="file"
+                  accept=".bin,application/octet-stream"
+                  multiple
+                  {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files) handleFilesUpload(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busyAction === "upload" || busyAction === "local-dir"}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="py-2 px-2.5 rounded bg-teal-500 text-slate-950 font-semibold text-xs hover:bg-teal-400 disabled:opacity-50"
+                  >
+                    {busyAction === "upload" && uploadProgress
+                      ? `Uploading ${uploadProgress.done}/${uploadProgress.total}...`
+                      : "Select .bin File(s)"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyAction === "upload" || busyAction === "local-dir"}
+                    onClick={() => folderInputRef.current?.click()}
+                    className="py-2 px-2.5 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 font-semibold text-xs hover:bg-teal-500/25 disabled:opacity-50"
+                  >
+                    Select Folder (.bin)
+                  </button>
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="Local folder path (e.g. F:\replays\dec16)"
+                    aria-label="Local folder path for bulk .bin import"
+                    value={localBulkDir}
+                    onChange={(e) => setLocalBulkDir(e.target.value)}
+                    className="flex-1 min-w-0 rounded border border-white/10 bg-[#12161d] px-2 py-1 font-mono text-[11px] text-slate-200"
+                  />
+                  <button
+                    type="button"
+                    disabled={busyAction === "upload" || busyAction === "local-dir" || !localBulkDir.trim()}
+                    onClick={handleLocalDirBulkImport}
+                    className="px-2.5 py-1 rounded border border-white/10 bg-[#12161d] text-slate-200 text-[11px] font-medium hover:border-teal-500/60 disabled:opacity-40 shrink-0"
+                  >
+                    {busyAction === "local-dir" ? "Importing..." : "Bulk Import"}
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -466,6 +908,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 <div className="text-[11px] font-mono text-slate-400 truncate">
                   {driveStatus?.folderId ?? "1rdQmkHZ6d5G1yCe9n5w8mIrxlHxQoZpq"}
                 </div>
+                <input
+                  type="text"
+                  placeholder="Custom Drive folder URL or ID (optional)"
+                  aria-label="Google Drive folder URL or ID"
+                  value={driveFolderInput}
+                  onChange={(e) => setDriveFolderInput(e.target.value)}
+                  className="w-full rounded border border-white/10 bg-[#12161d] px-2 py-1 font-mono text-[11px] text-slate-200"
+                />
                 {driveStatus?.folderUrl && (
                   <a
                     href={driveStatus.folderUrl}
@@ -534,18 +984,33 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-4 rounded-lg border border-white/10 bg-[#12161d] p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-slate-400">Matches Shown</div>
-            <div className="text-2xl font-semibold font-mono tabular-nums text-slate-100 mt-0.5">
-              {summaryStats.count}
-            </div>
-          </div>
-          <div className="text-right font-mono tabular-nums">
-            <div className="text-lg font-semibold text-teal-400">{summaryStats.winRate}% Win Rate</div>
-            <div className="text-xs text-slate-400">
-              {summaryStats.wins}W – {summaryStats.losses}L
-            </div>
-          </div>
+          {initialLoading ? (
+            <>
+              <div className="space-y-2">
+                <SkeletonBlock className="h-3 w-24" />
+                <SkeletonBlock className="h-7 w-16" />
+              </div>
+              <div className="space-y-2 flex flex-col items-end">
+                <SkeletonBlock className="h-5 w-28" />
+                <SkeletonBlock className="h-3 w-16" />
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <div className="text-xs text-slate-400">Matches Shown</div>
+                <div className="text-2xl font-semibold font-mono tabular-nums text-slate-100 mt-0.5">
+                  {summaryStats.count}
+                </div>
+              </div>
+              <div className="text-right font-mono tabular-nums">
+                <div className="text-lg font-semibold text-teal-400">{summaryStats.winRate}% Win Rate</div>
+                <div className="text-xs text-slate-400">
+                  {summaryStats.wins}W – {summaryStats.losses}L
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         <div className="lg:col-span-8 rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5">
@@ -554,20 +1019,28 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               <FolderOpen className="w-4 h-4 text-teal-400" />
               Scrim Sessions
             </div>
-            <form onSubmit={handleCreateScrim} className="flex items-center gap-1.5 text-xs">
+            <form onSubmit={handleCreateScrim} className="flex flex-wrap items-center gap-1.5 text-xs">
               <input
                 type="text"
                 placeholder="Scrim title"
                 value={newScrimName}
                 onChange={(e) => setNewScrimName(e.target.value)}
-                className="rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1 text-slate-200 w-36"
+                className="rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1 text-slate-200 w-32"
               />
               <input
                 type="text"
                 placeholder="Opponent"
                 value={newScrimOpponent}
                 onChange={(e) => setNewScrimOpponent(e.target.value)}
-                className="rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1 text-slate-200 w-28"
+                className="rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1 text-slate-200 w-24"
+              />
+              <input
+                type="text"
+                placeholder="Team"
+                aria-label="Scrim team tag"
+                value={newScrimTeamTag}
+                onChange={(e) => setNewScrimTeamTag(e.target.value)}
+                className="rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1 text-slate-200 w-20"
               />
               <button
                 type="submit"
@@ -583,9 +1056,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           <div className="flex flex-wrap gap-1.5 text-xs">
             <button
               type="button"
-              onClick={() => setSelectedScrimFilter("")}
+              onClick={() => setDraftFilters((prev) => ({ ...prev, scrimId: "" }))}
               className={`px-2.5 py-1 rounded border ${
-                selectedScrimFilter === ""
+                draftFilters.scrimId === ""
                   ? "bg-white/10 border-white/25 text-white font-medium"
                   : "bg-[#0b0d11] border-white/10 text-slate-400 hover:text-slate-200"
               }`}
@@ -596,16 +1069,22 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               <div
                 key={s.id}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border ${
-                  selectedScrimFilter === s.id
+                  draftFilters.scrimId === s.id
                     ? "bg-teal-500/15 border-teal-500/50 text-teal-200"
                     : "bg-[#0b0d11] border-white/10 text-slate-300"
                 }`}
               >
                 <button
                   type="button"
-                  onClick={() => setSelectedScrimFilter((c) => (c === s.id ? "" : s.id))}
+                  onClick={() =>
+                    setDraftFilters((prev) => ({
+                      ...prev,
+                      scrimId: prev.scrimId === s.id ? "" : s.id,
+                    }))
+                  }
                 >
                   {s.name}
+                  {s.teamTag ? ` [${s.teamTag}]` : ""}
                   {s.opponent ? ` · vs ${s.opponent}` : ""}
                   <span className="ml-1.5 font-mono text-[10px] text-slate-400">
                     ({s.wins ?? 0}-{s.losses ?? 0})
@@ -613,7 +1092,12 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => deleteScrim(s.id).then(refreshAll)}
+                  onClick={() =>
+                    deleteScrim(s.id).then(() => {
+                      invalidateClientCache("all");
+                      return refreshAll();
+                    })
+                  }
                   aria-label={`Delete scrim ${s.name}`}
                   className="text-slate-500 hover:text-rose-400"
                 >
@@ -628,6 +1112,42 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       <div className="rounded-lg border border-white/10 bg-[#12161d] overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-2.5">
           <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="flex items-center gap-1.5">
+              <select
+                aria-label="Filter matches by team"
+                value={draftFilters.teamTag}
+                onChange={(e) => setDraftFilters((prev) => ({ ...prev, teamTag: e.target.value }))}
+                className="rounded border border-white/10 bg-[#0b0d11] px-2 py-1 text-slate-200"
+              >
+                <option value="">All Teams</option>
+                {(rosters ?? []).length > 0 && (
+                  <optgroup label="Combined Rosters">
+                    {rosters.map((r) => (
+                      <option key={r.id} value={`roster:${r.id}`}>
+                        {r.name} ({r.memberIds.length})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {(teams ?? []).length > 0 && (
+                  <optgroup label="Tags">
+                    {teams.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+              <button
+                type="button"
+                onClick={() => setRosterModalOpen(true)}
+                className="px-2 py-1 rounded border border-teal-500/35 bg-teal-500/10 text-teal-200 hover:bg-teal-500/20 text-[11px] font-medium whitespace-nowrap"
+                title="Set your IGN and combine teammates/subs into a roster"
+              >
+                {perspective.playerId || rosters.length > 0 ? "Team / IGN" : "+ Set My IGN"}
+              </button>
+            </div>
             <div className="flex items-center gap-1">
               {(
                 [
@@ -639,9 +1159,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 <button
                   key={rt}
                   type="button"
-                  onClick={() => setRoomTypeFilter(rt)}
+                  onClick={() => setDraftFilters((prev) => ({ ...prev, roomType: rt }))}
                   className={`px-2.5 py-1 rounded border transition-colors ${
-                    roomTypeFilter === rt
+                    draftFilters.roomType === rt
                       ? rt === "custom"
                         ? "bg-teal-500/20 border-teal-500/50 text-teal-200 font-medium"
                         : rt === "ranked"
@@ -666,9 +1186,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 <button
                   key={label}
                   type="button"
-                  onClick={() => setModeFilter(m)}
+                  onClick={() => setDraftFilters((prev) => ({ ...prev, mode: m }))}
                   className={`px-2.5 py-1 rounded border transition-colors ${
-                    modeFilter === m
+                    draftFilters.mode === m
                       ? "bg-white/10 border-white/25 text-white font-medium"
                       : "bg-[#0b0d11] border-white/10 text-slate-400 hover:text-slate-200"
                   }`}
@@ -678,18 +1198,48 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               ))}
             </div>
           </div>
-          <label className="inline-flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={includeTraining}
-              onChange={(e) => setIncludeTraining(e.target.checked)}
-              className="accent-teal-400"
-            />
-            Show Training
-          </label>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            {!initialLoading && isRefreshing && <UpdatingBadge />}
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draftFilters.includeTraining}
+                onChange={(e) =>
+                  setDraftFilters((prev) => ({ ...prev, includeTraining: e.target.checked }))
+                }
+                className="accent-teal-400"
+              />
+              Show Training
+            </label>
+            {isFiltersDirty && (
+              <span className="px-2 py-0.5 rounded border border-amber-500/40 bg-amber-500/15 text-amber-200 font-medium">
+                Pending changes
+              </span>
+            )}
+            {isFiltersDirty && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+              >
+                Reset
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleApplyFilters}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded font-semibold transition-colors ${
+                isFiltersDirty
+                  ? "bg-teal-500 text-slate-950 hover:bg-teal-400"
+                  : "border border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+              }`}
+            >
+              Apply Filters
+            </button>
+          </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className={`overflow-x-auto transition-opacity ${!initialLoading && isRefreshing ? "opacity-60" : ""}`}>
           <table className="w-full text-left text-xs">
             <thead className="border-b border-white/10 bg-[#0b0d11] text-slate-400">
               <tr>
@@ -702,7 +1252,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
-              {replays.length === 0 ? (
+              {initialLoading ? (
+                <TableSkeletonRows rows={6} cols={6} />
+              ) : replays.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
                     No replays loaded yet. Click <span className="text-slate-200 font-medium">Import Replays</span> or drag `.bin` files anywhere on this window.
@@ -710,8 +1262,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 </tr>
               ) : (
                 replays.map((r) => {
-                  const won = r.finalScore[0] > r.finalScore[1];
-                  const lost = r.finalScore[1] > r.finalScore[0];
+                  const { usScore, oppScore } = resolveFocusScores(r);
+                  const won = usScore > oppScore;
+                  const lost = oppScore > usScore;
                   const resolvedMapName = getTacticalMapById(r.mapId)?.displayName ?? r.mapName;
                   const playedLabel = r.recordedAt
                     ? new Date(r.recordedAt).toLocaleString(undefined, {
@@ -754,7 +1307,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                                 : "bg-white/10 text-slate-300"
                           }`}
                         >
-                          {won ? "WIN" : lost ? "LOSS" : "DRAW"} {r.finalScore[0]}–{r.finalScore[1]}
+                          {won ? "WIN" : lost ? "LOSS" : "DRAW"} {usScore}–{oppScore}
                         </span>
                       </td>
                       <td className="px-4 py-3 font-mono tabular-nums text-slate-400">
@@ -765,7 +1318,10 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                           aria-label={`Assign scrim for ${r.filename}`}
                           value={r.scrimId ?? ""}
                           onChange={(e) =>
-                            patchReplay(r.id, { scrimId: e.target.value || null }).then(refreshAll)
+                            patchReplay(r.id, { scrimId: e.target.value || null }).then(() => {
+                              invalidateClientCache("all");
+                              return refreshAll();
+                            })
                           }
                           className="rounded border border-white/10 bg-[#0b0d11] px-2 py-1 text-xs text-slate-300"
                         >
@@ -799,7 +1355,12 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                           )}
                           <button
                             type="button"
-                            onClick={() => deleteReplay(r.id).then(refreshAll)}
+                            onClick={() =>
+                              deleteReplay(r.id).then(() => {
+                                invalidateClientCache("all");
+                                return refreshAll();
+                              })
+                            }
                             aria-label={`Delete replay ${r.filename}`}
                             className="p-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-500 hover:text-rose-400"
                           >
@@ -815,6 +1376,17 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           </table>
         </div>
       </div>
+
+      <TeamRosterModal
+        open={rosterModalOpen}
+        rosters={rosters}
+        perspective={perspective}
+        onClose={() => setRosterModalOpen(false)}
+        onSaved={() => {
+          invalidateClientCache("all");
+          void refreshAll();
+        }}
+      />
     </div>
   );
 };

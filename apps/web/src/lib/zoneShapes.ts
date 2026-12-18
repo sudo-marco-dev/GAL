@@ -315,7 +315,7 @@ export function extractZonePolygonFromImage(
   img: HTMLImageElement,
   worldToPixel: AffineMatrix,
   zone: { x: number; z: number; radiusM?: number },
-  style: "tactical" | "ingame" | "blueprint" | "svg" | "schematic" | "local_image",
+  style: "v1" | "v2" | "tactical" | "ingame" | "blueprint" | "svg" | "schematic" | "local_image",
 ): ZonePoint2D[] | null {
   if (typeof document === "undefined") return null;
   const natW = img.naturalWidth || 2000;
@@ -346,7 +346,7 @@ export function extractZonePolygonFromImage(
       const mx = Math.max(r, g, b);
       const mn = Math.min(r, g, b);
       const avg = (r + g + b) / 3;
-      if (style === "tactical") {
+      if (style === "tactical" || style === "v1" || style === "v2") {
         walkable[i] = mx > 26 && mn < 168 ? 1 : 0;
       } else if (style === "blueprint") {
         walkable[i] = mx > 20 && avg < 118 ? 1 : 0;

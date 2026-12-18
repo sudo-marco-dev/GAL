@@ -1,5 +1,13 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { OBJECTIVE_METRIC_DEFS } from "@codm/analytics";
 import { Activity, Brain, CheckCircle2, Plus, Target, Trash2 } from "lucide-react";
+import {
+  InlineErrorBanner,
+  isAbortError,
+  SkeletonBlock,
+  UpdatingBadge,
+  useGlobalLoadingIndicator,
+} from "../components/LoadingUI";
 import {
   createObjective,
   deleteMentalLog,
@@ -16,11 +24,19 @@ import {
 const METRIC_LABELS: Record<ObjectiveMetricKey, string> = {
   untraded_isolated_pct: "Untraded Isolated Deaths (%)",
   utility_pressure_pct: "Utility Direct+Pressure (%)",
-  no_gun_deaths: "No-Gun Deaths (Count)",
+  no_gun_deaths: "No-Gun Deaths (/map)",
   hp_3rd_arrival_sec: "HP 3rd-Player Arrival (sec)",
   snd_first_blood_win_pct: "S&D First-Blood Win (%)",
   match_rating: "Match Rating (1.00 = Avg)",
-  kd: "Team K/D Ratio",
+  kd: "K/D Ratio",
+  late_rotations_pct: "Late Rotations (%)",
+  died_rotating_pct: "Died Rotating (%)",
+  caught_sprinting_pct: "Caught Sprinting (%)",
+  nade_void_pct: "Wasted Utility (%)",
+  trades_per_map: "Trades (/map)",
+  duel_close_pct: "Close-Range Duel Win (%)",
+  duel_mid_pct: "Mid-Range Duel Win (%)",
+  skill_wasted: "Operator Skill Zero-Value Uses",
 };
 
 export const DevelopmentPage: React.FC = () => {
@@ -42,50 +58,86 @@ export const DevelopmentPage: React.FC = () => {
   const [mood, setMood] = useState(7);
   const [mentalNotes, setMentalNotes] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [submittingObj, setSubmittingObj] = useState(false);
+  const [savingMental, setSavingMental] = useState(false);
+  const fetchAbortRef = useRef<AbortController | null>(null);
+
+  useGlobalLoadingIndicator("development-fetch", initialLoading || isRefreshing);
 
   const loadAll = useCallback(async () => {
+    fetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
+    setIsRefreshing(true);
+    setLoadError(null);
     try {
-      const [oRes, mRes] = await Promise.all([fetchObjectives(), fetchMentalDashboard()]);
+      const [oRes, mRes] = await Promise.all([
+        fetchObjectives({ signal: controller.signal }),
+        fetchMentalDashboard({ signal: controller.signal }),
+      ]);
+      if (controller.signal.aborted) return;
       setObjectives(oRes.objectives);
       setMental(mRes);
-    } catch {
-      // ignore transient error
+      setInitialLoading(false);
+    } catch (err) {
+      if (isAbortError(err)) return;
+      setLoadError(err instanceof Error ? err.message : "Failed to load objectives & mental logs");
+      setInitialLoading(false);
+    } finally {
+      if (fetchAbortRef.current === controller) {
+        setIsRefreshing(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     loadAll();
+    return () => fetchAbortRef.current?.abort();
   }, [loadAll]);
 
   const handleAddObjective = async (e: React.FormEvent) => {
     e.preventDefault();
     const numTarget = Number(targetValue);
     if (!objTitle.trim() || !Number.isFinite(numTarget)) return;
-    await createObjective({
-      title: objTitle.trim(),
-      metricKey,
-      comparator,
-      targetValue: numTarget,
-      scopeMode,
-    });
-    setObjTitle("");
-    setStatusMsg("Created personal objective (evaluated automatically against your last 5 maps).");
-    await loadAll();
+    setSubmittingObj(true);
+    try {
+      await createObjective({
+        title: objTitle.trim(),
+        metricKey,
+        comparator,
+        targetValue: numTarget,
+        scopeMode,
+      });
+      setObjTitle("");
+      setStatusMsg("Created personal objective (evaluated automatically against your last 5 maps).");
+      await loadAll();
+    } finally {
+      setSubmittingObj(false);
+    }
   };
 
   const handleSaveMental = async (e: React.FormEvent) => {
     e.preventDefault();
-    await saveMentalLog({
-      loggedDate,
-      energy,
-      sleep,
-      stress,
-      mood,
-      notes: mentalNotes.trim() || null,
-    });
-    setMentalNotes("");
-    setStatusMsg(`Saved Mental Check-in for ${loggedDate}.`);
-    await loadAll();
+    setSavingMental(true);
+    try {
+      await saveMentalLog({
+        loggedDate,
+        energy,
+        sleep,
+        stress,
+        mood,
+        notes: mentalNotes.trim() || null,
+      });
+      setMentalNotes("");
+      setStatusMsg(`Saved Mental Check-in for ${loggedDate}.`);
+      await loadAll();
+    } finally {
+      setSavingMental(false);
+    }
   };
 
   const pairedSeries = (mental?.correlationSeries ?? []).slice(-12);
@@ -101,6 +153,14 @@ export const DevelopmentPage: React.FC = () => {
         </div>
       )}
 
+      {loadError && (
+        <InlineErrorBanner
+          message={loadError}
+          onRetry={loadAll}
+          onDismiss={() => setLoadError(null)}
+        />
+      )}
+
       {/* 1. Personal Objectives Rolling 5-Map Tracker */}
       <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -113,6 +173,7 @@ export const DevelopmentPage: React.FC = () => {
               Goals are evaluated automatically from your decoded scrim replays after every import.
             </p>
           </div>
+          {!initialLoading && isRefreshing && <UpdatingBadge />}
         </div>
 
         <form onSubmit={handleAddObjective} className="grid grid-cols-1 md:grid-cols-6 gap-2 text-xs">
@@ -129,10 +190,11 @@ export const DevelopmentPage: React.FC = () => {
             onChange={(e) => {
               const k = e.target.value as ObjectiveMetricKey;
               setMetricKey(k);
-              if (k === "untraded_isolated_pct" || k === "no_gun_deaths" || k === "hp_3rd_arrival_sec") {
-                setComparator("lte");
-              } else {
-                setComparator("gte");
+              const def = OBJECTIVE_METRIC_DEFS[k];
+              if (def) {
+                setComparator(def.comparator);
+                setTargetValue(String(def.defaultTarget));
+                setScopeMode(def.scopeMode);
               }
             }}
             className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
@@ -175,16 +237,21 @@ export const DevelopmentPage: React.FC = () => {
           </select>
           <button
             type="submit"
-            disabled={!objTitle.trim()}
+            disabled={submittingObj || !objTitle.trim()}
             className="inline-flex items-center justify-center gap-1 rounded bg-teal-500 text-slate-950 font-semibold px-3 py-1.5 hover:bg-teal-400 disabled:opacity-50"
           >
             <Plus className="w-3.5 h-3.5" />
-            Add Goal
+            {submittingObj ? "Adding..." : "Add Goal"}
           </button>
         </form>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {objectives.length === 0 ? (
+        <div className={`grid grid-cols-1 md:grid-cols-2 gap-3 transition-opacity ${!initialLoading && isRefreshing ? "opacity-60" : ""}`}>
+          {initialLoading ? (
+            <>
+              <SkeletonBlock className="h-24 w-full" />
+              <SkeletonBlock className="h-24 w-full" />
+            </>
+          ) : objectives.length === 0 ? (
             <div className="md:col-span-2 text-xs text-slate-400 py-4 text-center border border-dashed border-white/[0.08] rounded">
               No personal objectives yet. Create one above to start tracking your last 5 maps automatically.
             </div>
@@ -317,13 +384,14 @@ export const DevelopmentPage: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full py-2 rounded bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400"
+            disabled={savingMental}
+            className="w-full py-2 rounded bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400 disabled:opacity-50"
           >
-            Log Daily Check-in
+            {savingMental ? "Saving..." : "Log Daily Check-in"}
           </button>
         </form>
 
-        <div className="lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 text-xs">
+        <div className={`lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 text-xs transition-opacity ${!initialLoading && isRefreshing ? "opacity-60" : ""}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
               <Activity className="w-4 h-4 text-emerald-400" />
@@ -336,7 +404,18 @@ export const DevelopmentPage: React.FC = () => {
             )}
           </div>
 
-          {mental?.rolling7d ? (
+          {initialLoading ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-5 gap-2">
+                <SkeletonBlock className="h-14 w-full" />
+                <SkeletonBlock className="h-14 w-full" />
+                <SkeletonBlock className="h-14 w-full" />
+                <SkeletonBlock className="h-14 w-full" />
+                <SkeletonBlock className="h-14 w-full" />
+              </div>
+              <SkeletonBlock className="h-24 w-full" />
+            </div>
+          ) : mental?.rolling7d ? (
             <div className="grid grid-cols-5 gap-2 font-mono tabular-nums">
               <div className="rounded bg-[#171c25] border border-white/[0.08] p-2">
                 <div className="text-[10px] text-slate-400">Readiness</div>

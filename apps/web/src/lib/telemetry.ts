@@ -5,6 +5,7 @@ import {
   type GameMode,
   type MatchReplayV1,
   type PlayerInfo,
+  type PlayerStance,
   type ReplayEvent,
   type TeamId,
   type TickSample,
@@ -16,32 +17,38 @@ export interface InterpolatedEntity extends EntitySample {
 
 export interface SmoothedEntityFrame extends InterpolatedEntity {
   isEstimated: boolean;
+  stale: number;
+  hasFreshView: boolean;
   isMeleeOut: boolean;
   isSprinting: boolean;
   elevation: "upper" | "level" | "lower";
   yOffsetM: number;
   weaponName?: string;
+  spawnPopMs?: number;
 }
 
-export interface MotionKeyframe {
+export interface GsnTrackSegment {
+  t0: number;
+  t1: number;
+  xs: Float32Array;
+  zs: Float32Array;
+  ys: Float32Array;
+  est: Uint8Array;
+}
+
+export interface PlayerStateKeyframe {
   tMs: number;
-  x: number;
-  y: number;
-  z: number;
-  yawDeg: number;
   hp: number;
   weaponId?: number;
-  isHold?: boolean;
+  stance?: PlayerStance;
+  vy?: number;
+  ammoInMag?: number;
+  ammoReserve?: number;
 }
 
-export interface LifeMotionSegment {
-  startMs: number;
-  endMs: number;
-  frames: MotionKeyframe[];
-  yawFrames: Array<{ tMs: number; yawDeg: number }>;
-  weaponFrames: Array<{ tMs: number; weaponId: number }>;
-  deadUntilMs?: number;
-  deathPos?: { x: number; z: number };
+export interface ViewKeyframe {
+  tMs: number;
+  yawDeg: number;
 }
 
 export interface SmoothTrailPoint {
@@ -53,7 +60,11 @@ export interface SmoothTrailPoint {
 export interface SmoothMotionCache {
   replayHash: string;
   medianY: number;
-  segmentsByPlayer: Map<string, LifeMotionSegment[]>;
+  segmentsByPlayer: Map<string, GsnTrackSegment[]>;
+  viewTracksByPlayer: Map<string, ViewKeyframe[]>;
+  stateFramesByPlayer: Map<string, PlayerStateKeyframe[]>;
+  deathTimesByPlayer: Map<string, number[]>;
+  spawnTimesByPlayer: Map<string, number[]>;
 }
 
 export interface LiveMatchHudState {
@@ -275,23 +286,19 @@ export function resolveBombStateAtTime(
   return { carrierId, planted, defused };
 }
 
-const MAX_PLAUSIBLE_RUN_MS = 16.5;
-const MIN_IMPOSSIBLE_TELEPORT_DIST_M = 22.0;
-const STALE_CARRY_WINDOW_MS = 650;
-const ESTIMATED_GAP_MS = 650;
+const TRACK_GRID_MS = 100; // 0.1 s uniform grid (matches GSN _0x2e2ac4 = 0.1)
+const TRACK_MAX_GAP_MS = 10_000;
+const TRACK_EST_SPAN_MS = 1_500;
+const STALE_FADE_MS = 8_000;
+const STALE_HIDE_MS = 12_000;
+const VIEW_MAX_AGE_MS = 1_500;
+const VIEW_LERP_MAX_GAP_MS = 400;
 
-function hasLifeBreakEventBetween(
-  breakTimes: number[],
-  afterMs: number,
-  upToMs: number,
-): boolean {
-  if (breakTimes.length === 0 || upToMs <= afterMs) return false;
-  for (let i = 0; i < breakTimes.length; i++) {
-    const bt = breakTimes[i];
-    if (bt > afterMs && bt <= upToMs) return true;
-    if (bt > upToMs) break;
-  }
-  return false;
+interface RawSparsePoint {
+  tMs: number;
+  x: number;
+  z: number;
+  y: number;
 }
 
 function isMeleeWeaponId(weaponId: number | undefined): boolean {
@@ -311,273 +318,333 @@ function evalElevation(y: number, medianY: number): {
   };
 }
 
-function evaluateSegmentPositionAtTime(
-  seg: LifeMotionSegment,
-  tMs: number,
-): { x: number; y: number; z: number; speedMs: number; isEstimated: boolean } {
-  const frames = seg.frames;
-  const idx = findFrameBracket(frames, tMs);
-  const k1 = frames[idx];
-  const k2 = frames[Math.min(frames.length - 1, idx + 1)];
-  const k0 = frames[Math.max(0, idx - 1)];
-  const k3 = frames[Math.min(frames.length - 1, idx + 2)];
+function buildTrackSegmentsForPlayer(
+  rawPoints: RawSparsePoint[],
+  deathTimes: number[],
+  roundBreakTimes: number[],
+): GsnTrackSegment[] {
+  if (rawPoints.length === 0) return [];
 
-  let x = k1.x;
-  let y = k1.y;
-  let z = k1.z;
-  let speedMs = 0;
-  const spanMs = k2.tMs - k1.tMs;
-  const isEstimated = spanMs > ESTIMATED_GAP_MS;
+  const groups: RawSparsePoint[][] = [];
+  let current: RawSparsePoint[] = [];
+  let deathPtr = 0;
 
-  if (k2 !== k1 && spanMs > 0) {
-    const u = Math.min(1, Math.max(0, (tMs - k1.tMs) / spanMs));
-    const dx = k2.x - k1.x;
-    const dz = k2.z - k1.z;
-    speedMs = (Math.hypot(dx, dz) * 1000) / spanMs;
+  for (let i = 0; i < rawPoints.length; i++) {
+    const cur = rawPoints[i];
+    const prev = current[current.length - 1];
+    let shouldBreak = false;
 
-    if (k1.isHold && k2.isHold) {
-      x = k1.x;
-      z = k1.z;
-    } else {
-      const dt02 = Math.max(1, k2.tMs - k0.tMs);
-      const dt13 = Math.max(1, k3.tMs - k1.tMs);
-      const rawMx1 = k1.isHold ? 0 : ((k2.x - k0.x) / dt02) * spanMs;
-      const rawMx2 = k2.isHold ? 0 : ((k3.x - k1.x) / dt13) * spanMs;
-      const rawMz1 = k1.isHold ? 0 : ((k2.z - k0.z) / dt02) * spanMs;
-      const rawMz2 = k2.isHold ? 0 : ((k3.z - k1.z) / dt13) * spanMs;
+    if (prev) {
+      while (deathPtr < deathTimes.length && deathTimes[deathPtr] < prev.tMs - 50) {
+        deathPtr++;
+      }
+      if (
+        deathPtr < deathTimes.length &&
+        deathTimes[deathPtr] >= prev.tMs - 50 &&
+        deathTimes[deathPtr] < cur.tMs - 50
+      ) {
+        shouldBreak = true;
+      }
 
-      x = evalHermite1D(k1.x, k2.x, clampTangent(dx, rawMx1), clampTangent(dx, rawMx2), u);
-      z = evalHermite1D(k1.z, k2.z, clampTangent(dz, rawMz1), clampTangent(dz, rawMz2), u);
+      if (!shouldBreak) {
+        const dtMs = cur.tMs - prev.tMs;
+        const distM = Math.hypot(cur.x - prev.x, cur.z - prev.z);
+        if (dtMs > TRACK_MAX_GAP_MS || distM > 9.0 + 7.0 * (dtMs / 1000)) {
+          shouldBreak = true;
+        }
+      }
+
+      if (!shouldBreak && roundBreakTimes.length > 0) {
+        for (let r = 0; r < roundBreakTimes.length; r++) {
+          const rb = roundBreakTimes[r];
+          if (rb > prev.tMs && rb <= cur.tMs) {
+            shouldBreak = true;
+            break;
+          }
+          if (rb > cur.tMs) break;
+        }
+      }
     }
-    y = k1.y + (k2.y - k1.y) * u;
+
+    if (shouldBreak && current.length > 0) {
+      groups.push(current);
+      current = [];
+    }
+    current.push(cur);
+  }
+  if (current.length > 0) {
+    groups.push(current);
   }
 
-  return { x, y, z, speedMs, isEstimated };
+  return groups
+    .filter((g) => g.length > 0)
+    .map((g) => {
+      const t0 = g[0].tMs;
+      const lastT = g[g.length - 1].tMs;
+      const n = Math.max(1, Math.round((lastT - t0) / TRACK_GRID_MS) + 1);
+      const xs = new Float32Array(n);
+      const zs = new Float32Array(n);
+      const ys = new Float32Array(n);
+      const est = new Uint8Array(n);
+
+      let rawIdx = 0;
+      for (let k = 0; k < n; k++) {
+        const tg = t0 + k * TRACK_GRID_MS;
+        while (rawIdx < g.length - 2 && g[rawIdx + 1].tMs <= tg) {
+          rawIdx++;
+        }
+        const p0 = g[rawIdx];
+        const p1 = g[Math.min(rawIdx + 1, g.length - 1)];
+        const u =
+          p1.tMs > p0.tMs ? Math.max(0, Math.min(1, (tg - p0.tMs) / (p1.tMs - p0.tMs))) : 0;
+
+        xs[k] = p0.x + (p1.x - p0.x) * u;
+        zs[k] = p0.z + (p1.z - p0.z) * u;
+        ys[k] = u < 0.5 ? p0.y : p1.y;
+
+        const nearestDt = Math.min(Math.abs(tg - p0.tMs), Math.abs(p1.tMs - tg));
+        est[k] =
+          p1.tMs - p0.tMs > TRACK_EST_SPAN_MS && nearestDt > 750 ? 1 : 0;
+      }
+
+      // GSN exact single 5-tap [1, 2, 3, 2, 1] / 9 triangular smoothing kernel
+      const sxs = xs.slice();
+      const szs = zs.slice();
+      for (let k = 2; k < n - 2; k++) {
+        sxs[k] =
+          (xs[k - 2] + 2 * xs[k - 1] + 3 * xs[k] + 2 * xs[k + 1] + xs[k + 2]) / 9;
+        szs[k] =
+          (zs[k - 2] + 2 * zs[k - 1] + 3 * zs[k] + 2 * zs[k + 1] + zs[k + 2]) / 9;
+      }
+
+      return {
+        t0,
+        t1: t0 + (n - 1) * TRACK_GRID_MS,
+        xs: sxs,
+        zs: szs,
+        ys,
+        est,
+      };
+    });
+}
+
+function evaluateSegmentAtTime(
+  seg: GsnTrackSegment,
+  tMs: number,
+): { x: number; z: number; y: number; speedMs: number; isEstimated: boolean } {
+  const n = seg.xs.length;
+  if (n === 0) {
+    return { x: 0, z: 0, y: 0, speedMs: 0, isEstimated: false };
+  }
+  if (tMs <= seg.t0 || n === 1) {
+    const speedMs =
+      n > 1
+        ? (Math.hypot(seg.xs[1] - seg.xs[0], seg.zs[1] - seg.zs[0]) * 1000) / TRACK_GRID_MS
+        : 0;
+    return {
+      x: seg.xs[0],
+      z: seg.zs[0],
+      y: seg.ys[0],
+      speedMs,
+      isEstimated: Boolean(seg.est[0]),
+    };
+  }
+  if (tMs >= seg.t1) {
+    const last = n - 1;
+    const speedMs =
+      n > 1
+        ? (Math.hypot(seg.xs[last] - seg.xs[last - 1], seg.zs[last] - seg.zs[last - 1]) * 1000) /
+          TRACK_GRID_MS
+        : 0;
+    return {
+      x: seg.xs[last],
+      z: seg.zs[last],
+      y: seg.ys[last],
+      speedMs,
+      isEstimated: Boolean(seg.est[last]),
+    };
+  }
+
+  const posF = (tMs - seg.t0) / TRACK_GRID_MS;
+  const idx = Math.min(n - 1, Math.max(0, Math.floor(posF)));
+  const frac = posF - idx;
+  const nextIdx = Math.min(n - 1, idx + 1);
+  const dx = seg.xs[nextIdx] - seg.xs[idx];
+  const dz = seg.zs[nextIdx] - seg.zs[idx];
+  return {
+    x: seg.xs[idx] + dx * frac,
+    z: seg.zs[idx] + dz * frac,
+    y: seg.ys[frac < 0.5 ? idx : nextIdx],
+    speedMs: (Math.hypot(dx, dz) * 1000) / TRACK_GRID_MS,
+    isEstimated: Boolean(seg.est[idx] && seg.est[nextIdx]),
+  };
 }
 
 export function buildSmoothMotionTracks(replay: MatchReplayV1): SmoothMotionCache {
   const playerIds = new Set(replay.players.filter((p) => !p.isSpectator).map((p) => p.id));
-  const rawSamples = new Map<
-    string,
-    Array<{ tMs: number; ent: EntitySample }>
-  >();
-  const breakTimesByPlayer = new Map<string, number[]>();
-  const roundStarts = replay.rounds.map((r) => r.startMs).filter((t) => t > 0);
+  const deathTimesByPlayer = new Map<string, number[]>();
+  const spawnTimesByPlayer = new Map<string, number[]>();
+  const stateFramesByPlayer = new Map<string, PlayerStateKeyframe[]>();
+  const tickRawPosByPlayer = new Map<string, RawSparsePoint[]>();
+  const tickRawViewByPlayer = new Map<string, ViewKeyframe[]>();
+  const roundBreakTimes =
+    replay.meta.mode === "snd" || replay.meta.mode === "control"
+      ? replay.rounds
+          .map((r) => r.startMs)
+          .filter((t) => t > 0)
+          .sort((a, b) => a - b)
+      : [];
   const yValues: number[] = [];
 
   for (const ev of replay.events) {
     if (ev.type === "kill" && ev.targetId) {
-      let arr = breakTimesByPlayer.get(ev.targetId);
+      let arr = deathTimesByPlayer.get(ev.targetId);
       if (!arr) {
         arr = [];
-        breakTimesByPlayer.set(ev.targetId, arr);
+        deathTimesByPlayer.set(ev.targetId, arr);
       }
       arr.push(ev.tMs);
     } else if (ev.type === "spawn" && ev.actorId) {
-      let arr = breakTimesByPlayer.get(ev.actorId);
-      if (!arr) {
-        arr = [];
-        breakTimesByPlayer.set(ev.actorId, arr);
+      let sp = spawnTimesByPlayer.get(ev.actorId);
+      if (!sp) {
+        sp = [];
+        spawnTimesByPlayer.set(ev.actorId, sp);
       }
-      arr.push(ev.tMs);
+      sp.push(ev.tMs);
     }
   }
-  for (const [pid, arr] of breakTimesByPlayer.entries()) {
-    breakTimesByPlayer.set(
-      pid,
-      [...arr, ...roundStarts].sort((a, b) => a - b),
-    );
-  }
 
+  const prevAliveByPlayer = new Map<string, boolean>();
   for (const tk of replay.ticks) {
     for (const ent of tk.entities) {
       if (!playerIds.has(ent.playerId)) continue;
+      const wasAlive = prevAliveByPlayer.get(ent.playerId);
+      if (wasAlive === true && !ent.alive) {
+        let arr = deathTimesByPlayer.get(ent.playerId);
+        if (!arr) {
+          arr = [];
+          deathTimesByPlayer.set(ent.playerId, arr);
+        }
+        if (!arr.some((d) => Math.abs(d - tk.tMs) <= 600)) {
+          arr.push(tk.tMs);
+        }
+      }
+      prevAliveByPlayer.set(ent.playerId, ent.alive);
+
       if (ent.alive && Number.isFinite(ent.y)) {
         yValues.push(ent.y);
       }
-      let arr = rawSamples.get(ent.playerId);
-      if (!arr) {
-        arr = [];
-        rawSamples.set(ent.playerId, arr);
+
+      if (ent.alive) {
+        let sf = stateFramesByPlayer.get(ent.playerId);
+        if (!sf) {
+          sf = [];
+          stateFramesByPlayer.set(ent.playerId, sf);
+        }
+        const prevSf = sf[sf.length - 1];
+        if (
+          !prevSf ||
+          prevSf.hp !== ent.hp ||
+          prevSf.weaponId !== ent.weaponId ||
+          prevSf.stance !== ent.stance ||
+          prevSf.vy !== ent.vy ||
+          prevSf.ammoInMag !== ent.ammoInMag ||
+          prevSf.ammoReserve !== ent.ammoReserve
+        ) {
+          sf.push({
+            tMs: tk.tMs,
+            hp: ent.hp,
+            weaponId: ent.weaponId,
+            stance: ent.stance,
+            vy: ent.vy,
+            ammoInMag: ent.ammoInMag,
+            ammoReserve: ent.ammoReserve,
+          });
+        }
       }
-      arr.push({ tMs: tk.tMs, ent });
+
+      if (ent.alive && ent.carried !== true) {
+        let rp = tickRawPosByPlayer.get(ent.playerId);
+        if (!rp) {
+          rp = [];
+          tickRawPosByPlayer.set(ent.playerId, rp);
+        }
+        const prev = rp[rp.length - 1];
+        if (!prev) {
+          rp.push({ tMs: tk.tMs, x: ent.x, z: ent.z, y: ent.y });
+        } else if (tk.tMs - prev.tMs >= 20) {
+          const sameCoord =
+            ent.carried !== false &&
+            tk.tMs - prev.tMs < 650 &&
+            Math.hypot(ent.x - prev.x, ent.z - prev.z) <= 0.01 &&
+            Math.abs(ent.y - prev.y) <= 0.01;
+          if (!sameCoord) {
+            rp.push({ tMs: tk.tMs, x: ent.x, z: ent.z, y: ent.y });
+          }
+        }
+
+        let rv = tickRawViewByPlayer.get(ent.playerId);
+        if (!rv) {
+          rv = [];
+          tickRawViewByPlayer.set(ent.playerId, rv);
+        }
+        if (rv.length === 0 || tk.tMs - rv[rv.length - 1].tMs >= 20) {
+          rv.push({ tMs: tk.tMs, yawDeg: ent.yawDeg });
+        }
+      }
+    }
+  }
+
+  for (const [pid, arr] of deathTimesByPlayer.entries()) {
+    deathTimesByPlayer.set(pid, [...arr].sort((a, b) => a - b));
+  }
+  for (const [pid, arr] of spawnTimesByPlayer.entries()) {
+    spawnTimesByPlayer.set(pid, [...arr].sort((a, b) => a - b));
+  }
+
+  if (replay.posTracks) {
+    for (const pts of Object.values(replay.posTracks)) {
+      for (const pt of pts) {
+        if (Number.isFinite(pt[3])) {
+          yValues.push(pt[3]);
+        }
+      }
     }
   }
 
   yValues.sort((a, b) => a - b);
   const medianY = yValues.length > 0 ? yValues[Math.floor(yValues.length / 2)] : 0;
 
-  const segmentsByPlayer = new Map<string, LifeMotionSegment[]>();
+  const segmentsByPlayer = new Map<string, GsnTrackSegment[]>();
+  const viewTracksByPlayer = new Map<string, ViewKeyframe[]>();
 
-  for (const [playerId, samples] of rawSamples.entries()) {
-    const playerBreaks = breakTimesByPlayer.get(playerId) ?? roundStarts;
-    const segments: LifeMotionSegment[] = [];
-    let cur: LifeMotionSegment | null = null;
-    let lastConfirmedPos: { x: number; z: number; tMs: number } | null = null;
-    let lastSeenSampleMs = -Infinity;
-    let lastYaw: number | null = null;
-    let lastYawMs = -Infinity;
+  for (const pid of playerIds) {
+    const rawFromTracks = replay.posTracks?.[pid];
+    const sparsePoints: RawSparsePoint[] =
+      rawFromTracks && rawFromTracks.length > 0
+        ? rawFromTracks.map(([tMs, x, z, y]) => ({ tMs, x, z, y }))
+        : (tickRawPosByPlayer.get(pid) ?? []);
 
-    for (let i = 0; i < samples.length; i++) {
-      const { tMs, ent } = samples[i];
-      if (!ent.alive) {
-        if (cur) {
-          cur.endMs = tMs;
-          cur.deadUntilMs = cur.deadUntilMs ?? tMs;
-          cur.deathPos = cur.deathPos ?? { x: ent.x, z: ent.z };
-          segments.push(cur);
-          cur = null;
-        }
-        lastConfirmedPos = null;
-        lastSeenSampleMs = tMs;
-        continue;
-      }
+    const deaths = deathTimesByPlayer.get(pid) ?? [];
+    segmentsByPlayer.set(pid, buildTrackSegmentsForPlayer(sparsePoints, deaths, roundBreakTimes));
 
-      const lifeBreak =
-        cur !== null &&
-        hasLifeBreakEventBetween(playerBreaks, lastSeenSampleMs, tMs);
-
-      const dtSinceAnchorSec = Math.max(
-        0.1,
-        (tMs - (lastConfirmedPos?.tMs ?? tMs)) / 1000,
-      );
-      const jumpFromAnchor = lastConfirmedPos
-        ? Math.hypot(ent.x - lastConfirmedPos.x, ent.z - lastConfirmedPos.z)
-        : 0;
-      const impliedSpeedMs = jumpFromAnchor / dtSinceAnchorSec;
-      const isImpossibleTeleport =
-        jumpFromAnchor > MIN_IMPOSSIBLE_TELEPORT_DIST_M &&
-        impliedSpeedMs > MAX_PLAUSIBLE_RUN_MS;
-
-      if (!cur || lifeBreak || isImpossibleTeleport) {
-        if (cur) {
-          cur.endMs = samples[i - 1]?.tMs ?? tMs;
-          segments.push(cur);
-        }
-        const wf =
-          ent.weaponId && ent.weaponId > 0
-            ? [{ tMs, weaponId: ent.weaponId }]
-            : [];
-        cur = {
-          startMs: tMs,
-          endMs: tMs,
-          frames: [
-            {
-              tMs,
-              x: ent.x,
-              y: ent.y,
-              z: ent.z,
-              yawDeg: ent.yawDeg,
-              hp: ent.hp,
-              weaponId: ent.weaponId,
-            },
-          ],
-          yawFrames: [{ tMs, yawDeg: ent.yawDeg }],
-          weaponFrames: wf,
-        };
-        lastConfirmedPos = { x: ent.x, z: ent.z, tMs };
-        lastSeenSampleMs = tMs;
-        lastYaw = ent.yawDeg;
-        lastYawMs = tMs;
-        continue;
-      }
-
-      cur.endMs = tMs;
-      lastSeenSampleMs = tMs;
-
-      if (ent.weaponId && ent.weaponId > 0) {
-        const lastWf = cur.weaponFrames[cur.weaponFrames.length - 1];
-        if (!lastWf || lastWf.weaponId !== ent.weaponId) {
-          cur.weaponFrames.push({ tMs, weaponId: ent.weaponId });
-        }
-      }
-
-      const lastKf = cur.frames[cur.frames.length - 1];
-      const movedSinceKf = Math.hypot(ent.x - lastKf.x, ent.z - lastKf.z);
-      const isExplicitCarry = ent.carried === true;
-
-      if (movedSinceKf > 0.04) {
-        // Only insert a stationary hold anchor when a genuine slow creep (< 1.8m) followed a confirmed wait,
-        // NEVER before multi-meter occlusion glides so occluded runners interpolate continuously without snapping.
-        const silentGapMs = tMs - lastKf.tMs;
-        if (
-          movedSinceKf <= 1.8 &&
-          silentGapMs >= STALE_CARRY_WINDOW_MS &&
-          lastConfirmedPos &&
-          lastConfirmedPos.tMs > lastKf.tMs &&
-          !isExplicitCarry
-        ) {
-          cur.frames.push({
-            ...lastKf,
-            tMs: lastConfirmedPos.tMs,
-            isHold: true,
-          });
-        }
-
-        cur.frames.push({
-          tMs,
-          x: ent.x,
-          y: ent.y,
-          z: ent.z,
-          yawDeg: ent.yawDeg,
-          hp: ent.hp,
-          weaponId: ent.weaponId,
-        });
-        lastConfirmedPos = { x: ent.x, z: ent.z, tMs };
-      } else if (!isExplicitCarry && ent.carried === false) {
-        // Explicit stationary confirmation (real decoded packet at same spot)
-        if (tMs - lastKf.tMs >= STALE_CARRY_WINDOW_MS) {
-          cur.frames.push({
-            ...lastKf,
-            tMs,
-            isHold: true,
-          });
-        }
-        lastConfirmedPos = { x: ent.x, z: ent.z, tMs };
-      } else {
-        if (ent.weaponId !== undefined) lastKf.weaponId = ent.weaponId;
-        lastKf.hp = ent.hp;
-      }
-
-      if (lastYaw !== null) {
-        const dyaw = Math.abs((((ent.yawDeg - lastYaw + 540) % 360) - 180));
-        if (dyaw > 0.6 || (ent.carried === false && tMs - lastYawMs >= STALE_CARRY_WINDOW_MS)) {
-          cur.yawFrames.push({ tMs, yawDeg: ent.yawDeg });
-          lastYaw = ent.yawDeg;
-          lastYawMs = tMs;
-        }
-      }
-    }
-
-    if (cur) {
-      segments.push(cur);
-    }
-    segmentsByPlayer.set(playerId, segments);
+    const viewFromTracks = replay.viewTracks?.[pid];
+    const views: ViewKeyframe[] =
+      viewFromTracks && viewFromTracks.length > 0
+        ? viewFromTracks.map(([tMs, yawDeg]) => ({ tMs, yawDeg }))
+        : (tickRawViewByPlayer.get(pid) ?? []);
+    viewTracksByPlayer.set(pid, views);
   }
 
   return {
     replayHash: replay.meta.replayHash,
     medianY,
     segmentsByPlayer,
+    viewTracksByPlayer,
+    stateFramesByPlayer,
+    deathTimesByPlayer,
+    spawnTimesByPlayer,
   };
-}
-
-function clampTangent(delta: number, tangent: number, maxRatio = 1.8): number {
-  if (Math.abs(delta) < 1e-4) return 0;
-  const maxAbs = Math.abs(delta) * maxRatio;
-  if (tangent * delta <= 0) return 0;
-  return Math.sign(tangent) * Math.min(Math.abs(tangent), maxAbs);
-}
-
-function evalHermite1D(p0: number, p1: number, m0: number, m1: number, u: number): number {
-  const u2 = u * u;
-  const u3 = u2 * u;
-  return (
-    (2 * u3 - 3 * u2 + 1) * p0 +
-    (u3 - 2 * u2 + u) * m0 +
-    (-2 * u3 + 3 * u2) * p1 +
-    (u3 - u2) * m1
-  );
 }
 
 function findFrameBracket<T extends { tMs: number }>(frames: T[], tMs: number): number {
@@ -591,34 +658,83 @@ function findFrameBracket<T extends { tMs: number }>(frames: T[], tMs: number): 
   return lo;
 }
 
+function evaluateViewAt(
+  views: ViewKeyframe[],
+  tMs: number,
+  fallbackYaw = 0,
+): { yawDeg: number; hasFreshView: boolean } {
+  if (views.length === 0) {
+    return { yawDeg: fallbackYaw, hasFreshView: false };
+  }
+  if (tMs < views[0].tMs) {
+    if (views[0].tMs - tMs <= VIEW_MAX_AGE_MS) {
+      return { yawDeg: views[0].yawDeg, hasFreshView: true };
+    }
+    return { yawDeg: views[0].yawDeg, hasFreshView: false };
+  }
+
+  const idx = findFrameBracket(views, tMs);
+  const v0 = views[idx];
+  const age = tMs - v0.tMs;
+  if (age > VIEW_MAX_AGE_MS) {
+    return { yawDeg: v0.yawDeg, hasFreshView: false };
+  }
+
+  const v1 = views[idx + 1];
+  if (v1 && v1.tMs > v0.tMs && v1.tMs - v0.tMs <= VIEW_LERP_MAX_GAP_MS) {
+    const u = Math.max(0, Math.min(1, (tMs - v0.tMs) / (v1.tMs - v0.tMs)));
+    return {
+      yawDeg: lerpAngleDeg(v0.yawDeg, v1.yawDeg, u),
+      hasFreshView: true,
+    };
+  }
+  return { yawDeg: v0.yawDeg, hasFreshView: true };
+}
+
+function findActiveSegment(segments: GsnTrackSegment[], tMs: number): number {
+  if (segments.length === 0 || tMs < segments[0].t0) return -1;
+  let lo = 0;
+  let hi = segments.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (segments[mid].t0 <= tMs) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
 export function extractSmoothTrails(
   cache: SmoothMotionCache,
   tMs: number,
-  windowMs = 5500,
+  windowMs = 4000,
 ): Map<string, SmoothTrailPoint[]> {
   const trails = new Map<string, SmoothTrailPoint[]>();
-  const stepMs = 180;
+  const maxSteps = Math.max(2, Math.round(windowMs / TRACK_GRID_MS));
 
   for (const [playerId, segments] of cache.segmentsByPlayer.entries()) {
-    let activeSeg: LifeMotionSegment | null = null;
-    for (let i = 0; i < segments.length; i++) {
-      if (tMs >= segments[i].startMs && tMs <= segments[i].endMs) {
-        activeSeg = segments[i];
-        break;
-      }
-    }
-    if (!activeSeg) continue;
+    const segIdx = findActiveSegment(segments, tMs);
+    if (segIdx < 0) continue;
+    const seg = segments[segIdx];
+    if (tMs < seg.t0 || tMs > seg.t1 + 50) continue;
 
-    const startT = Math.max(activeSeg.startMs, tMs - windowMs);
-    if (tMs <= startT) continue;
-
+    const headIdx = Math.min(
+      seg.xs.length - 1,
+      Math.max(0, Math.floor((tMs - seg.t0) / TRACK_GRID_MS)),
+    );
+    const startIdx = Math.max(0, headIdx - maxSteps);
     const pts: SmoothTrailPoint[] = [];
-    for (let st = startT; st < tMs; st += stepMs) {
-      const p = evaluateSegmentPositionAtTime(activeSeg, st);
-      pts.push({ x: p.x, z: p.z, estimated: p.isEstimated });
+    for (let k = startIdx; k <= headIdx; k++) {
+      pts.push({
+        x: seg.xs[k],
+        z: seg.zs[k],
+        estimated: Boolean(seg.est[k]),
+      });
     }
-    const endP = evaluateSegmentPositionAtTime(activeSeg, tMs);
-    pts.push({ x: endP.x, z: endP.z, estimated: endP.isEstimated });
+    const curPos = evaluateSegmentAtTime(seg, Math.min(tMs, seg.t1));
+    const lastPt = pts[pts.length - 1];
+    if (!lastPt || Math.hypot(curPos.x - lastPt.x, curPos.z - lastPt.z) > 0.02) {
+      pts.push({ x: curPos.x, z: curPos.z, estimated: curPos.isEstimated });
+    }
     if (pts.length >= 2) {
       trails.set(playerId, pts);
     }
@@ -639,110 +755,227 @@ export function evaluateSmoothFrame(
     const segments = cache.segmentsByPlayer.get(playerId);
     if (!segments || segments.length === 0) continue;
 
-    let segIdx = -1;
-    for (let i = 0; i < segments.length; i++) {
-      if (tMs >= segments[i].startMs && tMs <= segments[i].endMs) {
-        segIdx = i;
-        break;
-      }
-      if (segments[i].endMs < tMs) {
-        segIdx = i;
-      }
-    }
+    const segIdx = findActiveSegment(segments, tMs);
+    if (segIdx < 0) continue;
 
-    if (segIdx < 0) {
-      const first = segments[0];
-      if (tMs < first.startMs && first.startMs - tMs <= 5000 && first.frames[0]) {
-        const k = first.frames[0];
-        const weaponInfo = k.weaponId ? lookupWeapon(k.weaponId) : undefined;
-        const elev = evalElevation(k.y, cache.medianY);
+    const seg = segments[segIdx];
+    const nextSeg = segments[segIdx + 1];
+    const deaths = cache.deathTimesByPlayer.get(playerId) ?? [];
+    const views = cache.viewTracksByPlayer.get(playerId) ?? [];
+    const stateFrames = cache.stateFramesByPlayer.get(playerId) ?? [];
+
+    let x: number;
+    let z: number;
+    let y: number;
+    let speedMs = 0;
+    let isEstimated = false;
+    let stale = 0;
+
+    if (tMs <= seg.t1) {
+      const p = evaluateSegmentAtTime(seg, tMs);
+      x = p.x;
+      z = p.z;
+      y = p.y;
+      speedMs = p.speedMs;
+      isEstimated = p.isEstimated;
+      stale = 0;
+    } else {
+      const diedAfterSeg = deaths.some(
+        (d) => d >= seg.t1 - 100 && d <= tMs && (!nextSeg || d < nextSeg.t0),
+      );
+      if (diedAfterSeg) {
+        const last = seg.xs.length - 1;
         out.push({
           playerId,
           player,
-          x: k.x,
-          y: k.y,
-          z: k.z,
-          yawDeg: k.yawDeg,
-          hp: k.hp,
-          alive: true,
-          weaponId: k.weaponId,
-          isEstimated: true,
-          isMeleeOut: isMeleeWeaponId(k.weaponId),
+          x: seg.xs[last],
+          y: seg.ys[last],
+          z: seg.zs[last],
+          yawDeg: 0,
+          hp: 0,
+          alive: false,
+          isEstimated: false,
+          stale: 0,
+          hasFreshView: false,
+          isMeleeOut: false,
           isSprinting: false,
-          elevation: elev.elevation,
-          yOffsetM: elev.yOffsetM,
-          weaponName: weaponInfo?.name,
+          elevation: "level",
+          yOffsetM: 0,
         });
+        continue;
       }
-      continue;
+
+      const staleDt = tMs - seg.t1;
+      if (staleDt > STALE_HIDE_MS) {
+        continue;
+      }
+      const last = seg.xs.length - 1;
+      x = seg.xs[last];
+      z = seg.zs[last];
+      y = seg.ys[last];
+      isEstimated = true;
+      stale = Math.min(1, staleDt / STALE_FADE_MS);
     }
 
-    const seg = segments[segIdx];
-    if (tMs > seg.endMs || (seg.deadUntilMs !== undefined && tMs >= seg.deadUntilMs)) {
-      const dp = seg.deathPos ?? seg.frames[seg.frames.length - 1];
-      out.push({
-        playerId,
-        player,
-        x: dp.x,
-        y: seg.frames[seg.frames.length - 1]?.y ?? cache.medianY,
-        z: dp.z,
-        yawDeg: seg.frames[seg.frames.length - 1]?.yawDeg ?? 0,
-        hp: 0,
-        alive: false,
-        isEstimated: false,
-        isMeleeOut: false,
-        isSprinting: false,
-        elevation: "level",
-        yOffsetM: 0,
-      });
-      continue;
-    }
-
-    const pos = evaluateSegmentPositionAtTime(seg, tMs);
-
-    // Smooth yaw interpolation
-    const yf = seg.yawFrames;
-    const yIdx = findFrameBracket(yf, tMs);
-    const y1 = yf[yIdx];
-    const y2 = yf[Math.min(yf.length - 1, yIdx + 1)];
-    let yawDeg = y1?.yawDeg ?? seg.frames[0]?.yawDeg ?? 0;
-    if (y1 && y2 && y2.tMs > y1.tMs) {
-      const uy = Math.min(1, Math.max(0, (tMs - y1.tMs) / (y2.tMs - y1.tMs)));
-      const smoothU = uy * uy * (3 - 2 * uy);
-      yawDeg = lerpAngleDeg(y1.yawDeg, y2.yawDeg, smoothU);
-    }
-
-    let weaponId: number | undefined;
-    if (seg.weaponFrames.length > 0) {
-      const wIdx = findFrameBracket(seg.weaponFrames, tMs);
-      weaponId = seg.weaponFrames[wIdx]?.weaponId;
-    }
-    if (weaponId === undefined) {
-      const idx = findFrameBracket(seg.frames, tMs);
-      weaponId = seg.frames[idx]?.weaponId;
-    }
+    const view = evaluateViewAt(views, tMs, 0);
+    const sf =
+      stateFrames.length > 0 ? stateFrames[findFrameBracket(stateFrames, tMs)] : undefined;
+    const weaponId = sf?.weaponId ?? player.weaponLoadouts[0];
     const weaponInfo = weaponId && weaponId > 0 ? lookupWeapon(weaponId) : undefined;
-    const elev = evalElevation(pos.y, cache.medianY);
+    const elev = evalElevation(y, cache.medianY);
+
+    let spawnPopMs: number | undefined;
+    const spList = cache.spawnTimesByPlayer.get(playerId);
+    if (spList && spList.length > 0) {
+      for (let i = spList.length - 1; i >= 0; i--) {
+        const dt = tMs - spList[i];
+        if (dt >= 0 && dt <= 450) {
+          spawnPopMs = dt;
+          break;
+        }
+        if (spList[i] < tMs - 450) break;
+      }
+    }
 
     out.push({
       playerId,
       player,
-      x: pos.x,
-      y: pos.y,
-      z: pos.z,
-      yawDeg,
-      hp: seg.frames[findFrameBracket(seg.frames, tMs)]?.hp ?? 100,
+      x,
+      y,
+      z,
+      yawDeg: view.yawDeg,
+      hp: sf?.hp ?? 100,
       alive: true,
       weaponId,
-      isEstimated: pos.isEstimated,
+      stance: sf?.stance,
+      vy: sf?.vy,
+      ammoInMag: sf?.ammoInMag,
+      ammoReserve: sf?.ammoReserve,
+      isEstimated,
+      stale,
+      hasFreshView: view.hasFreshView && stale <= 0.25,
       isMeleeOut: isMeleeWeaponId(weaponId),
-      isSprinting: pos.speedMs >= 5.6,
+      isSprinting: speedMs >= 5.6,
       elevation: elev.elevation,
       yOffsetM: elev.yOffsetM,
       weaponName: weaponInfo?.name,
+      spawnPopMs,
     });
   }
 
+  return out;
+}
+
+export interface BulletTracerFrame {
+  tMs: number;
+  actorId?: string;
+  targetId?: string;
+  fromX: number;
+  fromZ: number;
+  toX: number;
+  toZ: number;
+  damage: number;
+  headshot: boolean;
+  team?: TeamId;
+  ageRatio: number;
+}
+
+function resolvePointAtTime(
+  replay: MatchReplayV1,
+  playerId: string | undefined,
+  tMs: number,
+  smoothCache?: SmoothMotionCache,
+): { x: number; z: number } | null {
+  if (!playerId) return null;
+  if (smoothCache) {
+    const segs = smoothCache.segmentsByPlayer.get(playerId);
+    if (segs && segs.length > 0) {
+      const segIdx = findActiveSegment(segs, tMs);
+      if (segIdx >= 0) {
+        const s = segs[segIdx];
+        if (tMs <= s.t1 + 250) {
+          const p = evaluateSegmentAtTime(s, Math.min(s.t1, Math.max(s.t0, tMs)));
+          return { x: p.x, z: p.z };
+        }
+      }
+    }
+  }
+  const ticks = replay.ticks;
+  if (ticks.length === 0) return null;
+  let lo = 0;
+  let hi = ticks.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (ticks[mid].tMs < tMs) lo = mid + 1;
+    else hi = mid;
+  }
+  for (const cand of [lo, lo - 1, lo + 1]) {
+    if (cand < 0 || cand >= ticks.length) continue;
+    const ent = ticks[cand].entities.find((e) => e.playerId === playerId && e.alive);
+    if (ent) return { x: ent.x, z: ent.z };
+  }
+  return null;
+}
+
+export function evaluateBulletTracersAtTime(
+  replay: MatchReplayV1,
+  tMs: number,
+  windowMs = 220,
+  smoothCache?: SmoothMotionCache,
+): BulletTracerFrame[] {
+  const events = replay.events;
+  if (events.length === 0 || windowMs <= 0) return [];
+
+  const minT = tMs - windowMs;
+  let lo = 0;
+  let hi = events.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (events[mid].tMs < minT) lo = mid + 1;
+    else hi = mid;
+  }
+
+  const teamById = new Map<string, TeamId>();
+  for (const p of replay.players) teamById.set(p.id, p.team);
+
+  const out: BulletTracerFrame[] = [];
+  for (let i = lo; i < events.length; i++) {
+    const ev = events[i];
+    if (ev.tMs > tMs) break;
+    if (ev.type !== "damage") continue;
+
+    const fromPt = resolvePointAtTime(replay, ev.actorId, ev.tMs, smoothCache);
+    const hasImpactCoords =
+      typeof ev.x === "number" &&
+      typeof ev.z === "number" &&
+      Number.isFinite(ev.x) &&
+      Number.isFinite(ev.z) &&
+      (Math.abs(ev.x) > 0.01 || Math.abs(ev.z) > 0.01);
+    const toPt = hasImpactCoords
+      ? { x: ev.x!, z: ev.z! }
+      : resolvePointAtTime(replay, ev.targetId, ev.tMs, smoothCache);
+
+    if (!fromPt || !toPt) continue;
+    if (Math.hypot(toPt.x - fromPt.x, toPt.z - fromPt.z) > 120) continue;
+
+    const data = ev.data as Record<string, unknown> | undefined;
+    const damage = typeof data?.damage === "number" ? data.damage : 0;
+    const headshot = Boolean(data?.headshot);
+
+    out.push({
+      tMs: ev.tMs,
+      actorId: ev.actorId,
+      targetId: ev.targetId,
+      fromX: fromPt.x,
+      fromZ: fromPt.z,
+      toX: toPt.x,
+      toZ: toPt.z,
+      damage,
+      headshot,
+      team: ev.actorId ? teamById.get(ev.actorId) : undefined,
+      ageRatio: Math.min(1, Math.max(0, (tMs - ev.tMs) / windowMs)),
+    });
+  }
   return out;
 }
 
@@ -895,4 +1128,28 @@ export function adjustAffineMatrix(
   const nty = sin * dx + cos * dy + py + oy;
 
   return [na, nb, ntx, nc, nd, nty];
+}
+
+/**
+ * Converts a screen-space drag delta `(dxPx, dyPx)` into the equivalent offset in `baseWorldMatrix`
+ * space by inverting any active `mirrorReplayX` reflection and `rotationSteps * 90°` view rotation.
+ */
+export function screenDeltaToBaseOffset(
+  dxPx: number,
+  dyPx: number,
+  mapScale: number,
+  rotationSteps = 0,
+  mirrorReplayX = false,
+  flipReplayY = false,
+): { offsetX: number; offsetY: number } {
+  const safeScale = Math.max(0.1, mapScale);
+  const rx = (mirrorReplayX ? -dxPx : dxPx) / safeScale;
+  const ry = (flipReplayY ? -dyPx : dyPx) / safeScale;
+  const rad = (((rotationSteps % 4) + 4) % 4) * (Math.PI / 2);
+  const cos = Math.round(Math.cos(rad));
+  const sin = Math.round(Math.sin(rad));
+  return {
+    offsetX: cos * rx + sin * ry,
+    offsetY: -sin * rx + cos * ry,
+  };
 }

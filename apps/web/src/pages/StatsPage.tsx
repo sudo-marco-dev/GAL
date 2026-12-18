@@ -9,9 +9,19 @@ import {
   type ScoutingAnalysis,
   type SpawnTimingBucket,
 } from "@codm/analytics";
-import { listTacticalMaps } from "@codm/maps";
+import { getEquivalentMapIds, getTacticalMapById, listTacticalMaps } from "@codm/maps";
 import type { GameMode, TeamId } from "@codm/replay-parser";
-import { BarChart3, Compass, Flame, Filter, RefreshCw, Shield, Target } from "lucide-react";
+import { Award, BarChart3, Compass, Flame, Filter, Loader2, RefreshCw, Shield, Target } from "lucide-react";
+import { PlayerProfilePanel } from "../components/PlayerProfilePanel";
+import {
+  InlineErrorBanner,
+  isAbortError,
+  SkeletonBlock,
+  TableSkeletonRows,
+  UpdatingBadge,
+  useGlobalLoadingIndicator,
+} from "../components/LoadingUI";
+import { TeamRosterModal } from "../components/TeamRosterModal";
 import {
   fetchHardpointSpawns,
   fetchHeatmap,
@@ -20,38 +30,113 @@ import {
   fetchReplays,
   fetchScouting,
   fetchScrims,
+  fetchTeams,
   fetchUtilityMetaOverview,
+  updateMapDisplayName,
   type CatalogMapEntry,
   type OverviewAnalyticsResponse,
+  type PerspectiveSettings,
   type ReplaySummary,
   type ScrimRecord,
+  type TeamRosterRecord,
 } from "../lib/api";
+import {
+  getLocalSnapshot,
+  getMemoryCache,
+  invalidateClientCache,
+  setLocalSnapshot,
+  setMemoryCache,
+} from "../lib/clientCache";
 import { formatModeLabel } from "../lib/telemetry";
 
-export type StatsSubTab = "overview" | "utility" | "spawns" | "scouting";
+export type StatsSubTab = "profile" | "overview" | "utility" | "spawns" | "scouting";
+
+interface StatsFilterState {
+  roomType: "custom" | "ranked" | "all";
+  mapId: string;
+  mode: string;
+  opponent: string;
+  scrimId: string;
+  teamTag: string;
+  fromDate: string;
+  toDate: string;
+  includeTraining: boolean;
+  includeBots: boolean;
+}
+
+const DEFAULT_STATS_FILTERS: StatsFilterState = {
+  roomType: "custom",
+  mapId: "",
+  mode: "",
+  opponent: "",
+  scrimId: "",
+  teamTag: "",
+  fromDate: "",
+  toDate: "",
+  includeTraining: false,
+  includeBots: false,
+};
+
+function filtersEqual<T>(a: T, b: T): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 export const StatsPage: React.FC = () => {
-  const [subTab, setSubTab] = useState<StatsSubTab>("overview");
-  const [overview, setOverview] = useState<OverviewAnalyticsResponse | null>(null);
-  const [scrims, setScrims] = useState<ScrimRecord[]>([]);
-  const [replays, setReplays] = useState<ReplaySummary[]>([]);
-  const [catalogMaps, setCatalogMaps] = useState<CatalogMapEntry[]>([]);
+  const [subTab, setSubTab] = useState<StatsSubTab>("profile");
+  const initialSavedFilters = useMemo(
+    () => getLocalSnapshot<StatsFilterState>("stats:appliedFilters") ?? DEFAULT_STATS_FILTERS,
+    [],
+  );
+  const [draftFilters, setDraftFilters] = useState<StatsFilterState>(initialSavedFilters);
+  const [appliedFilters, setAppliedFilters] = useState<StatsFilterState>(initialSavedFilters);
 
-  // Filters
-  const [roomTypeFilter, setRoomTypeFilter] = useState<"custom" | "ranked" | "all">("custom");
-  const [mapIdFilter, setMapIdFilter] = useState<string>("");
-  const [modeFilter, setModeFilter] = useState<string>("");
-  const [opponentFilter, setOpponentFilter] = useState<string>("");
-  const [scrimFilter, setScrimFilter] = useState<string>("");
-  const [fromDate, setFromDate] = useState<string>("");
-  const [toDate, setToDate] = useState<string>("");
-  const [includeTraining, setIncludeTraining] = useState<boolean>(false);
-  const [includeBots, setIncludeBots] = useState<boolean>(false);
+  const initialOverviewKey = useMemo(
+    () => `overview:${JSON.stringify(initialSavedFilters)}`,
+    [initialSavedFilters],
+  );
+  const [overview, setOverview] = useState<OverviewAnalyticsResponse | null>(
+    () =>
+      getMemoryCache<OverviewAnalyticsResponse>(initialOverviewKey) ??
+      getLocalSnapshot<OverviewAnalyticsResponse>(initialOverviewKey),
+  );
+  const [scrims, setScrims] = useState<ScrimRecord[]>(
+    () => getMemoryCache<ScrimRecord[]>("scrims:all") ?? getLocalSnapshot<ScrimRecord[]>("scrims:all") ?? [],
+  );
+  const [teams, setTeams] = useState<string[]>(
+    () => getMemoryCache<string[]>("teams") ?? getLocalSnapshot<string[]>("teams") ?? [],
+  );
+  const [rosters, setRosters] = useState<TeamRosterRecord[]>(
+    () => getMemoryCache<TeamRosterRecord[]>("rosters") ?? getLocalSnapshot<TeamRosterRecord[]>("rosters") ?? [],
+  );
+  const [perspective, setPerspective] = useState<PerspectiveSettings>(
+    () =>
+      getMemoryCache<PerspectiveSettings>("perspective") ??
+      getLocalSnapshot<PerspectiveSettings>("perspective") ?? { playerId: null, rosterId: null },
+  );
+  const [rosterModalOpen, setRosterModalOpen] = useState(false);
+  const [renameMapInput, setRenameMapInput] = useState("");
+  const [savingMapName, setSavingMapName] = useState(false);
+  const [replays, setReplays] = useState<ReplaySummary[]>(
+    () =>
+      getMemoryCache<ReplaySummary[]>("replays:all") ??
+      getLocalSnapshot<ReplaySummary[]>("replays:all") ??
+      [],
+  );
+  const [catalogMaps, setCatalogMaps] = useState<CatalogMapEntry[]>(
+    () => getMemoryCache<CatalogMapEntry[]>("maps:catalog") ?? [],
+  );
 
-  // Heatmap Explorer state
-  const [heatmapKind, setHeatmapKind] = useState<HeatmapKind>("deaths");
-  const [heatmapMapId, setHeatmapMapId] = useState<string>("");
-  const [heatmapTeam, setHeatmapTeam] = useState<"" | "0" | "1">("");
+  // Staged Heatmap Explorer state (Apply via Update Heatmap)
+  const [draftHeatmap, setDraftHeatmap] = useState<{
+    kind: HeatmapKind;
+    mapId: string;
+    team: "" | "0" | "1";
+  }>({ kind: "deaths", mapId: "", team: "" });
+  const [appliedHeatmap, setAppliedHeatmap] = useState<{
+    kind: HeatmapKind;
+    mapId: string;
+    team: "" | "0" | "1";
+  }>({ kind: "deaths", mapId: "", team: "" });
   const [heatmapResult, setHeatmapResult] = useState<HeatmapResult | null>(null);
   const [loadingHeatmap, setLoadingHeatmap] = useState(false);
 
@@ -61,199 +146,383 @@ export const StatsPage: React.FC = () => {
   const [bgImg, setBgImg] = useState<HTMLImageElement | null>(null);
   const [bgDims, setBgDims] = useState<{ w: number; h: number }>({ w: 2000, h: 2000 });
 
-  // v2 Analytics sub-tabs state
+  // v2 Analytics sub-tabs state (with staged Spawn filters)
   const [utilityMeta, setUtilityMeta] = useState<MultiMatchUtilitySummary | null>(null);
   const [spawnAnalysis, setSpawnAnalysis] = useState<HardpointSpawnAnalysis | null>(null);
-  const [spawnHillFilter, setSpawnHillFilter] = useState<string>("");
-  const [spawnTiming, setSpawnTiming] = useState<SpawnTimingBucket>("all");
+  const [draftSpawn, setDraftSpawn] = useState<{ hillFilter: string; timing: SpawnTimingBucket }>({
+    hillFilter: "",
+    timing: "all",
+  });
+  const [appliedSpawn, setAppliedSpawn] = useState<{
+    hillFilter: string;
+    timing: SpawnTimingBucket;
+  }>({ hillFilter: "", timing: "all" });
   const [scouting, setScouting] = useState<ScoutingAnalysis | null>(null);
   const [selectedOpponentKey, setSelectedOpponentKey] = useState<string>("");
+  const [loadingOverview, setLoadingOverview] = useState(() => overview === null);
+  const [loadingSubTab, setLoadingSubTab] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const overviewAbortRef = useRef<AbortController | null>(null);
+  const heatmapAbortRef = useRef<AbortController | null>(null);
+  const subTabAbortRef = useRef<AbortController | null>(null);
+
+  const isFiltersDirty = !filtersEqual(draftFilters, appliedFilters);
+  const isHeatmapDirty = !filtersEqual(draftHeatmap, appliedHeatmap);
+  const isSpawnDirty =
+    !filtersEqual(draftSpawn, appliedSpawn) || draftHeatmap.mapId !== appliedHeatmap.mapId;
+
+  useGlobalLoadingIndicator("stats-fetch", loadingOverview || loadingHeatmap || loadingSubTab);
 
   const staticCatalog = useMemo(() => listTacticalMaps(), []);
 
-  const loadMetadata = useCallback(async () => {
+  const loadMetadata = useCallback(async (signal?: AbortSignal) => {
     try {
-      const [scrimRes, repRes, mapsRes] = await Promise.all([
-        fetchScrims(),
-        fetchReplays({ includeTraining: true }),
-        fetchMaps().catch(() => ({ maps: [], calibrations: [] })),
+      const [scrimRes, repRes, mapsRes, teamsRes] = await Promise.all([
+        fetchScrims({ signal }),
+        fetchReplays({ includeTraining: true, signal }),
+        fetchMaps({ signal }).catch(() => ({ maps: [], calibrations: [] })),
+        fetchTeams({ signal }).catch(() => ({
+          teams: [],
+          rosters: [],
+          perspective: { playerId: null, rosterId: null },
+        })),
       ]);
-      setScrims(scrimRes.scrims);
-      setReplays(repRes.replays);
-      setCatalogMaps(mapsRes.maps);
+      if (signal?.aborted) return;
+      const nextScrims = scrimRes?.scrims ?? [];
+      const nextReplays = repRes?.replays ?? [];
+      const nextMaps = mapsRes?.maps ?? [];
+      const nextTeams = teamsRes?.teams ?? [];
+      const nextRosters = teamsRes?.rosters ?? [];
+      const nextPerspective = teamsRes?.perspective ?? { playerId: null, rosterId: null };
+      setScrims(nextScrims);
+      setReplays(nextReplays);
+      setCatalogMaps(nextMaps);
+      setTeams(nextTeams);
+      setRosters(nextRosters);
+      setPerspective(nextPerspective);
+      setMemoryCache("scrims:all", nextScrims);
+      setLocalSnapshot("scrims:all", nextScrims);
+      setMemoryCache("replays:all", nextReplays);
+      setLocalSnapshot("replays:all", nextReplays);
+      setMemoryCache("maps:catalog", nextMaps);
+      setMemoryCache("teams", nextTeams);
+      setLocalSnapshot("teams", nextTeams);
+      setMemoryCache("rosters", nextRosters);
+      setLocalSnapshot("rosters", nextRosters);
+      setMemoryCache("perspective", nextPerspective);
+      setLocalSnapshot("perspective", nextPerspective);
     } catch {
       // handled gracefully
     }
   }, []);
 
   useEffect(() => {
-    loadMetadata();
+    const controller = new AbortController();
+    loadMetadata(controller.signal);
+    return () => controller.abort();
   }, [loadMetadata]);
 
   const loadOverview = useCallback(async () => {
+    overviewAbortRef.current?.abort();
+    const controller = new AbortController();
+    overviewAbortRef.current = controller;
+
+    const cacheKey = `overview:${JSON.stringify(appliedFilters)}`;
+    const cached =
+      getMemoryCache<OverviewAnalyticsResponse>(cacheKey) ??
+      getLocalSnapshot<OverviewAnalyticsResponse>(cacheKey);
+    if (cached) {
+      setOverview(cached);
+    }
+
+    setLoadingOverview(true);
+    setLoadError(null);
     try {
       const res = await fetchOverviewAnalytics({
-        mapId: mapIdFilter ? Number(mapIdFilter) : undefined,
-        mode: (modeFilter as GameMode) || undefined,
-        roomType: roomTypeFilter,
-        opponent: opponentFilter.trim() || undefined,
-        scrimId: scrimFilter || undefined,
-        from: fromDate || undefined,
-        to: toDate || undefined,
-        includeTraining,
-        includeBots: includeBots || undefined,
+        mapId: appliedFilters.mapId ? Number(appliedFilters.mapId) : undefined,
+        mode: (appliedFilters.mode as GameMode) || undefined,
+        roomType: appliedFilters.roomType,
+        opponent: appliedFilters.opponent.trim() || undefined,
+        scrimId: appliedFilters.scrimId || undefined,
+        teamTag: appliedFilters.teamTag || undefined,
+        from: appliedFilters.fromDate || undefined,
+        to: appliedFilters.toDate || undefined,
+        includeTraining: appliedFilters.includeTraining,
+        includeBots: appliedFilters.includeBots || undefined,
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       setOverview(res);
-    } catch {
-      // ignore transient error
+      setMemoryCache(cacheKey, res);
+      setLocalSnapshot(cacheKey, res);
+    } catch (err) {
+      if (isAbortError(err)) return;
+      setLoadError(err instanceof Error ? err.message : "Failed to load analytics overview");
+    } finally {
+      if (overviewAbortRef.current === controller) {
+        setLoadingOverview(false);
+      }
     }
-  }, [
-    roomTypeFilter,
-    mapIdFilter,
-    modeFilter,
-    opponentFilter,
-    scrimFilter,
-    fromDate,
-    toDate,
-    includeTraining,
-    includeBots,
-  ]);
+  }, [appliedFilters]);
 
   useEffect(() => {
     loadOverview();
+    return () => overviewAbortRef.current?.abort();
   }, [loadOverview]);
 
-  // Determine available maps from replays + catalog
+  const handleApplyFilters = () => {
+    setLocalSnapshot("stats:appliedFilters", draftFilters);
+    if (filtersEqual(draftFilters, appliedFilters)) {
+      loadOverview();
+    } else {
+      setAppliedFilters(draftFilters);
+    }
+  };
+
+  const handleResetFilters = () => {
+    setDraftFilters(appliedFilters);
+  };
+
+  // Determine canonical deduplicated maps from catalog + replays
   const mapOptions = useMemo(() => {
-    const map = new Map<number, string>();
+    const byKey = new Map<string, { mapId: number; mapName: string }>();
     for (const m of staticCatalog) {
-      map.set(m.mapId, m.displayName);
+      const key = m.slug || m.displayName.toLowerCase();
+      if (!byKey.has(key)) byKey.set(key, { mapId: m.mapId, mapName: m.displayName });
     }
     for (const r of replays) {
-      if (!map.has(r.mapId)) map.set(r.mapId, r.mapName);
+      const tac = getTacticalMapById(r.mapId);
+      const mapId = tac?.mapId ?? r.mapId;
+      const mapName = tac?.displayName ?? r.mapName;
+      const key = tac?.slug ?? `name:${mapName.trim().toLowerCase()}`;
+      if (!byKey.has(key)) byKey.set(key, { mapId, mapName });
     }
-    return Array.from(map.entries()).map(([mapId, mapName]) => ({ mapId, mapName }));
+    return Array.from(byKey.values()).sort((a, b) => a.mapName.localeCompare(b.mapName));
   }, [staticCatalog, replays]);
 
-  // Auto-select first map with replays for heatmap if none selected
+  // Auto-select first map with replays for heatmap once replays have loaded
   useEffect(() => {
-    if (!heatmapMapId) {
-      const firstReplay = replays.find((r) => includeTraining || r.mode !== "training") ?? replays[0];
-      if (firstReplay) {
-        setHeatmapMapId(String(firstReplay.mapId));
-      } else if (mapOptions[0]) {
-        setHeatmapMapId(String(mapOptions[0].mapId));
+    if (!appliedHeatmap.mapId && !draftHeatmap.mapId && replays.length > 0) {
+      const firstReplay =
+        replays.find((r) => appliedFilters.includeTraining || r.mode !== "training") ?? replays[0];
+      const canonicalFirstMapId = firstReplay
+        ? (getTacticalMapById(firstReplay.mapId)?.mapId ?? firstReplay.mapId)
+        : null;
+      const nextMapId = canonicalFirstMapId
+        ? String(canonicalFirstMapId)
+        : mapOptions[0]
+          ? String(mapOptions[0].mapId)
+          : "";
+      if (nextMapId) {
+        setDraftHeatmap((prev) => ({ ...prev, mapId: nextMapId }));
+        setAppliedHeatmap((prev) => ({ ...prev, mapId: nextMapId }));
       }
     }
-  }, [heatmapMapId, replays, includeTraining, mapOptions]);
+  }, [appliedHeatmap.mapId, draftHeatmap.mapId, replays, appliedFilters.includeTraining, mapOptions]);
 
   const runHeatmap = useCallback(async () => {
+    heatmapAbortRef.current?.abort();
+    const controller = new AbortController();
+    heatmapAbortRef.current = controller;
+
+    const hmKey = `heatmap:${JSON.stringify({ appliedHeatmap, appliedFilters })}`;
+    const cachedHm = getMemoryCache<HeatmapResult>(hmKey);
+    if (cachedHm) {
+      setHeatmapResult(cachedHm);
+    }
+
     setLoadingHeatmap(true);
     try {
-      const targetMapId = heatmapMapId ? Number(heatmapMapId) : undefined;
+      const targetMapId = appliedHeatmap.mapId ? Number(appliedHeatmap.mapId) : undefined;
+      const equivalentIds = targetMapId !== undefined ? new Set(getEquivalentMapIds(targetMapId)) : null;
+      const activeRosterFilter = appliedFilters.teamTag.startsWith("roster:")
+        ? rosters.find((ro) => ro.id === appliedFilters.teamTag.slice("roster:".length))
+        : null;
+      const rosterMembers = activeRosterFilter
+        ? new Set([activeRosterFilter.anchorPlayerId, ...activeRosterFilter.memberIds].filter(Boolean))
+        : null;
       const matchingReplayIds = replays
         .filter((r) => {
-          if (!includeTraining && r.mode === "training") return false;
-          if (targetMapId !== undefined && r.mapId !== targetMapId) return false;
-          if (modeFilter && r.mode !== modeFilter) return false;
-          if (scrimFilter && r.scrimId !== scrimFilter) return false;
+          if (!appliedFilters.includeTraining && r.mode === "training") return false;
+          if (appliedFilters.roomType !== "all" && (r.roomType ?? "custom") !== appliedFilters.roomType) {
+            return false;
+          }
+          if (rosterMembers) {
+            if (!(r.players ?? []).some((p) => !p.isSpectator && !p.isBot && rosterMembers.has(p.id))) {
+              return false;
+            }
+          } else if (appliedFilters.teamTag && r.teamTag !== appliedFilters.teamTag) {
+            return false;
+          }
+          if (equivalentIds && !equivalentIds.has(r.mapId)) return false;
+          if (appliedFilters.mode && r.mode !== appliedFilters.mode) return false;
+          if (appliedFilters.scrimId && r.scrimId !== appliedFilters.scrimId) return false;
           return true;
         })
         .map((r) => r.id);
 
       if (matchingReplayIds.length === 0) {
-        setHeatmapResult({
-          kind: heatmapKind,
-          totalPoints: 0,
-          clusteredPoints: 0,
-          noisePoints: 0,
-          clusters: [],
-        });
+        if (!controller.signal.aborted) {
+          setHeatmapResult({
+            kind: appliedHeatmap.kind,
+            totalPoints: 0,
+            clusteredPoints: 0,
+            noisePoints: 0,
+            clusters: [],
+          });
+        }
         return;
       }
 
-      const res = await fetchHeatmap({
-        replayIds: matchingReplayIds,
-        kind: heatmapKind,
-        team: heatmapTeam === "" ? undefined : (Number(heatmapTeam) as TeamId),
-        excludeTraining: !includeTraining,
-        excludeBots: !includeBots,
-        minPoints: 1,
-        epsM: 5,
-      });
-      setHeatmapResult(res);
-    } catch {
+      const res = await fetchHeatmap(
+        {
+          replayIds: matchingReplayIds,
+          kind: appliedHeatmap.kind,
+          team: appliedHeatmap.team === "" ? undefined : (Number(appliedHeatmap.team) as TeamId),
+          excludeTraining: !appliedFilters.includeTraining,
+          excludeBots: !appliedFilters.includeBots,
+          minPoints: 1,
+          epsM: 5,
+        },
+        { signal: controller.signal },
+      );
+      if (!controller.signal.aborted) {
+        setHeatmapResult(res);
+        setMemoryCache(hmKey, res);
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
       setHeatmapResult(null);
     } finally {
-      setLoadingHeatmap(false);
+      if (heatmapAbortRef.current === controller) {
+        setLoadingHeatmap(false);
+      }
     }
-  }, [
-    heatmapMapId,
-    heatmapKind,
-    heatmapTeam,
-    replays,
-    includeTraining,
-    includeBots,
-    modeFilter,
-    scrimFilter,
-  ]);
+  }, [appliedHeatmap, replays, appliedFilters]);
 
   useEffect(() => {
     runHeatmap();
+    return () => heatmapAbortRef.current?.abort();
   }, [runHeatmap]);
 
-  // Load v2 sub-tabs cleanly on demand
+  // Load v2 sub-tabs cleanly on demand with L1 cache
   useEffect(() => {
+    if (subTab === "overview") {
+      setLoadingSubTab(false);
+      return;
+    }
+
+    subTabAbortRef.current?.abort();
+    const controller = new AbortController();
+    subTabAbortRef.current = controller;
+    setLoadingSubTab(true);
+    setLoadError(null);
+
+    const finish = () => {
+      if (subTabAbortRef.current === controller) {
+        setLoadingSubTab(false);
+      }
+    };
+
     if (subTab === "utility") {
+      const utilKey = `utility:${JSON.stringify(appliedFilters)}`;
+      const cached = getMemoryCache<MultiMatchUtilitySummary>(utilKey);
+      if (cached) setUtilityMeta(cached);
+
       fetchUtilityMetaOverview({
-        mapId: mapIdFilter ? Number(mapIdFilter) : undefined,
-        mode: (modeFilter as GameMode) || undefined,
-        scrimId: scrimFilter || undefined,
-        includeBots: includeBots || undefined,
-      })
-        .then(setUtilityMeta)
-        .catch(() => setUtilityMeta(null));
-    } else if (subTab === "spawns") {
-      fetchHardpointSpawns({
-        mapId: heatmapMapId ? Number(heatmapMapId) : undefined,
-        hillIndex: spawnHillFilter ? Number(spawnHillFilter) : undefined,
-        timing: spawnTiming,
-        includeBots: includeBots || undefined,
-      })
-        .then(setSpawnAnalysis)
-        .catch(() => setSpawnAnalysis(null));
-    } else if (subTab === "scouting") {
-      fetchScouting({
-        mapId: mapIdFilter ? Number(mapIdFilter) : undefined,
-        includeBots: includeBots || undefined,
+        mapId: appliedFilters.mapId ? Number(appliedFilters.mapId) : undefined,
+        mode: (appliedFilters.mode as GameMode) || undefined,
+        scrimId: appliedFilters.scrimId || undefined,
+        teamTag: appliedFilters.teamTag || undefined,
+        includeBots: appliedFilters.includeBots || undefined,
+        signal: controller.signal,
       })
         .then((res) => {
+          if (!controller.signal.aborted) {
+            setUtilityMeta(res);
+            setMemoryCache(utilKey, res);
+          }
+        })
+        .catch((err) => {
+          if (!isAbortError(err)) {
+            setUtilityMeta(null);
+            setLoadError(err instanceof Error ? err.message : "Failed to load utility meta");
+          }
+        })
+        .finally(finish);
+    } else if (subTab === "spawns") {
+      const spawnKey = `spawns:${JSON.stringify({ mapId: appliedHeatmap.mapId, appliedSpawn, appliedFilters })}`;
+      const cached = getMemoryCache<HardpointSpawnAnalysis>(spawnKey);
+      if (cached) setSpawnAnalysis(cached);
+
+      fetchHardpointSpawns(
+        {
+          mapId: appliedHeatmap.mapId ? Number(appliedHeatmap.mapId) : undefined,
+          hillIndex: appliedSpawn.hillFilter ? Number(appliedSpawn.hillFilter) : undefined,
+          timing: appliedSpawn.timing,
+          teamTag: appliedFilters.teamTag || undefined,
+          roomType: appliedFilters.roomType,
+          includeBots: appliedFilters.includeBots || undefined,
+        },
+        { signal: controller.signal },
+      )
+        .then((res) => {
+          if (!controller.signal.aborted) {
+            setSpawnAnalysis(res);
+            setMemoryCache(spawnKey, res);
+          }
+        })
+        .catch((err) => {
+          if (!isAbortError(err)) {
+            setSpawnAnalysis(null);
+            setLoadError(err instanceof Error ? err.message : "Failed to load spawn clusters");
+          }
+        })
+        .finally(finish);
+    } else if (subTab === "scouting") {
+      const scoutKey = `scouting:${JSON.stringify(appliedFilters)}`;
+      const cached = getMemoryCache<ScoutingAnalysis>(scoutKey);
+      if (cached) {
+        setScouting(cached);
+        if (!selectedOpponentKey && cached.opponents[0]) {
+          setSelectedOpponentKey(cached.opponents[0].opponentKey);
+        }
+      }
+
+      fetchScouting({
+        mapId: appliedFilters.mapId ? Number(appliedFilters.mapId) : undefined,
+        teamTag: appliedFilters.teamTag || undefined,
+        roomType: appliedFilters.roomType,
+        includeBots: appliedFilters.includeBots || undefined,
+        signal: controller.signal,
+      })
+        .then((res) => {
+          if (controller.signal.aborted) return;
           setScouting(res);
+          setMemoryCache(scoutKey, res);
           if (!selectedOpponentKey && res.opponents[0]) {
             setSelectedOpponentKey(res.opponents[0].opponentKey);
           }
         })
-        .catch(() => setScouting(null));
+        .catch((err) => {
+          if (!isAbortError(err)) {
+            setScouting(null);
+            setLoadError(err instanceof Error ? err.message : "Failed to load opponent scouting");
+          }
+        })
+        .finally(finish);
     }
-  }, [
-    subTab,
-    mapIdFilter,
-    modeFilter,
-    scrimFilter,
-    includeBots,
-    heatmapMapId,
-    spawnHillFilter,
-    spawnTiming,
-    selectedOpponentKey,
-  ]);
+
+    return () => controller.abort();
+  }, [subTab, appliedFilters, appliedHeatmap.mapId, appliedSpawn, selectedOpponentKey]);
 
   const activeCatalogMap = useMemo(() => {
-    const idNum = Number(heatmapMapId);
+    const idNum = Number(appliedHeatmap.mapId || draftHeatmap.mapId);
     const fromServer = catalogMaps.find((m) => m.mapId === idNum);
     if (fromServer) return fromServer;
     const fromStatic = staticCatalog.find((m) => m.mapId === idNum);
     return fromStatic ? { ...fromStatic, calibration: null, userImageUrl: null } : null;
-  }, [heatmapMapId, catalogMaps, staticCatalog]);
+  }, [appliedHeatmap.mapId, draftHeatmap.mapId, catalogMaps, staticCatalog]);
 
   const activeMapMatrix = useMemo<AffineMatrix>(() => {
     if (activeCatalogMap?.calibration?.mode === "local_image" && activeCatalogMap.calibration.worldToPixel) {
@@ -408,16 +677,16 @@ export const StatsPage: React.FC = () => {
         ctx.beginPath();
         ctx.arc(pt.cx, pt.cy, r, 0, Math.PI * 2);
         ctx.fillStyle =
-          heatmapKind === "kills"
+          appliedHeatmap.kind === "kills"
             ? "rgba(20, 184, 166, 0.24)"
-            : heatmapKind === "positions"
+            : appliedHeatmap.kind === "positions"
               ? "rgba(16, 185, 129, 0.22)"
               : "rgba(239, 68, 68, 0.26)";
         ctx.fill();
         ctx.strokeStyle =
-          heatmapKind === "kills"
+          appliedHeatmap.kind === "kills"
             ? "#14b8a6"
-            : heatmapKind === "positions"
+            : appliedHeatmap.kind === "positions"
               ? "#10b981"
               : "#ef4444";
         ctx.lineWidth = 1.5;
@@ -440,7 +709,7 @@ export const StatsPage: React.FC = () => {
         }
       }
     }
-  }, [bgImg, bgDims, activeMapMatrix, heatmapResult, heatmapKind]);
+  }, [bgImg, bgDims, activeMapMatrix, heatmapResult, appliedHeatmap.kind]);
 
   // Draw Hardpoint Spawn Probability Clusters
   useEffect(() => {
@@ -523,7 +792,7 @@ export const StatsPage: React.FC = () => {
     }
 
     const routes = activeOpponent.opening25sRoutes.filter(
-      (rt) => !heatmapMapId || rt.mapId === Number(heatmapMapId),
+      (rt) => !appliedHeatmap.mapId || rt.mapId === Number(appliedHeatmap.mapId),
     );
     routes.forEach((rt, idx) => {
       if (rt.points.length < 2) return;
@@ -542,7 +811,7 @@ export const StatsPage: React.FC = () => {
       ctx.arc(end.cx, end.cy, 4, 0, Math.PI * 2);
       ctx.fill();
     });
-  }, [subTab, activeOpponent, bgImg, bgDims, activeMapMatrix, heatmapMapId]);
+  }, [subTab, activeOpponent, bgImg, bgDims, activeMapMatrix, appliedHeatmap.mapId]);
 
   return (
     <div className="space-y-6">
@@ -550,8 +819,9 @@ export const StatsPage: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.08] bg-[#12161d] p-2 text-xs font-medium">
         {(
           [
-            { id: "overview", label: "Overview & Heatmaps", Icon: BarChart3 },
-            { id: "utility", label: "Utility & Loadout Meta", Icon: Flame },
+            { id: "profile", label: "Player Profile", Icon: Award },
+            { id: "overview", label: "Team Heatmaps", Icon: BarChart3 },
+            { id: "utility", label: "Utility Meta", Icon: Flame },
             { id: "spawns", label: "HP Spawns", Icon: Target },
             { id: "scouting", label: "Opponent Scouting", Icon: Compass },
           ] as const
@@ -570,7 +840,31 @@ export const StatsPage: React.FC = () => {
             {label}
           </button>
         ))}
+        {(loadingOverview || loadingSubTab) && (
+          <div className="ml-auto">
+            <UpdatingBadge />
+          </div>
+        )}
       </div>
+
+      {loadError && (
+        <InlineErrorBanner
+          message={loadError}
+          onRetry={loadOverview}
+          onDismiss={() => setLoadError(null)}
+        />
+      )}
+
+      {subTab === "profile" && (
+        <PlayerProfilePanel
+          mapOptions={mapOptions}
+          catalogMaps={catalogMaps}
+          staticCatalog={staticCatalog}
+          teams={teams}
+          rosters={rosters}
+          defaultRoomType={appliedFilters.roomType}
+        />
+      )}
 
       {subTab === "overview" && (
         <>
@@ -593,9 +887,9 @@ export const StatsPage: React.FC = () => {
                 <button
                   key={rt}
                   type="button"
-                  onClick={() => setRoomTypeFilter(rt)}
+                  onClick={() => setDraftFilters((prev) => ({ ...prev, roomType: rt }))}
                   className={`px-2.5 py-1 rounded border transition-colors ${
-                    roomTypeFilter === rt
+                    draftFilters.roomType === rt
                       ? rt === "custom"
                         ? "bg-teal-500/20 border-teal-500/50 text-teal-200 font-medium"
                         : rt === "ranked"
@@ -609,41 +903,102 @@ export const StatsPage: React.FC = () => {
               ))}
             </div>
           </div>
-          <div className="flex items-center gap-4 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
             <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-200">
               <input
                 type="checkbox"
-                checked={includeTraining}
-                onChange={(e) => setIncludeTraining(e.target.checked)}
+                checked={draftFilters.includeTraining}
+                onChange={(e) =>
+                  setDraftFilters((prev) => ({ ...prev, includeTraining: e.target.checked }))
+                }
               />
               Include Training
             </label>
             <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-200">
               <input
                 type="checkbox"
-                checked={includeBots}
-                onChange={(e) => setIncludeBots(e.target.checked)}
+                checked={draftFilters.includeBots}
+                onChange={(e) =>
+                  setDraftFilters((prev) => ({ ...prev, includeBots: e.target.checked }))
+                }
               />
               Include Bots
             </label>
+            {isFiltersDirty && (
+              <span className="px-2 py-0.5 rounded border border-amber-500/40 bg-amber-500/15 text-amber-200 font-medium">
+                Pending changes
+              </span>
+            )}
+            {isFiltersDirty && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="px-2.5 py-1 rounded border border-white/[0.08] bg-[#0b0d11] text-slate-300 hover:text-white"
+              >
+                Reset
+              </button>
+            )}
             <button
               type="button"
-              onClick={loadOverview}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-white/[0.08] bg-[#171c25] text-slate-300 hover:text-white"
+              onClick={handleApplyFilters}
+              className={`inline-flex items-center gap-1 px-3 py-1 rounded font-semibold transition-colors ${
+                isFiltersDirty
+                  ? "bg-teal-500 text-slate-950 hover:bg-teal-400"
+                  : "border border-white/[0.08] bg-[#171c25] text-slate-300 hover:text-white"
+              }`}
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              Apply
+              {isFiltersDirty ? "Apply Filters" : "Apply"}
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-2 text-xs">
+        <div className="grid grid-cols-2 md:grid-cols-7 gap-2 text-xs">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-slate-400">Team</span>
+              <button
+                type="button"
+                onClick={() => setRosterModalOpen(true)}
+                className="text-[10px] text-teal-300 hover:text-teal-200 underline"
+              >
+                {perspective.playerId || rosters.length > 0 ? "Edit IGN/Roster" : "Set My IGN"}
+              </button>
+            </div>
+            <select
+              aria-label="Filter by team"
+              value={draftFilters.teamTag}
+              onChange={(e) => setDraftFilters((prev) => ({ ...prev, teamTag: e.target.value }))}
+              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+            >
+              <option value="">All Teams</option>
+              {(rosters ?? []).length > 0 && (
+                <optgroup label="Combined Rosters">
+                  {rosters.map((r) => (
+                    <option key={r.id} value={`roster:${r.id}`}>
+                      {r.name} ({r.memberIds.length})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {(teams ?? []).length > 0 && (
+                <optgroup label="Tags">
+                  {teams.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </div>
+
           <label className="space-y-1">
             <span className="text-slate-400">Map</span>
             <select
               aria-label="Filter by map"
-              value={mapIdFilter}
-              onChange={(e) => setMapIdFilter(e.target.value)}
+              value={draftFilters.mapId}
+              onChange={(e) => setDraftFilters((prev) => ({ ...prev, mapId: e.target.value }))}
               className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
             >
               <option value="">All Maps</option>
@@ -659,8 +1014,8 @@ export const StatsPage: React.FC = () => {
             <span className="text-slate-400">Mode</span>
             <select
               aria-label="Filter by mode"
-              value={modeFilter}
-              onChange={(e) => setModeFilter(e.target.value)}
+              value={draftFilters.mode}
+              onChange={(e) => setDraftFilters((prev) => ({ ...prev, mode: e.target.value }))}
               className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
             >
               <option value="">All Modes</option>
@@ -675,8 +1030,8 @@ export const StatsPage: React.FC = () => {
             <span className="text-slate-400">Scrim</span>
             <select
               aria-label="Filter by scrim"
-              value={scrimFilter}
-              onChange={(e) => setScrimFilter(e.target.value)}
+              value={draftFilters.scrimId}
+              onChange={(e) => setDraftFilters((prev) => ({ ...prev, scrimId: e.target.value }))}
               className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
             >
               <option value="">All Scrims</option>
@@ -693,8 +1048,8 @@ export const StatsPage: React.FC = () => {
             <input
               type="text"
               placeholder="Team tag..."
-              value={opponentFilter}
-              onChange={(e) => setOpponentFilter(e.target.value)}
+              value={draftFilters.opponent}
+              onChange={(e) => setDraftFilters((prev) => ({ ...prev, opponent: e.target.value }))}
               className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
             />
           </label>
@@ -703,8 +1058,8 @@ export const StatsPage: React.FC = () => {
             <span className="text-slate-400">From Date</span>
             <input
               type="date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
+              value={draftFilters.fromDate}
+              onChange={(e) => setDraftFilters((prev) => ({ ...prev, fromDate: e.target.value }))}
               className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200 font-mono"
             />
           </label>
@@ -713,8 +1068,8 @@ export const StatsPage: React.FC = () => {
             <span className="text-slate-400">To Date</span>
             <input
               type="date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
+              value={draftFilters.toDate}
+              onChange={(e) => setDraftFilters((prev) => ({ ...prev, toDate: e.target.value }))}
               className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200 font-mono"
             />
           </label>
@@ -722,7 +1077,19 @@ export const StatsPage: React.FC = () => {
       </div>
 
       {/* KPI Summary & Mode/Map Breakdowns */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div className={`grid grid-cols-1 lg:grid-cols-12 gap-4 transition-opacity ${overview && loadingOverview ? "opacity-60" : ""}`}>
+        {!overview && loadingOverview ? (
+          <>
+            <div className="lg:col-span-4 grid grid-cols-3 gap-3">
+              <SkeletonBlock className="h-24 w-full" />
+              <SkeletonBlock className="h-24 w-full" />
+              <SkeletonBlock className="h-24 w-full" />
+            </div>
+            <SkeletonBlock className="lg:col-span-4 h-24 w-full" />
+            <SkeletonBlock className="lg:col-span-4 h-24 w-full" />
+          </>
+        ) : (
+          <>
         <div className="lg:col-span-4 grid grid-cols-3 gap-3">
           <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4">
             <div className="text-xs text-slate-400 font-mono uppercase">Matches</div>
@@ -785,10 +1152,12 @@ export const StatsPage: React.FC = () => {
             </div>
           )}
         </div>
+          </>
+        )}
       </div>
 
       {/* Gunfight Player Table */}
-      <div className="rounded-lg border border-white/[0.08] bg-[#12161d] overflow-hidden">
+      <div className={`rounded-lg border border-white/[0.08] bg-[#12161d] overflow-hidden transition-opacity ${overview && loadingOverview ? "opacity-60" : ""}`}>
         <div className="border-b border-white/[0.08] bg-[#171c25] px-4 py-2.5 text-sm font-semibold text-slate-100">
           Player Gunfight Telemetry ({overview?.players.length ?? 0})
         </div>
@@ -810,7 +1179,9 @@ export const StatsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.08]">
-              {(overview?.players ?? []).length === 0 ? (
+              {!overview && loadingOverview ? (
+                <TableSkeletonRows rows={5} cols={11} />
+              ) : (overview?.players ?? []).length === 0 ? (
                 <tr>
                   <td colSpan={11} className="px-4 py-6 text-center text-slate-400">
                     No player gunfight stats for the active filters.
@@ -892,8 +1263,8 @@ export const StatsPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <select
               aria-label="Heatmap map"
-              value={heatmapMapId}
-              onChange={(e) => setHeatmapMapId(e.target.value)}
+              value={draftHeatmap.mapId}
+              onChange={(e) => setDraftHeatmap((prev) => ({ ...prev, mapId: e.target.value }))}
               className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200"
             >
               {mapOptions.map((m) => (
@@ -902,15 +1273,49 @@ export const StatsPage: React.FC = () => {
                 </option>
               ))}
             </select>
+            {Number(draftHeatmap.mapId) > 0 &&
+              (mapOptions.find((m) => String(m.mapId) === draftHeatmap.mapId)?.mapName.startsWith("Map #") ??
+                false) && (
+                <div className="inline-flex items-center gap-1">
+                  <input
+                    type="text"
+                    placeholder="Name this map..."
+                    value={renameMapInput}
+                    onChange={(e) => setRenameMapInput(e.target.value)}
+                    className="rounded border border-white/[0.1] bg-[#0b0d11] px-2 py-1 text-slate-200 w-32"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingMapName || !renameMapInput.trim()}
+                    onClick={async () => {
+                      const mapIdNum = Number(draftHeatmap.mapId);
+                      if (!mapIdNum || !renameMapInput.trim()) return;
+                      setSavingMapName(true);
+                      try {
+                        await updateMapDisplayName(mapIdNum, renameMapInput.trim());
+                        setRenameMapInput("");
+                        invalidateClientCache("all");
+                        await loadMetadata();
+                        await loadOverview();
+                      } finally {
+                        setSavingMapName(false);
+                      }
+                    }}
+                    className="px-2 py-1 rounded bg-teal-500/20 text-teal-200 border border-teal-500/40 hover:bg-teal-500/30 disabled:opacity-40"
+                  >
+                    Save Name
+                  </button>
+                </div>
+              )}
 
             <div className="flex rounded border border-white/[0.08] bg-[#0b0d11] p-0.5">
               {(["deaths", "kills", "positions"] as const).map((k) => (
                 <button
                   key={k}
                   type="button"
-                  onClick={() => setHeatmapKind(k)}
+                  onClick={() => setDraftHeatmap((prev) => ({ ...prev, kind: k }))}
                   className={`px-2.5 py-1 rounded capitalize ${
-                    heatmapKind === k
+                    draftHeatmap.kind === k
                       ? "bg-teal-500/20 text-teal-300 font-semibold"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
@@ -922,8 +1327,10 @@ export const StatsPage: React.FC = () => {
 
             <select
               aria-label="Heatmap team filter"
-              value={heatmapTeam}
-              onChange={(e) => setHeatmapTeam(e.target.value as "" | "0" | "1")}
+              value={draftHeatmap.team}
+              onChange={(e) =>
+                setDraftHeatmap((prev) => ({ ...prev, team: e.target.value as "" | "0" | "1" }))
+              }
               className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200"
             >
               <option value="">All Teams</option>
@@ -931,10 +1338,22 @@ export const StatsPage: React.FC = () => {
               <option value="1">Opponent (Coral)</option>
             </select>
 
+            {isHeatmapDirty && (
+              <span className="px-2 py-0.5 rounded border border-amber-500/40 bg-amber-500/15 text-amber-200">
+                Pending
+              </span>
+            )}
+
             <button
               type="button"
               disabled={loadingHeatmap}
-              onClick={runHeatmap}
+              onClick={() => {
+                if (filtersEqual(draftHeatmap, appliedHeatmap)) {
+                  runHeatmap();
+                } else {
+                  setAppliedHeatmap(draftHeatmap);
+                }
+              }}
               className="px-3 py-1 rounded bg-teal-500 text-slate-950 font-semibold hover:bg-teal-400 disabled:opacity-50"
             >
               {loadingHeatmap ? "Computing..." : "Update Heatmap"}
@@ -943,7 +1362,7 @@ export const StatsPage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          <div className="lg:col-span-8 rounded border border-white/[0.08] bg-[#0b0d11] overflow-hidden">
+          <div className="relative lg:col-span-8 rounded border border-white/[0.08] bg-[#0b0d11] overflow-hidden">
             <canvas
               ref={heatmapCanvasRef}
               width={680}
@@ -951,6 +1370,14 @@ export const StatsPage: React.FC = () => {
               data-testid="stats-heatmap-canvas"
               className="w-full h-auto block"
             />
+            {loadingHeatmap && (
+              <div className="absolute inset-0 bg-[#0b0d11]/60 backdrop-blur-xs flex items-center justify-center">
+                <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-[#12161d] px-3.5 py-2 text-xs font-medium text-teal-300 shadow-lg">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Computing spatial clusters...
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="lg:col-span-4 space-y-2 text-xs">
@@ -995,7 +1422,23 @@ export const StatsPage: React.FC = () => {
       )}
 
       {subTab === "utility" && (
-        <div className="space-y-4">
+        <div className={`space-y-4 transition-opacity ${utilityMeta && loadingSubTab ? "opacity-60" : ""}`}>
+          {!utilityMeta && loadingSubTab ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                <SkeletonBlock className="h-20 w-full" />
+                <SkeletonBlock className="h-20 w-full" />
+                <SkeletonBlock className="h-20 w-full" />
+                <SkeletonBlock className="h-20 w-full" />
+                <SkeletonBlock className="h-20 w-full" />
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <SkeletonBlock className="lg:col-span-6 h-48 w-full" />
+                <SkeletonBlock className="lg:col-span-6 h-48 w-full" />
+              </div>
+            </div>
+          ) : (
+            <>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-3">
               <div className="text-[11px] font-mono uppercase text-slate-400">Replays Analyzed</div>
@@ -1058,6 +1501,8 @@ export const StatsPage: React.FC = () => {
               </div>
             </div>
           </div>
+            </>
+          )}
         </div>
       )}
 
@@ -1071,8 +1516,8 @@ export const StatsPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <select
                 aria-label="Spawn map"
-                value={heatmapMapId}
-                onChange={(e) => setHeatmapMapId(e.target.value)}
+                value={draftHeatmap.mapId}
+                onChange={(e) => setDraftHeatmap((prev) => ({ ...prev, mapId: e.target.value }))}
                 className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200"
               >
                 {mapOptions.map((m) => (
@@ -1083,8 +1528,8 @@ export const StatsPage: React.FC = () => {
               </select>
               <select
                 aria-label="Spawn hill filter"
-                value={spawnHillFilter}
-                onChange={(e) => setSpawnHillFilter(e.target.value)}
+                value={draftSpawn.hillFilter}
+                onChange={(e) => setDraftSpawn((prev) => ({ ...prev, hillFilter: e.target.value }))}
                 className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200"
               >
                 <option value="">All Hills</option>
@@ -1096,8 +1541,10 @@ export const StatsPage: React.FC = () => {
               </select>
               <select
                 aria-label="Spawn timing filter"
-                value={spawnTiming}
-                onChange={(e) => setSpawnTiming(e.target.value as SpawnTimingBucket)}
+                value={draftSpawn.timing}
+                onChange={(e) =>
+                  setDraftSpawn((prev) => ({ ...prev, timing: e.target.value as SpawnTimingBucket }))
+                }
                 className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200"
               >
                 <option value="all">Full Hill</option>
@@ -1105,11 +1552,27 @@ export const StatsPage: React.FC = () => {
                 <option value="mid">Mid Hill</option>
                 <option value="last_15s">Last 15s (Anchor Window)</option>
               </select>
+              {isSpawnDirty && (
+                <span className="px-2 py-0.5 rounded border border-amber-500/40 bg-amber-500/15 text-amber-200">
+                  Pending
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={loadingSubTab}
+                onClick={() => {
+                  setAppliedHeatmap((prev) => ({ ...prev, mapId: draftHeatmap.mapId }));
+                  setAppliedSpawn(draftSpawn);
+                }}
+                className="px-2.5 py-1 rounded bg-teal-500 text-slate-950 font-semibold hover:bg-teal-400 disabled:opacity-50"
+              >
+                Apply Spawns
+              </button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            <div className="lg:col-span-8 rounded border border-white/[0.08] bg-[#0b0d11] overflow-hidden">
+            <div className="relative lg:col-span-8 rounded border border-white/[0.08] bg-[#0b0d11] overflow-hidden">
               <canvas
                 ref={spawnCanvasRef}
                 width={680}
@@ -1117,6 +1580,14 @@ export const StatsPage: React.FC = () => {
                 data-testid="stats-spawns-canvas"
                 className="w-full h-auto block"
               />
+              {loadingSubTab && (
+                <div className="absolute inset-0 bg-[#0b0d11]/60 backdrop-blur-xs flex items-center justify-center">
+                  <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-[#12161d] px-3.5 py-2 text-xs font-medium text-teal-300 shadow-lg">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Loading spawn clusters...
+                  </div>
+                </div>
+              )}
             </div>
             <div className="lg:col-span-4 space-y-2 text-xs">
               <div className="rounded border border-white/[0.08] bg-[#171c25] p-3 font-mono tabular-nums">
@@ -1168,7 +1639,15 @@ export const StatsPage: React.FC = () => {
             </select>
           </div>
 
-          {!activeOpponent ? (
+          {!scouting && loadingSubTab ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <SkeletonBlock className="lg:col-span-6 h-56 w-full" />
+                <SkeletonBlock className="lg:col-span-6 h-56 w-full" />
+              </div>
+              <SkeletonBlock className="h-28 w-full" />
+            </div>
+          ) : !activeOpponent ? (
             <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-6 text-center text-xs text-slate-400">
               No non-training opponent matches analyzed yet.
             </div>
@@ -1215,10 +1694,29 @@ export const StatsPage: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                   {activeOpponent.standoutPlayers.map((sp) => (
                     <div key={sp.playerId} className="rounded border border-white/[0.08] bg-[#171c25] p-2.5 font-mono">
-                      <div className="font-sans font-semibold text-amber-300">{sp.ign}</div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-sans font-semibold text-amber-300 truncate">{sp.ign}</div>
+                        <div className="flex items-center gap-1 shrink-0 text-[9px]">
+                          {sp.accountBind && sp.accountBind !== "none" && (
+                            <span className="px-1 rounded bg-white/10 uppercase text-slate-300">
+                              {sp.accountBind === "facebook" ? "FB" : sp.accountBind}
+                            </span>
+                          )}
+                          {sp.mpRankPoints !== undefined && (
+                            <span className="text-teal-300">{sp.mpRankPoints} RP</span>
+                          )}
+                        </div>
+                      </div>
                       <div className="text-[11px] text-slate-300">
                         Avg Rating: {sp.avgRating.toFixed(2)} · K/D: {sp.kd.toFixed(2)} ({sp.kills}/{sp.deaths})
                       </div>
+                      {(sp.deviceModel || sp.minPingMs !== undefined || sp.clan) && (
+                        <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                          {[sp.clan ? `[${sp.clan}]` : null, sp.deviceModel, sp.osVersion, sp.minPingMs !== undefined ? `${sp.minPingMs}ms` : null]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </div>
+                      )}
                       {sp.primaryWeapons.length > 0 && (
                         <div className="text-[10px] text-slate-400 mt-1">
                           Weapons: {sp.primaryWeapons.join(", ")}
@@ -1232,6 +1730,18 @@ export const StatsPage: React.FC = () => {
           )}
         </div>
       )}
+
+      <TeamRosterModal
+        open={rosterModalOpen}
+        rosters={rosters}
+        perspective={perspective}
+        onClose={() => setRosterModalOpen(false)}
+        onSaved={() => {
+          invalidateClientCache("all");
+          void loadMetadata();
+          void loadOverview();
+        }}
+      />
     </div>
   );
 };

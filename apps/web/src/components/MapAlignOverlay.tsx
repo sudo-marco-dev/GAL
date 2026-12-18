@@ -1,26 +1,34 @@
 import React, { useRef } from "react";
 import type { TacticalMapMeta } from "@codm/maps";
-import { Check, FlipHorizontal2, RotateCcw, RotateCw, Upload, X } from "lucide-react";
+import { Check, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Upload, X } from "lucide-react";
 
 export interface MapAlignOverlayProps {
   open: boolean;
   maps: TacticalMapMeta[];
   activePresetSlug: string;
-  imageStyle: "tactical" | "ingame" | "blueprint" | "custom";
+  imageStyle: "v1" | "v2" | "tactical" | "ingame" | "blueprint" | "custom";
+  hasV1Map?: boolean;
+  hasV2Map?: boolean;
   hasTacticalMap: boolean;
   hasIngameMap: boolean;
   opacity: number;
   contrast: number;
   mirrorX: boolean;
+  mirrorY?: boolean;
+  mirrorReplayX: boolean;
+  flipReplayY?: boolean;
   editZonesMode: boolean;
   selectedZoneLabel: string | null;
   saving?: boolean;
   onSelectPreset: (slug: string) => void;
-  onSelectStyle: (style: "tactical" | "ingame" | "blueprint") => void;
+  onSelectStyle: (style: "v1" | "v2" | "tactical" | "ingame" | "blueprint") => void;
   onUploadFile: (file: File) => void;
   onRotate: (deg: number) => void;
   onScale: (mul: number) => void;
   onToggleMirror: () => void;
+  onToggleMirrorY?: () => void;
+  onToggleMirrorReplay: () => void;
+  onToggleFlipReplayY?: () => void;
   onToggleEditZones: () => void;
   onResizeSelectedZone: (deltaM: number) => void;
   onOpacityChange: (v: number) => void;
@@ -35,11 +43,16 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
   maps,
   activePresetSlug,
   imageStyle,
+  hasV1Map = false,
+  hasV2Map = false,
   hasTacticalMap,
   hasIngameMap,
   opacity,
   contrast,
   mirrorX,
+  mirrorY = false,
+  mirrorReplayX,
+  flipReplayY = false,
   editZonesMode,
   selectedZoneLabel,
   saving = false,
@@ -49,6 +62,9 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
   onRotate,
   onScale,
   onToggleMirror,
+  onToggleMirrorY,
+  onToggleMirrorReplay,
+  onToggleFlipReplayY,
   onToggleEditZones,
   onResizeSelectedZone,
   onOpacityChange,
@@ -104,6 +120,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
           <button
             type="button"
             onClick={onToggleMirror}
+            title="Mirror the background map image horizontally"
             className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
               mirrorX
                 ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
@@ -111,8 +128,51 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
             }`}
           >
             <FlipHorizontal2 className="w-3 h-3" />
-            Mirror
+            Mirror Map
           </button>
+          {onToggleMirrorY && (
+            <button
+              type="button"
+              onClick={onToggleMirrorY}
+              title="Flip the background map image vertically"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
+                mirrorY
+                  ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
+                  : "border-white/10 bg-[#0b0d11] text-slate-200"
+              }`}
+            >
+              <FlipVertical2 className="w-3 h-3" />
+              Flip Map
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onToggleMirrorReplay}
+            title="Mirror the replay overlay (players, zones, trails, kills) horizontally"
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
+              mirrorReplayX
+                ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
+                : "border-white/10 bg-[#0b0d11] text-slate-200"
+            }`}
+          >
+            <FlipHorizontal2 className="w-3 h-3" />
+            Mirror Replay
+          </button>
+          {onToggleFlipReplayY && (
+            <button
+              type="button"
+              onClick={onToggleFlipReplayY}
+              title="Flip the replay overlay vertically"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
+                flipReplayY
+                  ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
+                  : "border-white/10 bg-[#0b0d11] text-slate-200"
+              }`}
+            >
+              <FlipVertical2 className="w-3 h-3" />
+              Flip Replay
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onScale(0.96)}
@@ -148,6 +208,32 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
           </select>
 
           <div className="flex rounded border border-white/10 bg-[#0b0d11] p-0.5 text-[11px]">
+            {hasV2Map && (
+              <button
+                type="button"
+                onClick={() => onSelectStyle("v2")}
+                className={`px-2 py-0.5 rounded ${
+                  imageStyle === "v2"
+                    ? "bg-teal-500/20 text-teal-300 font-medium"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                1:1 v2
+              </button>
+            )}
+            {hasV1Map && (
+              <button
+                type="button"
+                onClick={() => onSelectStyle("v1")}
+                className={`px-2 py-0.5 rounded ${
+                  imageStyle === "v1"
+                    ? "bg-teal-500/20 text-teal-300 font-medium"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                1:1 v1
+              </button>
+            )}
             {hasTacticalMap && (
               <button
                 type="button"

@@ -20,15 +20,47 @@
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes loading-bar-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.loading-bar-slide {
+  animation: loading-bar-slide 1.2s ease-in-out infinite;
+}
+
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
   body {
     background: #ffffff !important;
     color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   aside,
   nav,
-  button.no-print {
+  button.no-print,
+  .no-print {
     display: none !important;
+  }
+  .print-card {
+    background: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+    break-inside: avoid;
+  }
+  .print-card * {
+    color: #0f172a !important;
+  }
+  .print-muted {
+    color: #475569 !important;
   }
 }
 
