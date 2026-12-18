@@ -150,7 +150,13 @@ function resolveRoomTypeFromHeader(
   hasRules: boolean,
   f39: number,
 ): "custom" | "ranked" | "training" {
-  if (mode === "training" || f41 === 1 || playlistTag === 106101 || roomFlag === 0) {
+  if (
+    mode === "training" ||
+    f41 === 1 ||
+    playlistTag === 106101 ||
+    playlistTag === 108001 ||
+    roomFlag === 0
+  ) {
     return "training";
   }
   if (

@@ -83,14 +83,26 @@ export class DefaultAdbRunner implements AdbRunner {
     const remoteDir = `/sdcard/Android/data/${packageName}/${REPLAY_SUBDIR}`;
     const prefix = serial ? ["-s", serial] : [];
     const out = (await this.runAdb(
-      [...prefix, "shell", "ls", "-1", quotePosixShellArg(remoteDir)],
+      [
+        ...prefix,
+        "shell",
+        "find",
+        quotePosixShellArg(remoteDir),
+        "-maxdepth",
+        "4",
+        "-type",
+        "f",
+        "-name",
+        quotePosixShellArg("*.bin"),
+      ],
       "utf8",
     )) as string;
     return out
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter((l) => l.length > 0 && l.endsWith(".bin") && !l.includes("No such file"))
-      .map((name) => `${remoteDir}/${name}`);
+      .map((entry) => (entry.startsWith("/") ? entry : `${remoteDir}/${entry}`))
+      .sort((a, b) => path.posix.basename(b).localeCompare(path.posix.basename(a)));
   }
 
   /** Strictly read-only prefix read via `exec-out head -c` to classify roomType before full pull. */
@@ -101,7 +113,7 @@ export class DefaultAdbRunner implements AdbRunner {
   ): Promise<Uint8Array> {
     const prefix = serial ? ["-s", serial] : [];
     const out = (await this.runAdb(
-      [...prefix, "exec-out", "head", "-c", String(Math.max(1024, Math.floor(maxBytes))), quotePosixShellArg(remotePath)],
+      [...prefix, "exec-out", "head", "-c", String(Math.max(1024, Math.floor(maxBytes))), remotePath],
       "buffer",
     )) as Buffer;
     return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
@@ -111,7 +123,7 @@ export class DefaultAdbRunner implements AdbRunner {
   public async pullReplayFile(remotePath: string, serial?: string): Promise<Uint8Array> {
     const prefix = serial ? ["-s", serial] : [];
     const out = (await this.runAdb(
-      [...prefix, "exec-out", "cat", quotePosixShellArg(remotePath)],
+      [...prefix, "exec-out", "cat", remotePath],
       "buffer",
     )) as Buffer;
     return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
