@@ -7,6 +7,24 @@ import type { AffineMatrix, MapCallout, MapObjective, TacticalMapMeta } from "./
 export * from "./types.js";
 export { generateSchematicSvg } from "./schematic.js";
 
+export const COMPETITIVE_2026_MAP_SLUGS = [
+  "arsenal",
+  "coastal",
+  "combine",
+  "crossroads-strike",
+  "firing-range",
+  "hacienda",
+  "meltdown",
+  "raid",
+  "slums",
+  "standoff",
+  "summit",
+  "takeoff",
+  "tunisia",
+] as const;
+
+export type Competitive2026MapSlug = (typeof COMPETITIVE_2026_MAP_SLUGS)[number];
+
 interface CatalogEntry {
   mapId: number;
   alternateMapIds?: number[];
@@ -29,6 +47,10 @@ interface CatalogEntry {
   tacticalMapMatrix?: AffineMatrix;
   ingameMapUrl?: string;
   ingameMapMatrix?: AffineMatrix;
+  v1MapUrl?: string;
+  v1MapMatrix?: AffineMatrix;
+  v2MapUrl?: string;
+  v2MapMatrix?: AffineMatrix;
   callouts: MapCallout[];
   objectives: MapObjective[];
   aliases?: string[];
@@ -66,6 +88,10 @@ const CATALOG: TacticalMapMeta[] = (catalogJson.maps as CatalogEntry[]).map((ent
     tacticalMapMatrix: entry.tacticalMapMatrix,
     ingameMapUrl: entry.ingameMapUrl,
     ingameMapMatrix: entry.ingameMapMatrix,
+    v1MapUrl: entry.v1MapUrl,
+    v1MapMatrix: entry.v1MapMatrix,
+    v2MapUrl: entry.v2MapUrl,
+    v2MapMatrix: entry.v2MapMatrix,
     callouts: entry.callouts,
     objectives: entry.objectives,
     aliases: entry.aliases,
@@ -107,6 +133,13 @@ export function getTacticalMapById(mapIdOrSlug: number | string): TacticalMapMet
     if (hit) return hit;
   }
   return bySlugOrAlias.get(trimmed.toLowerCase());
+}
+
+export function getEquivalentMapIds(mapId: number): number[] {
+  const hit = byId.get(mapId);
+  if (!hit) return [mapId];
+  const ids = new Set<number>([hit.mapId, ...(hit.alternateMapIds ?? []), mapId]);
+  return Array.from(ids);
 }
 
 export function resolveTacticalMapForReplay(replay: MatchReplayV1): TacticalMapMeta {

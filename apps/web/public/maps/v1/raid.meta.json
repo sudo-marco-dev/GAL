@@ -1,0 +1,38 @@
+{
+  "slug": "raid",
+  "mapId": 270139414,
+  "alternateMapIds": [
+    268501014,
+    100003
+  ],
+  "displayName": "Raid",
+  "width": 2000,
+  "height": 2000,
+  "scalePxPerM": 12.7494,
+  "v1Url": "/maps/v1/raid.png",
+  "v1Matrix": [
+    12.749446,
+    0.0,
+    940.332593,
+    0.0,
+    -12.749446,
+    1121.948451
+  ],
+  "bounds": {
+    "minX": -67.48,
+    "maxX": 76.84,
+    "minY": -1.54,
+    "maxY": 5.86,
+    "minZ": -46.2,
+    "maxZ": 65.33
+  },
+  "observedHills": {},
+  "referenceRefMatrix": [
+    -0.216426,
+    12.022358,
+    878.05901,
+    12.30883,
+    0.221583,
+    928.286382
+  ]
+}

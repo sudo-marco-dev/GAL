@@ -1,0 +1,84 @@
+{
+  "arsenal": {
+    "slug": "arsenal",
+    "shapes": [
+      {
+        "id": "p1-custom",
+        "label": "P1",
+        "kind": "hardpoint",
+        "shape": "polygon",
+        "polygon": [
+          {
+            "x": -10,
+            "z": -5
+          },
+          {
+            "x": 0,
+            "z": -5
+          },
+          {
+            "x": 0,
+            "z": 5
+          },
+          {
+            "x": -10,
+            "z": 5
+          }
+        ],
+        "pixelPolygon": [
+          {
+            "x": 940,
+            "y": 960
+          },
+          {
+            "x": 1020,
+            "y": 960
+          },
+          {
+            "x": 1020,
+            "y": 1040
+          },
+          {
+            "x": 940,
+            "y": 1040
+          }
+        ],
+        "center": {
+          "x": -5,
+          "z": 0
+        }
+      }
+    ],
+    "pins": [
+      {
+        "label": "P1",
+        "kind": "hardpoint",
+        "pixel": {
+          "x": 980,
+          "y": 1000
+        }
+      }
+    ],
+    "fittedMatrix": [
+      -0.15,
+      -7.8,
+      960,
+      -8,
+      0.14,
+      987
+    ],
+    "smoothWarpAnchors": [
+      {
+        "wx": -5,
+        "wz": 0,
+        "weightX": 1.5,
+        "weightY": -1.2,
+        "sigmaM": 28
+      }
+    ],
+    "useLocalWarp": true,
+    "externalDrawnFilename": null,
+    "notes": null,
+    "updatedAt": 1797561866557
+  }
+}

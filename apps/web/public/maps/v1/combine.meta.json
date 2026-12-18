@@ -1,0 +1,56 @@
+{
+  "slug": "combine",
+  "mapId": 269549687,
+  "alternateMapIds": [],
+  "displayName": "Combine",
+  "width": 2000,
+  "height": 2000,
+  "scalePxPerM": 10.7994,
+  "v1Url": "/maps/v1/combine.png",
+  "v1Matrix": [
+    0.0,
+    10.79939,
+    1099.1384,
+    10.79939,
+    0.0,
+    898.593728
+  ],
+  "bounds": {
+    "minX": -31.85,
+    "maxX": 50.63,
+    "minY": 2.49,
+    "maxY": 8.01,
+    "minZ": -94.37,
+    "maxZ": 76.01
+  },
+  "observedHills": {
+    "P1": {
+      "x": -2.31,
+      "z": -1.42,
+      "samples": 2
+    },
+    "P2": {
+      "x": 6.16,
+      "z": 18.51,
+      "samples": 2
+    },
+    "P3": {
+      "x": -5.02,
+      "z": -35.17,
+      "samples": 2
+    },
+    "P4": {
+      "x": 15.16,
+      "z": -2.97,
+      "samples": 2
+    }
+  },
+  "referenceRefMatrix": [
+    0.0,
+    9.360623,
+    1053.92211,
+    9.45238,
+    0.0,
+    959.269287
+  ]
+}

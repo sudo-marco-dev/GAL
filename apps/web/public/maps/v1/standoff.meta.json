@@ -1,0 +1,38 @@
+{
+  "slug": "standoff",
+  "mapId": 270139394,
+  "alternateMapIds": [
+    268500994,
+    100002
+  ],
+  "displayName": "Standoff",
+  "width": 2000,
+  "height": 2000,
+  "scalePxPerM": 14.6695,
+  "v1Url": "/maps/v1/standoff.png",
+  "v1Matrix": [
+    0.0,
+    14.669537,
+    903.841185,
+    14.669537,
+    0.0,
+    966.773499
+  ],
+  "bounds": {
+    "minX": -48.26,
+    "maxX": 52.79,
+    "minY": -0.84,
+    "maxY": 4.76,
+    "minZ": -56.16,
+    "maxZ": 69.27
+  },
+  "observedHills": {},
+  "referenceRefMatrix": [
+    -14.242172,
+    0.185159,
+    1027.058526,
+    0.186073,
+    14.312474,
+    897.793202
+  ]
+}

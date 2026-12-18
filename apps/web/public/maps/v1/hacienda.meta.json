@@ -1,0 +1,56 @@
+{
+  "slug": "hacienda",
+  "mapId": 269549652,
+  "alternateMapIds": [],
+  "displayName": "Hacienda",
+  "width": 2000,
+  "height": 2000,
+  "scalePxPerM": 10.5899,
+  "v1Url": "/maps/v1/hacienda.png",
+  "v1Matrix": [
+    0.0,
+    10.589928,
+    970.295252,
+    -10.589928,
+    0.0,
+    985.438849
+  ],
+  "bounds": {
+    "minX": -52.87,
+    "maxX": 50.12,
+    "minY": -1.45,
+    "maxY": 4.72,
+    "minZ": -84.07,
+    "maxZ": 89.68
+  },
+  "observedHills": {
+    "P1": {
+      "x": 0.54,
+      "z": -0.41,
+      "samples": 4
+    },
+    "P2": {
+      "x": -22.42,
+      "z": 34.75,
+      "samples": 4
+    },
+    "P3": {
+      "x": 24.21,
+      "z": -23.5,
+      "samples": 4
+    },
+    "P4": {
+      "x": -26.03,
+      "z": -2.29,
+      "samples": 4
+    }
+  },
+  "referenceRefMatrix": [
+    0.194946,
+    9.746019,
+    957.886044,
+    -10.022046,
+    0.200468,
+    965.432101
+  ]
+}

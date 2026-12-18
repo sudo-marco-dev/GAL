@@ -195,7 +195,7 @@ def fit_map_image(
     # Wait: params_to_matrix(ca, sa): a=sx*ca, b=-sx*sa, c=sy*sa, d=sy*ca.
     # For ang=-pi/2 (ca=0, sa=-1): a=0, b=+sx, c=-sy, d=0 -> with sx>0, sy<0: b=+sx>0, c=+abs(sy)>0!
     best_candidates = []
-    max_tilt_rad = 0.09 if slug == "crossroads-strike" else 0.032
+    max_tilt_rad = 0.26 if slug == "crossroads-strike" else 0.05
     ang_list = (0.0, math.pi / 2, math.pi, -math.pi / 2)
     # Seed explicit Takeoff prior (-pi/2, +sx, -sy -> px=+z, py=+x) with strong bonus on tactical
     seed_overrides = {
@@ -236,9 +236,9 @@ def fit_map_image(
         sx, sy, ang, tx, ty = init_p
         best_sc = eval_fit(img_info, xs_sub, zs_sub, oxs, ozs, params_to_matrix(cx, cz, sx, sy, ang, tx, ty))[0]
         steps = [
-            (abs(sx) * 0.06, abs(sy) * 0.06, 0.02, 36.0, 36.0),
-            (abs(sx) * 0.03, abs(sy) * 0.03, 0.01, 16.0, 16.0),
-            (abs(sx) * 0.015, abs(sy) * 0.015, 0.004, 7.0, 7.0),
+            (abs(sx) * 0.06, abs(sy) * 0.06, 0.06 if slug == "crossroads-strike" else 0.02, 36.0, 36.0),
+            (abs(sx) * 0.03, abs(sy) * 0.03, 0.025 if slug == "crossroads-strike" else 0.01, 16.0, 16.0),
+            (abs(sx) * 0.015, abs(sy) * 0.015, 0.008, 7.0, 7.0),
             (abs(sx) * 0.006, abs(sy) * 0.006, 0.002, 2.5, 2.5),
         ]
         for dsx, dsy, dang, dtx, dty in steps:

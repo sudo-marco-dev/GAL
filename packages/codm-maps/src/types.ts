@@ -64,6 +64,10 @@ export interface TacticalMapMeta {
   tacticalMapMatrix?: AffineMatrix;
   ingameMapUrl?: string;
   ingameMapMatrix?: AffineMatrix;
+  v1MapUrl?: string;
+  v1MapMatrix?: AffineMatrix;
+  v2MapUrl?: string;
+  v2MapMatrix?: AffineMatrix;
   callouts: MapCallout[];
   objectives: MapObjective[];
   aliases?: string[];

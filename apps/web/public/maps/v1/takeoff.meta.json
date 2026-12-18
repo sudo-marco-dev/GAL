@@ -1,0 +1,56 @@
+{
+  "slug": "takeoff",
+  "mapId": 269549592,
+  "alternateMapIds": [],
+  "displayName": "Takeoff",
+  "width": 2000,
+  "height": 2000,
+  "scalePxPerM": 13.1607,
+  "v1Url": "/maps/v1/takeoff.png",
+  "v1Matrix": [
+    0.0,
+    13.160718,
+    1587.955077,
+    13.160718,
+    0.0,
+    1138.911378
+  ],
+  "bounds": {
+    "minX": -66.81,
+    "maxX": 45.7,
+    "minY": -1.48,
+    "maxY": 5.53,
+    "minZ": -114.58,
+    "maxZ": 25.23
+  },
+  "observedHills": {
+    "P1": {
+      "x": -12.02,
+      "z": -44.18,
+      "samples": 5
+    },
+    "P2": {
+      "x": 0.77,
+      "z": -61.01,
+      "samples": 5
+    },
+    "P3": {
+      "x": -25.45,
+      "z": -17.3,
+      "samples": 5
+    },
+    "P4": {
+      "x": -29.22,
+      "z": -59.64,
+      "samples": 5
+    }
+  },
+  "referenceRefMatrix": [
+    -0.252682,
+    12.632413,
+    1557.735473,
+    13.025605,
+    0.260547,
+    1125.13045
+  ]
+}

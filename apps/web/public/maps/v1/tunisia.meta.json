@@ -1,0 +1,35 @@
+{
+  "slug": "tunisia",
+  "mapId": 268500997,
+  "alternateMapIds": [],
+  "displayName": "Tunisia",
+  "width": 2000,
+  "height": 2000,
+  "scalePxPerM": 14.47,
+  "v1Url": "/maps/v1/tunisia.png",
+  "v1Matrix": [
+    14.469959,
+    0.0,
+    1023.224284,
+    0.0,
+    -14.469959,
+    815.942122
+  ],
+  "bounds": {
+    "minX": -64.29,
+    "maxX": 61.08,
+    "minY": -3.55,
+    "maxY": 5.96,
+    "minZ": -76.3,
+    "maxZ": 50.86
+  },
+  "observedHills": {},
+  "referenceRefMatrix": [
+    13.391554,
+    -0.241074,
+    1014.389146,
+    -0.255744,
+    -14.206471,
+    810.885853
+  ]
+}

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseReplay } from "@codm/replay-parser";
 import {
+  COMPETITIVE_2026_MAP_SLUGS,
   generateSchematicSvg,
   getTacticalMapById,
   listTacticalMaps,
@@ -221,5 +222,36 @@ describe("@codm/maps", () => {
         expect(Array.from(header)).toEqual([0x89, 0x50, 0x4e, 0x47]);
       }
     }
+  });
+
+  it("provides clean isotropic 1:1 Version 1 PNGs and matrices for all 13 2026 competitive pool maps + fixed Arsenal bounds", () => {
+    const publicDir = path.resolve(PKG_DIR, "../../apps/web/public");
+    expect(COMPETITIVE_2026_MAP_SLUGS).toHaveLength(13);
+
+    for (const slug of COMPETITIVE_2026_MAP_SLUGS) {
+      const m = getTacticalMapById(slug);
+      expect(m).toBeDefined();
+      expect(m?.v1MapUrl).toBe(`/maps/v1/${slug}.png`);
+      expect(m?.v1MapMatrix).toBeDefined();
+
+      const [a, b, , c, d] = m!.v1MapMatrix!;
+      const scaleX = Math.hypot(a, c);
+      const scaleY = Math.hypot(b, d);
+      expect(scaleX).toBeGreaterThan(5);
+      expect(Math.abs(scaleX - scaleY)).toBeLessThan(1e-3);
+      expect(Math.abs(a * b + c * d)).toBeLessThan(1e-3);
+
+      const v1Path = path.join(publicDir, m!.v1MapUrl!.replace(/^\//, ""));
+      expect(fs.existsSync(v1Path)).toBe(true);
+      const header = fs.readFileSync(v1Path).subarray(0, 4);
+      expect(Array.from(header)).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    }
+
+    const arsenal = getTacticalMapById(269549672);
+    expect(arsenal?.slug).toBe("arsenal");
+    expect(arsenal!.bounds.maxZ - arsenal!.bounds.minZ).toBeGreaterThan(170);
+    const p1 = arsenal!.objectives.find((o) => o.label === "P1");
+    expect(p1?.x).toBeCloseTo(-5.03, 1);
+    expect(p1?.z).toBeCloseTo(-0.26, 1);
   });
 });

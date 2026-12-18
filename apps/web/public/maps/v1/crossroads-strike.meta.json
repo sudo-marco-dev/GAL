@@ -1,0 +1,37 @@
+{
+  "slug": "crossroads-strike",
+  "mapId": 270139493,
+  "alternateMapIds": [
+    100013
+  ],
+  "displayName": "Crossroads Strike",
+  "width": 2000,
+  "height": 2000,
+  "scalePxPerM": 13.5095,
+  "v1Url": "/maps/v1/crossroads-strike.png",
+  "v1Matrix": [
+    -13.509545,
+    0.0,
+    1087.00147,
+    0.0,
+    13.509545,
+    1819.151261
+  ],
+  "bounds": {
+    "minX": -61.66,
+    "maxX": 74.54,
+    "minY": -0.32,
+    "maxY": 8.83,
+    "minZ": -106.09,
+    "maxZ": -15.18
+  },
+  "observedHills": {},
+  "referenceRefMatrix": [
+    -12.901949,
+    0.400089,
+    1103.327052,
+    0.442298,
+    14.263103,
+    1842.007077
+  ]
+}

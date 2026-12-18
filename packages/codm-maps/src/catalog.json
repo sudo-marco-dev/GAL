@@ -149,6 +149,15 @@
         "scene-268500997",
         "tunisia",
         "map 268500997 (s&d)"
+      ],
+      "v1MapUrl": "/maps/v1/tunisia.png",
+      "v1MapMatrix": [
+        14.469959,
+        0.0,
+        1023.224284,
+        0.0,
+        -14.469959,
+        815.942122
       ]
     },
     {
@@ -464,6 +473,15 @@
         "scene-269549592",
         "takeoff",
         "map 269549592 (hardpoint)"
+      ],
+      "v1MapUrl": "/maps/v1/takeoff.png",
+      "v1MapMatrix": [
+        0.0,
+        13.160718,
+        1587.955077,
+        13.160718,
+        0.0,
+        1138.911378
       ]
     },
     {
@@ -760,6 +778,15 @@
         "summit",
         "map 269549600 (hardpoint)",
         "map 268501024 (s&d)"
+      ],
+      "v1MapUrl": "/maps/v1/summit.png",
+      "v1MapMatrix": [
+        0.0,
+        12.077453,
+        775.298987,
+        12.077453,
+        0.0,
+        1832.136512
       ]
     },
     {
@@ -1088,6 +1115,15 @@
         "scene-269549652",
         "hacienda",
         "map 269549652 (hardpoint)"
+      ],
+      "v1MapUrl": "/maps/v1/hacienda.png",
+      "v1MapMatrix": [
+        0.0,
+        10.589928,
+        970.295252,
+        -10.589928,
+        0.0,
+        985.438849
       ]
     },
     {
@@ -1411,6 +1447,15 @@
         "scene-269549687",
         "combine",
         "map 269549687 (hardpoint)"
+      ],
+      "v1MapUrl": "/maps/v1/combine.png",
+      "v1MapMatrix": [
+        0.0,
+        10.79939,
+        1099.1384,
+        10.79939,
+        0.0,
+        898.593728
       ]
     },
     {
@@ -1661,6 +1706,15 @@
         "268501013",
         "firing range",
         "firing-range"
+      ],
+      "v1MapUrl": "/maps/v1/firing-range.png",
+      "v1MapMatrix": [
+        0.0,
+        16.244372,
+        1421.785119,
+        16.244372,
+        0.0,
+        1232.213298
       ]
     },
     {
@@ -1796,6 +1850,15 @@
         "270139394",
         "268500994",
         "standoff"
+      ],
+      "v1MapUrl": "/maps/v1/standoff.png",
+      "v1MapMatrix": [
+        0.0,
+        14.669537,
+        903.841185,
+        14.669537,
+        0.0,
+        966.773499
       ]
     },
     {
@@ -1920,6 +1983,15 @@
         "raid",
         "map 270139414",
         "map 268501014"
+      ],
+      "v1MapUrl": "/maps/v1/raid.png",
+      "v1MapMatrix": [
+        12.749446,
+        0.0,
+        940.332593,
+        0.0,
+        -12.749446,
+        1121.948451
       ]
     },
     {
@@ -2070,6 +2142,15 @@
         "269549639",
         "268501063",
         "slums"
+      ],
+      "v1MapUrl": "/maps/v1/slums.png",
+      "v1MapMatrix": [
+        0.0,
+        11.943399,
+        821.565619,
+        11.943399,
+        0.0,
+        1034.516423
       ]
     },
     {
@@ -2082,41 +2163,43 @@
       "modeHint": "hardpoint",
       "source": "clean_room_svg",
       "bounds": {
-        "minX": -75,
-        "maxX": 75,
-        "minZ": -55,
-        "maxZ": 55
+        "minX": -46.03,
+        "maxX": 47.68,
+        "minY": -0.01,
+        "maxY": 6.89,
+        "minZ": -110.9,
+        "maxZ": 101.43
       },
       "defaultRotateDeg": 90,
       "viewBox": "0 0 1000 1000",
       "width": 1000,
       "height": 1000,
       "worldToSvgMatrix": [
-        5.706667,
+        4.03146,
         0,
-        500,
+        496.674045,
         0,
-        -5.706667,
-        500
+        -4.03146,
+        480.911035
       ],
       "svgFile": "arsenal.svg",
       "blueprintUrl": "/maps/arsenal.png",
       "blueprintMatrix": [
-        11.413334,
+        8.06292,
         0,
-        1000,
+        993.34809,
         0,
-        -11.413334,
-        1000
+        -8.06292,
+        961.82207
       ],
       "tacticalMapUrl": "/maps/tactical/arsenal.png",
       "tacticalMapMatrix": [
-        11.413334,
-        0,
-        1000,
-        0,
-        -11.413334,
-        1000
+        -0.134138,
+        -7.451305,
+        960.804939,
+        -8.089652,
+        0.145629,
+        987.377714
       ],
       "callouts": [
         {
@@ -2160,8 +2243,8 @@
           "id": "p1",
           "label": "P1",
           "kind": "hardpoint",
-          "x": 0,
-          "z": 0,
+          "x": -5.03,
+          "z": -0.26,
           "widthM": 12,
           "depthM": 12,
           "shape": "rect"
@@ -2170,8 +2253,8 @@
           "id": "p2",
           "label": "P2",
           "kind": "hardpoint",
-          "x": -32,
-          "z": 28,
+          "x": -24.44,
+          "z": -37.89,
           "widthM": 11,
           "depthM": 9,
           "shape": "rect"
@@ -2180,8 +2263,8 @@
           "id": "p3",
           "label": "P3",
           "kind": "hardpoint",
-          "x": 38,
-          "z": -28,
+          "x": 30.84,
+          "z": 22.61,
           "widthM": 11,
           "depthM": 10,
           "shape": "rect"
@@ -2190,8 +2273,8 @@
           "id": "p4",
           "label": "P4",
           "kind": "hardpoint",
-          "x": 2,
-          "z": 30,
+          "x": -25.52,
+          "z": -5.24,
           "widthM": 10,
           "depthM": 9,
           "shape": "rect"
@@ -2200,8 +2283,8 @@
           "id": "p5",
           "label": "P5",
           "kind": "hardpoint",
-          "x": -30,
-          "z": -28,
+          "x": 22.64,
+          "z": -26.03,
           "widthM": 10,
           "depthM": 9,
           "shape": "rect"
@@ -2210,6 +2293,15 @@
       "aliases": [
         "269549672",
         "arsenal"
+      ],
+      "v1MapUrl": "/maps/v1/arsenal.png",
+      "v1MapMatrix": [
+        0.0,
+        -8.665756,
+        958.967645,
+        -8.665756,
+        0.0,
+        1007.149249
       ]
     },
     {
@@ -2326,6 +2418,15 @@
         "crossroads-strike",
         "crossroads strike",
         "map 270139493"
+      ],
+      "v1MapUrl": "/maps/v1/crossroads-strike.png",
+      "v1MapMatrix": [
+        -13.509545,
+        0.0,
+        1087.00147,
+        0.0,
+        13.509545,
+        1819.151261
       ]
     },
     {
@@ -2444,6 +2545,15 @@
         "coastal",
         "map 268501045",
         "map 268501045 (s&d)"
+      ],
+      "v1MapUrl": "/maps/v1/coastal.png",
+      "v1MapMatrix": [
+        16.079699,
+        0.0,
+        1125.502051,
+        0.0,
+        -16.079699,
+        997.748842
       ]
     },
     {
@@ -2572,6 +2682,15 @@
       "aliases": [
         "268501015",
         "meltdown"
+      ],
+      "v1MapUrl": "/maps/v1/meltdown.png",
+      "v1MapMatrix": [
+        13.333333,
+        0.0,
+        1000.0,
+        0.0,
+        -13.333333,
+        1000.0
       ]
     }
   ]

@@ -1,0 +1,37 @@
+{
+  "slug": "meltdown",
+  "mapId": 268501015,
+  "alternateMapIds": [
+    100016
+  ],
+  "displayName": "Meltdown",
+  "width": 2000,
+  "height": 2000,
+  "scalePxPerM": 13.3333,
+  "v1Url": "/maps/v1/meltdown.png",
+  "v1Matrix": [
+    13.333333,
+    0.0,
+    1000.0,
+    0.0,
+    -13.333333,
+    1000.0
+  ],
+  "bounds": {
+    "minX": -69.0,
+    "maxX": 69.0,
+    "minY": -2.0,
+    "maxY": 10.0,
+    "minZ": -42.1,
+    "maxZ": 42.1
+  },
+  "observedHills": {},
+  "referenceRefMatrix": [
+    12.786885,
+    0.0,
+    996.0,
+    0.0,
+    -12.786885,
+    980.0
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "slug": "coastal",
+  "mapId": 268501045,
+  "alternateMapIds": [
+    100015
+  ],
+  "displayName": "Coastal",
+  "width": 2000,
+  "height": 2000,
+  "scalePxPerM": 16.0797,
+  "v1Url": "/maps/v1/coastal.png",
+  "v1Matrix": [
+    16.079699,
+    0.0,
+    1125.502051,
+    0.0,
+    -16.079699,
+    997.748842
+  ],
+  "bounds": {
+    "minX": -65.02,
+    "maxX": 49.41,
+    "minY": -2.15,
+    "maxY": 3.14,
+    "minZ": -53.73,
+    "maxZ": 53.45
+  },
+  "observedHills": {},
+  "referenceRefMatrix": [
+    15.769068,
+    0.063077,
+    1119.07907,
+    0.063203,
+    -15.800654,
+    986.536919
+  ]
+}
