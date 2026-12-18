@@ -26,6 +26,8 @@ import {
   computeAffineFromTwoPoints,
   evaluateMetricForPlayerOrTeam,
   fitAffineFromLandmarks,
+  inferTeamLabelFromPlayers,
+  resolveFocusTeamForReplay,
   fitBoundsTransform,
   formatDebriefMarkdown,
   inverseAffine,
@@ -1440,6 +1442,122 @@ describe("@codm/analytics", () => {
       expect(a1.avgDeathPreAimErrorDeg).toBe(0);
       expect(b1.avgKillPreAimErrorDeg).toBe(0);
       expect(b1.preAimCleanKills).toBe(1);
+    });
+  });
+
+  describe("whole-team & roster debrief", () => {
+    it("resolves roster/clan team identity, flips side, and computes teamBrief + per-player Pros/Cons", () => {
+      const rep = makeBaseReplay("hardpoint");
+      rep.meta.mapId = 269549592;
+      rep.meta.mapName = "Takeoff";
+      rep.meta.povPlayerIds = ["b1"]; // Friend/Enemy POV on Team 1!
+      rep.meta.finalScore = [250, 190];
+      rep.hills = [
+        { index: 0, label: "P1", x: 0, z: 0, radiusM: 5.5 },
+        { index: 1, label: "P2", x: 30, z: 0, radiusM: 5.5 },
+      ];
+      rep.players = [
+        makePlayer("a1", 0, 0, {
+          ign: "AE StarSlayer",
+          kills: 10,
+          deaths: 2,
+          damage: 1000,
+          profile: { clan: "AE" },
+        }),
+        makePlayer("a2", 0, 1, {
+          ign: "AE LeakyMate",
+          kills: 1,
+          deaths: 6,
+          damage: 250,
+          profile: { clan: "AE" },
+        }),
+        makePlayer("b1", 1, 0, {
+          ign: "BRV Anchor",
+          isPov: true,
+          kills: 6,
+          deaths: 6,
+          damage: 600,
+          profile: { clan: "BRV" },
+        }),
+        makePlayer("b2", 1, 1, {
+          ign: "BRV Flex",
+          kills: 2,
+          deaths: 5,
+          damage: 300,
+          profile: { clan: "BRV" },
+        }),
+      ];
+      rep.rounds = [
+        { index: 1, label: "P1", startMs: 0, unlockMs: 0, endMs: 20_000, hillIndex: 0, hillCentroid: { x: 0, z: 0 } },
+        { index: 2, label: "P2", startMs: 20_000, unlockMs: 25_000, endMs: 60_000, hillIndex: 1, hillCentroid: { x: 30, z: 0 } },
+      ];
+      rep.ticks = [
+        {
+          tMs: 22_000, // Team 0 reaches P2 early (-3s before unlock 25s) while Team 1 is far
+          entities: [
+            { playerId: "a1", x: 29, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, stance: "stand" },
+            { playerId: "a2", x: 29, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, stance: "stand" },
+            { playerId: "b1", x: -10, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, stance: "stand" },
+            { playerId: "b2", x: -10, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, stance: "stand" },
+          ],
+        },
+        {
+          tMs: 32_000, // Team 1 arrives +7s late
+          entities: [
+            { playerId: "a1", x: 30, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, stance: "stand" },
+            { playerId: "a2", x: -30, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, stance: "sprint" },
+            { playerId: "b1", x: 30, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, stance: "stand" },
+            { playerId: "b2", x: 31, y: 0, z: 0, yawDeg: 0, hp: 100, alive: true, stance: "stand" },
+          ],
+        },
+      ];
+      rep.events = [
+        // a1 gets 4 kills on P2
+        { tMs: 26_000, type: "kill", actorId: "a1", targetId: "b1", weaponId: 10141001, x: 30, z: 0, team: 0 },
+        { tMs: 28_000, type: "kill", actorId: "a1", targetId: "b2", weaponId: 10141001, x: 30, z: 0, team: 0 },
+        { tMs: 33_000, type: "kill", actorId: "a1", targetId: "b1", weaponId: 10141001, x: 30, z: 0, team: 0 },
+        { tMs: 35_000, type: "kill", actorId: "a1", targetId: "b2", weaponId: 10141001, x: 30, z: 0, team: 0 },
+        // a2 dies isolated & sprinting repeatedly (>15m from a1)
+        { tMs: 31_000, type: "kill", actorId: "b1", targetId: "a2", weaponId: 10141001, x: -30, z: 0, team: 1 },
+        { tMs: 32_100, type: "kill", actorId: "b1", targetId: "a2", weaponId: 10141001, x: -30, z: 0, team: 1 },
+        { tMs: 34_000, type: "kill", actorId: "b1", targetId: "a2", weaponId: 10141001, x: -30, z: 0, team: 1 },
+        { tMs: 36_000, type: "kill", actorId: "b1", targetId: "a2", weaponId: 10141001, x: -30, z: 0, team: 1 },
+      ];
+
+      // Without roster/clan override, POV resolves Team 1 ("BRV"); with roster IDs ["a1","a2"], resolves Team 0 ("AE")!
+      expect(resolveFocusTeamForReplay(rep)).toBe(1);
+      expect(resolveFocusTeamForReplay(rep, { focusPlayerIds: ["a1", "a2"] })).toBe(0);
+      expect(resolveFocusTeamForReplay(rep, { focusPlayerIds: ["a1", "a2"], focusSide: "opponent" })).toBe(1);
+      expect(inferTeamLabelFromPlayers(rep.players, 0)).toBe("AE");
+      expect(inferTeamLabelFromPlayers(rep.players, 1)).toBe("BRV");
+
+      const matchDebrief = analyzeMatchDebrief(rep, { focusPlayerIds: ["a1", "a2"] });
+      expect(matchDebrief.focusTeam).toBe(0);
+      expect(matchDebrief.focusTeamLabel).toBe("AE");
+      expect(matchDebrief.opponentTeamLabel).toBe("BRV");
+      expect(matchDebrief.teamBrief.rotFasterPct).toBe(100);
+      expect(matchDebrief.teamBrief.standoutPlayer?.playerId).toBe("a1");
+      expect(matchDebrief.teamBrief.needsImprovementPlayer?.playerId).toBe("a2");
+      expect(matchDebrief.playerCards.length).toBe(2);
+      const a2Card = matchDebrief.playerCards.find((c) => c.playerId === "a2")!;
+      expect(a2Card.needsFocus).toBe(true);
+      expect(a2Card.pros.length).toBeGreaterThan(0);
+      expect(a2Card.cons.length).toBeGreaterThan(0);
+      expect(a2Card.whatWorked.length).toBeGreaterThan(0);
+      expect(a2Card.focusNext.length).toBeGreaterThan(0);
+
+      const sessionDebrief = analyzeSessionDebrief(
+        [{ replayId: "r-team", recordedAt: 1765800000000, opponent: "BRV", roomType: "custom", replay: rep }],
+        { focusPlayerIds: ["a1", "a2"] },
+      );
+      expect(sessionDebrief.focusTeamLabel).toBe("AE");
+      expect(sessionDebrief.teamBrief.rotFasterPct).toBe(100);
+      expect(sessionDebrief.teamBrief.utilityThrowsPerMap).toBe(0);
+      expect(sessionDebrief.teamBrief.utilityVerdict).toContain("nades/smokes");
+      expect(sessionDebrief.teamBrief.standoutPlayer?.playerId).toBe("a1");
+      expect(sessionDebrief.teamBrief.needsImprovementPlayer?.playerId).toBe("a2");
+      expect(sessionDebrief.playerCards).toHaveLength(2);
+      expect(sessionDebrief.playerCards.every((c) => c.pros.length > 0 && c.cons.length > 0)).toBe(true);
     });
   });
 });

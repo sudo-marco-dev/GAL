@@ -8,9 +8,10 @@ import {
 import { analyzeControl } from "./control.js";
 import { analyzeGunfights, type DuelRecordByDistance, type GunfightAnalysis, type PlayerGunfightMetrics } from "./gunfights.js";
 import { analyzeHardpoint, type HardpointAnalysis } from "./hardpoint.js";
-import { analyzeMapControl } from "./mapControl.js";
+import { analyzeMapControl, type MapControlAnalysis } from "./mapControl.js";
 import { analyzeMatchRating, type GsnRatingFactors, type MatchRatingAnalysis } from "./rating.js";
 import { analyzeSnD, type SnDAnalysis } from "./snd.js";
+import type { SpawnRelayAnalysis } from "./spawns.js";
 import { analyzeUtility, type UtilityAnalysis } from "./utility.js";
 import { dist2D, findEntityNearTime, indexTicks, round2, shouldIncludeBots } from "./utils.js";
 
@@ -551,6 +552,8 @@ export interface CachedReplayAnalysis {
   hardpoint: HardpointAnalysis | null;
   snd: SnDAnalysis | null;
   control: ReturnType<typeof analyzeControl> | null;
+  mapControl?: MapControlAnalysis | null;
+  spawnRelay?: SpawnRelayAnalysis | null;
 }
 
 export function getCachedReplayAnalysis(replay: MatchReplayV1, includeBots?: boolean): CachedReplayAnalysis {
