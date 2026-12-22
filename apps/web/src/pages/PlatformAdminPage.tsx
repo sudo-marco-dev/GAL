@@ -106,7 +106,7 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
 
   if (authEnabled && !profile?.isPlatformAdmin) {
     return (
-      <div className="rounded-lg border border-white/10 bg-[#12161d] p-6 text-xs text-slate-300">
+      <div className="rounded-lg border border-white/10 bg-[#101214] p-6 text-xs text-slate-300">
         Platform Admin controls are restricted to PRISM Developers.
       </div>
     );
@@ -117,14 +117,14 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-white flex items-center gap-2">
-            <Shield className="w-5 h-5 text-teal-400" />
+            <Shield className="w-5 h-5 text-prism" />
             PRISM Platform Admin
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
             Developer-only multi-team provisioning, raw `.bin` archive policy, and global calibration access.
           </p>
         </div>
-        {loading && <Loader2 className="w-4 h-4 text-teal-400 animate-spin" />}
+        {loading && <Loader2 className="w-4 h-4 text-prism animate-spin" />}
       </div>
 
       {errorMsg && (
@@ -134,10 +134,10 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <section className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-3">
+        <section className="rounded-lg border border-white/10 bg-[#101214] p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-              <Database className="w-3.5 h-3.5 text-teal-400" />
+              <Database className="w-3.5 h-3.5 text-prism" />
               Storage &amp; Raw `.bin` Archive
             </h2>
             <span className="text-[11px] font-mono text-slate-400 tabular-nums">
@@ -154,7 +154,7 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
             className={`px-3 h-8 rounded-md border text-xs font-medium transition-colors disabled:opacity-50 ${
               retainRawBin
                 ? "border-amber-500/50 bg-amber-500/15 text-amber-200"
-                : "border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+                : "border-white/10 bg-[#08090a] text-slate-300 hover:text-white"
             }`}
           >
             {savingToggle
@@ -165,9 +165,9 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
           </button>
         </section>
 
-        <section className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-3">
+        <section className="rounded-lg border border-white/10 bg-[#101214] p-4 space-y-3">
           <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-            <Crosshair className="w-3.5 h-3.5 text-teal-400" />
+            <Crosshair className="w-3.5 h-3.5 text-prism" />
             Global Map Calibration
           </h2>
           <p className="text-[11px] text-slate-400">
@@ -177,7 +177,7 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
             <button
               type="button"
               onClick={onOpenPointStudio}
-              className="px-3 h-8 rounded-md border border-teal-500/40 bg-teal-500/15 hover:bg-teal-500/25 text-teal-200 text-xs font-medium"
+              className="px-3 h-8 rounded-md border border-prism/40 bg-prism/15 hover:bg-prism/25 text-prism-hi text-xs font-medium"
             >
               Open Point &amp; Site Studio
             </button>
@@ -186,7 +186,7 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
       </div>
 
       {authEnabled && (
-        <section className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-4">
+        <section className="rounded-lg border border-white/10 bg-[#101214] p-4 space-y-4">
           <h2 className="text-xs font-semibold text-slate-100">Create Team Workspace</h2>
           <form onSubmit={(e) => void handleCreateTeam(e)} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
             <input
@@ -195,7 +195,7 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="e.g. Nerius Academy"
-              className="sm:col-span-2 h-8 rounded-md border border-white/10 bg-[#0b0d11] px-2.5 text-xs text-slate-100 focus:outline-none focus:border-teal-500/60"
+              className="sm:col-span-2 h-8 rounded-md border border-white/10 bg-[#08090a] px-2.5 text-xs text-slate-100 focus:outline-none focus:border-prism/60"
             />
             <input
               type="text"
@@ -203,12 +203,12 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
               value={newClanTag}
               onChange={(e) => setNewClanTag(e.target.value)}
               placeholder="Tag (e.g. NERA)"
-              className="h-8 rounded-md border border-white/10 bg-[#0b0d11] px-2.5 text-xs text-slate-100 focus:outline-none focus:border-teal-500/60"
+              className="h-8 rounded-md border border-white/10 bg-[#08090a] px-2.5 text-xs text-slate-100 focus:outline-none focus:border-prism/60"
             />
             <button
               type="submit"
               disabled={creatingTeam}
-              className="h-8 rounded-md bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+              className="h-8 rounded-md bg-prism hover:bg-prism-soft text-prism-ink text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
               {creatingTeam ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
               Create Team
@@ -216,17 +216,17 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
           </form>
 
           {lastCreatedInvite && (
-            <div className="rounded-md border border-teal-500/30 bg-teal-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="text-teal-200">
+            <div className="rounded-md border border-prism/30 bg-prism/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="text-prism-hi">
                 Initial 1-use Captain Invite for <strong>{lastCreatedInvite.team}</strong>:{" "}
-                <code className="font-mono bg-[#0b0d11] px-2 py-0.5 rounded border border-teal-500/30">
+                <code className="font-mono bg-[#08090a] px-2 py-0.5 rounded border border-prism/30">
                   {lastCreatedInvite.code}
                 </code>
               </div>
               <button
                 type="button"
                 onClick={() => void handleCopyInvite()}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-teal-500/40 bg-[#0b0d11] text-teal-200 text-[11px]"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-prism/40 bg-[#08090a] text-prism-hi text-[11px]"
               >
                 {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                 {copied ? "Copied" : "Copy"}

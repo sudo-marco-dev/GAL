@@ -74,9 +74,9 @@ export const TopProgressBar: React.FC<{ active: boolean }> = ({ active }) => {
       role="progressbar"
       aria-label="Loading content"
       aria-busy="true"
-      className="fixed top-0 left-0 right-0 z-50 h-0.5 bg-teal-500/20 overflow-hidden pointer-events-none"
+      className="fixed top-0 left-0 right-0 z-50 h-0.5 bg-prism/20 overflow-hidden pointer-events-none"
     >
-      <div className="h-full w-1/3 bg-gradient-to-r from-teal-400/0 via-teal-400 to-teal-300 loading-bar-slide" />
+      <div className="h-full w-1/3 bg-gradient-to-r from-prism/0 via-prism to-prism-soft loading-bar-slide" />
     </div>
   );
 };
@@ -114,7 +114,7 @@ export const TableSkeletonRows: React.FC<{ rows?: number; cols?: number }> = ({
 );
 
 export const UpdatingBadge: React.FC<{ label?: string }> = ({ label = "Updating..." }) => (
-  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-teal-500/30 bg-teal-500/10 text-[11px] font-medium text-teal-300">
+  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-prism/30 bg-prism/10 text-[11px] font-medium text-prism-soft">
     <Loader2 className="w-3 h-3 animate-spin" />
     {label}
   </span>
@@ -189,11 +189,11 @@ export const OperationProgressModal: React.FC<OperationProgressModalProps> = ({
       aria-labelledby="operation-progress-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
     >
-      <div className="w-full max-w-md rounded-xl border border-white/15 bg-[#12161d] p-5 shadow-2xl space-y-4">
+      <div className="prism-ticks w-full max-w-md rounded-[10px] border border-white/15 bg-surface p-5 shadow-2xl space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg border border-teal-500/30 bg-teal-500/15 flex items-center justify-center shrink-0">
-              <Loader2 className="w-4 h-4 text-teal-400 animate-spin" />
+            <div className="w-9 h-9 rounded-lg border border-prism/30 bg-prism/15 flex items-center justify-center shrink-0">
+              <Loader2 className="w-4 h-4 text-prism animate-spin" />
             </div>
             <div className="min-w-0">
               <h2
@@ -220,14 +220,14 @@ export const OperationProgressModal: React.FC<OperationProgressModalProps> = ({
         </div>
 
         <div className="space-y-1.5">
-          <div className="h-2 w-full rounded-full bg-[#0b0d11] border border-white/10 overflow-hidden">
+          <div className="h-2 w-full rounded-full bg-[#08090a] border border-white/10 overflow-hidden">
             {pct !== null ? (
               <div
-                className="h-full bg-teal-500 transition-all duration-200"
+                className="h-full bg-prism transition-all duration-200"
                 style={{ width: `${pct}%` }}
               />
             ) : (
-              <div className="h-full w-2/5 bg-teal-400 rounded-full loading-bar-slide" />
+              <div className="h-full w-2/5 bg-prism rounded-full loading-bar-slide" />
             )}
           </div>
           <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-400">
@@ -236,7 +236,7 @@ export const OperationProgressModal: React.FC<OperationProgressModalProps> = ({
                 ? `${progress.done} of ${progress.total} processed`
                 : "Processing request..."}
             </span>
-            {pct !== null && <span className="text-teal-300">{pct}%</span>}
+            {pct !== null && <span className="text-prism-soft">{pct}%</span>}
           </div>
         </div>
 
@@ -245,7 +245,7 @@ export const OperationProgressModal: React.FC<OperationProgressModalProps> = ({
             <button
               type="button"
               onClick={onCancel}
-              className="px-3 py-1.5 rounded-md border border-white/10 bg-[#0b0d11] text-xs font-medium text-slate-300 hover:text-white hover:border-rose-500/50"
+              className="px-3 py-1.5 rounded-md border border-white/10 bg-[#08090a] text-xs font-medium text-slate-300 hover:text-white hover:border-rose-500/50"
             >
               Cancel
             </button>

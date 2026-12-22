@@ -265,7 +265,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
     };
 
     ctx.clearRect(0, 0, cw, ch);
-    ctx.fillStyle = "#0b0d11";
+    ctx.fillStyle = "#08090a";
     ctx.fillRect(0, 0, cw, ch);
     if (spotBgImg && spotBgImg.complete && spotBgImg.naturalWidth > 0) {
       ctx.drawImage(spotBgImg, ox, oy, mapW * scale, mapH * scale);
@@ -291,7 +291,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
         const pt = toCanvas(k.x, k.z);
         if (showSpotVectors && k.otherX !== undefined && k.otherZ !== undefined) {
           const to = toCanvas(k.otherX, k.otherZ);
-          ctx.strokeStyle = "rgba(20, 184, 166, 0.35)";
+          ctx.strokeStyle = "rgba(212, 255, 59, 0.35)";
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(pt.cx, pt.cy);
@@ -300,7 +300,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
         }
         ctx.beginPath();
         ctx.arc(pt.cx, pt.cy, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(20, 184, 166, 0.85)";
+        ctx.fillStyle = "rgba(212, 255, 59, 0.85)";
         ctx.fill();
         ctx.strokeStyle = "#0f172a";
         ctx.lineWidth = 1;
@@ -357,15 +357,15 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
   return (
     <div className="space-y-5">
       {/* Controls & Filters */}
-      <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
+      <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 className="text-base font-semibold text-slate-100 flex items-center gap-2">
-              <Award className="w-4 h-4 text-teal-400" />
+              <Award className="w-4 h-4 text-prism" />
               My Stats · {profile?.focusIgn ?? "Player Profile"}
               {profile?.focusPlayerId && (
                 <span
-                  className="text-[11px] font-mono font-normal text-[#7a8296] px-1.5 py-0.5 rounded bg-[#0b0d11] border border-white/[0.08]"
+                  className="text-[11px] font-mono font-normal text-[#6c7382] px-1.5 py-0.5 rounded bg-[#08090a] border border-white/[0.08]"
                   title={`Permanent CODM UID: ${profile.focusPlayerId}`}
                 >
                   UID …{profile.focusPlayerId.slice(-6)}
@@ -375,7 +375,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setAliasModalOpen(true)}
-                  className="text-[11px] font-normal px-2 py-0.5 rounded border border-white/10 bg-[#1c212b] text-[#a3a9b8] hover:text-[#eef0f5] transition-colors"
+                  className="text-[11px] font-normal px-2 py-0.5 rounded border border-white/10 bg-[#171a1f] text-[#a0a6b2] hover:text-[#f4f5f7] transition-colors"
                 >
                   Edit IGN
                 </button>
@@ -391,7 +391,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               <button
                 type="button"
                 onClick={() => downloadPlayerStatsXlsx(profile)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25 font-medium"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-prism/40 bg-prism/15 text-prism-hi hover:bg-prism/25 font-medium"
               >
                 <Download className="w-3.5 h-3.5" />
                 Export Excel (.xlsx)
@@ -407,7 +407,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               aria-label="Focus Player"
               value={playerId}
               onChange={(e) => setPlayerId(e.target.value)}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200"
             >
               {(profile?.availablePlayers ?? []).length === 0 ? (
                 <option value="">Auto (Top POV)</option>
@@ -422,7 +422,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
           </div>
 
           <div className="flex items-end">
-            <span className="inline-flex items-center px-2.5 py-1.5 rounded border border-teal-500/35 bg-teal-500/10 text-teal-200 font-medium text-[11px]">
+            <span className="inline-flex items-center px-2.5 py-1.5 rounded border border-prism/35 bg-prism/10 text-prism-hi font-medium text-[11px]">
               Custom Scrims Only
             </span>
           </div>
@@ -433,7 +433,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               aria-label="Filter by map"
               value={mapId}
               onChange={(e) => setMapId(e.target.value)}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
             >
               <option value="">All Maps</option>
               {mapOptions.map((m) => (
@@ -450,7 +450,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               aria-label="Filter by mode"
               value={mode}
               onChange={(e) => setMode(e.target.value)}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
             >
               <option value="">All Modes</option>
               <option value="hardpoint">Hardpoint</option>
@@ -465,7 +465,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               aria-label="Last N maps"
               value={lastN}
               onChange={(e) => setLastN(e.target.value)}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
             >
               <option value="">All History</option>
               <option value="5">Last 5</option>
@@ -481,7 +481,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               aria-label="Team or roster"
               value={teamTag}
               onChange={(e) => setTeamTag(e.target.value)}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
             >
               <option value="">All Rosters</option>
               {rosters.map((r) => (
@@ -505,7 +505,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               type="date"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200"
+              className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200"
             />
           </label>
           <label className="inline-flex items-center gap-1.5">
@@ -514,7 +514,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               type="date"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200"
+              className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200"
             />
           </label>
           {(mapId || mode || lastN || teamTag || fromDate || toDate) && (
@@ -528,7 +528,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                 setFromDate("");
                 setToDate("");
               }}
-              className="px-2 py-1 rounded border border-white/[0.08] bg-[#0b0d11] text-slate-300 hover:text-white"
+              className="px-2 py-1 rounded border border-white/[0.08] bg-[#08090a] text-slate-300 hover:text-white"
             >
               Clear filters
             </button>
@@ -537,7 +537,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
       </div>
 
       {toastMsg && (
-        <div className="rounded-md border border-teal-500/40 bg-teal-500/15 px-3 py-2 text-xs text-teal-200 flex items-center gap-2">
+        <div className="rounded-md border border-prism/40 bg-prism/15 px-3 py-2 text-xs text-prism-hi flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{toastMsg}</span>
         </div>
@@ -554,20 +554,20 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
           ))}
         </div>
       ) : !profile || !t || t.maps === 0 ? (
-        <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-8 text-center text-xs text-slate-400">
+        <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-8 text-center text-xs text-slate-400">
           No match telemetry found for the selected filters.
         </div>
       ) : (
         <>
           {/* Strengths vs Habits to Fix executive summary */}
-          <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold text-[#eef0f5]">Strengths to keep</h2>
-                <span className="text-[11px] font-mono text-teal-400">vs team avg</span>
+                <h2 className="text-xs font-semibold text-[#f4f5f7]">Strengths to keep</h2>
+                <span className="text-[11px] font-mono text-prism">vs team avg</span>
               </div>
               {profile.standouts.strengths.length === 0 ? (
-                <div className="rounded-md border border-white/[0.06] bg-[#0b0d11] px-3 py-2.5 text-xs text-[#7a8296]">
+                <div className="rounded-md border border-white/[0.06] bg-[#08090a] px-3 py-2.5 text-xs text-[#6c7382]">
                   Play at least {profile.standouts.minMaps} shared maps to surface standout strengths.
                 </div>
               ) : (
@@ -575,15 +575,15 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                   {profile.standouts.strengths.slice(0, 3).map((s) => (
                     <div
                       key={s.id}
-                      className="rounded-md border border-teal-500/20 bg-[#0b0d11] px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      className="rounded-md border border-prism/20 bg-[#08090a] px-3 py-2 flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="font-medium text-[#eef0f5] truncate">{s.label}</div>
-                        <div className="text-[11px] text-[#7a8296]">
+                        <div className="font-medium text-[#f4f5f7] truncate">{s.label}</div>
+                        <div className="text-[11px] text-[#6c7382]">
                           Rank #{s.rank}/{s.totalPeers} · team {s.teamMeanFormatted}
                         </div>
                       </div>
-                      <span className="font-mono tabular-nums font-semibold text-teal-300 shrink-0">
+                      <span className="font-mono tabular-nums font-semibold text-prism-soft shrink-0">
                         {s.formatted}
                       </span>
                     </div>
@@ -594,11 +594,11 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold text-[#eef0f5]">Habits to fix</h2>
+                <h2 className="text-xs font-semibold text-[#f4f5f7]">Habits to fix</h2>
                 <span className="text-[11px] font-mono text-amber-300">top priorities</span>
               </div>
               {profile.standouts.toWorkOn.length === 0 ? (
-                <div className="rounded-md border border-white/[0.06] bg-[#0b0d11] px-3 py-2.5 text-xs text-[#7a8296]">
+                <div className="rounded-md border border-white/[0.06] bg-[#08090a] px-3 py-2.5 text-xs text-[#6c7382]">
                   No major trailing outliers against your teammates right now.
                 </div>
               ) : (
@@ -606,11 +606,11 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                   {profile.standouts.toWorkOn.slice(0, 3).map((w) => (
                     <div
                       key={w.id}
-                      className="rounded-md border border-amber-500/20 bg-[#0b0d11] px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      className="rounded-md border border-amber-500/20 bg-[#08090a] px-3 py-2 flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="font-medium text-[#eef0f5] truncate">{w.label}</div>
-                        <div className="text-[11px] text-[#7a8296]">
+                        <div className="font-medium text-[#f4f5f7] truncate">{w.label}</div>
+                        <div className="text-[11px] text-[#6c7382]">
                           Rank #{w.rank}/{w.totalPeers} · team {w.teamMeanFormatted}
                         </div>
                       </div>
@@ -664,11 +664,11 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                 rank: profile.teamRanks["tradesPerMap"],
               },
             ].map((k) => (
-              <div key={k.label} className="rounded-lg border border-white/[0.08] bg-[#12161d] p-3">
+              <div key={k.label} className="rounded-lg border border-white/[0.08] bg-[#101214] p-3">
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
                   <span>{k.label}</span>
                   {k.rank && k.rank.totalPeers > 1 && (
-                    <span className="px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-300 font-mono text-[10px]">
+                    <span className="px-1.5 py-0.5 rounded bg-prism/15 text-prism-soft font-mono text-[10px]">
                       #{k.rank.rank}/{k.rank.totalPeers}
                     </span>
                   )}
@@ -702,7 +702,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               ].map((m) => (
                 <div
                   key={m.label}
-                  className="rounded-lg border border-white/[0.08] bg-[#12161d] px-3 py-2"
+                  className="rounded-lg border border-white/[0.08] bg-[#101214] px-3 py-2"
                 >
                   <div className="text-[10px] text-slate-400">{m.label}</div>
                   <div className="text-sm font-semibold font-mono tabular-nums text-slate-100 mt-0.5">
@@ -715,25 +715,25 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
 
           {/* Strengths / To Work On + You Against Your Lobbies */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-5 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
+            <div className="lg:col-span-5 rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                  <Flame className="w-4 h-4 text-teal-400" />
+                  <Flame className="w-4 h-4 text-prism" />
                   Team Role Comparison ({profile.standouts.strengths.length + profile.standouts.toWorkOn.length} metrics)
                 </h2>
               </div>
               <p className="text-[11px] text-slate-400">{profile.standouts.note}</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-teal-300">Strengths vs Team</div>
+                  <div className="text-[11px] font-semibold text-prism-soft">Strengths vs Team</div>
                   {profile.standouts.strengths.length === 0 ? (
                     <div className="text-[11px] text-slate-500">Need &ge;{profile.standouts.minMaps} shared maps</div>
                   ) : (
                     profile.standouts.strengths.map((s) => (
-                      <div key={s.id} className="rounded bg-[#0b0d11] border border-teal-500/25 p-2 text-[11px]">
+                      <div key={s.id} className="rounded bg-[#08090a] border border-prism/25 p-2 text-[11px]">
                         <div className="flex justify-between font-medium text-slate-100">
                           <span>{s.label}</span>
-                          <span className="font-mono text-teal-300">{s.formatted}</span>
+                          <span className="font-mono text-prism-soft">{s.formatted}</span>
                         </div>
                         <div className="text-slate-500 mt-0.5">
                           Rank #{s.rank}/{s.totalPeers} · team {s.teamMeanFormatted}
@@ -748,7 +748,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                     <div className="text-[11px] text-slate-500">No trailing peer outliers</div>
                   ) : (
                     profile.standouts.toWorkOn.map((w) => (
-                      <div key={w.id} className="rounded bg-[#0b0d11] border border-amber-500/25 p-2 text-[11px]">
+                      <div key={w.id} className="rounded bg-[#08090a] border border-amber-500/25 p-2 text-[11px]">
                         <div className="flex justify-between font-medium text-slate-100">
                           <span>{w.label}</span>
                           <span className="font-mono text-amber-300">{w.formatted}</span>
@@ -763,7 +763,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
+            <div className="lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
                   <Target className="w-4 h-4 text-amber-400" />
@@ -811,13 +811,13 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                     </div>
                   )}
                   {profile.youVsLobbies.ahead && (
-                    <div className="rounded border border-teal-500/30 bg-teal-500/[0.06] p-2.5">
-                      <div className="text-[10px] uppercase tracking-wide text-teal-300 font-semibold">
+                    <div className="rounded border border-prism/30 bg-prism/[0.06] p-2.5">
+                      <div className="text-[10px] uppercase tracking-wide text-prism-soft font-semibold">
                         Where You Are Ahead
                       </div>
                       <div className="font-medium text-slate-100 mt-0.5">
                         {profile.youVsLobbies.ahead.label}:{" "}
-                        <span className="font-mono text-teal-300">
+                        <span className="font-mono text-prism-soft">
                           {profile.youVsLobbies.ahead.mine.toFixed(1)}
                           {profile.youVsLobbies.ahead.unit}
                         </span>{" "}
@@ -859,7 +859,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                           </td>
                           <td
                             className={`py-1.5 px-2 text-right font-mono tabular-nums ${
-                              favorable ? "text-teal-300" : "text-rose-300"
+                              favorable ? "text-prism-soft" : "text-rose-300"
                             }`}
                           >
                             {diff >= 0 ? "+" : ""}
@@ -871,7 +871,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleMakeObjective(r.metricKey!)}
-                                className="px-1.5 py-0.5 rounded border border-white/[0.1] bg-[#0b0d11] text-[10px] text-slate-300 hover:border-teal-400 hover:text-teal-200"
+                                className="px-1.5 py-0.5 rounded border border-white/[0.1] bg-[#08090a] text-[10px] text-slate-300 hover:border-prism hover:text-prism-hi"
                               >
                                 {savedObjMetrics[r.metricKey] ? "Saved" : "+ Goal"}
                               </button>
@@ -890,7 +890,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
           {(profile.hardpointFunnel || profile.roundModesFunnel) && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {profile.hardpointFunnel && (
-                <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
+                <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
                   <h2 className="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
                     <Target className="w-4 h-4" />
                     Hardpoint Objective &amp; Rotation Funnel ({profile.hardpointFunnel.maps} HP maps)
@@ -906,7 +906,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                       ["On / Edge 8m", `${profile.hardpointFunnel.onPct.toFixed(0)}% / ${profile.hardpointFunnel.edgePct.toFixed(0)}%`],
                       ["Contested / Map", `${profile.hardpointFunnel.contestedSecPerMap.toFixed(1)}s`],
                     ].map(([lbl, val]) => (
-                      <div key={lbl} className="rounded bg-[#0b0d11] p-2">
+                      <div key={lbl} className="rounded bg-[#08090a] p-2">
                         <div className="text-[10px] text-slate-400">{lbl}</div>
                         <div className="font-mono font-semibold text-slate-100 mt-0.5 tabular-nums">{val}</div>
                       </div>
@@ -916,7 +916,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               )}
 
               {profile.roundModesFunnel && (
-                <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
+                <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
                   <h2 className="text-xs font-semibold text-purple-300 flex items-center gap-1.5">
                     <Shield className="w-4 h-4" />
                     S&amp;D &amp; Control Round Funnel ({profile.roundModesFunnel.sndMaps} S&amp;D · {profile.roundModesFunnel.ctrlMaps} Ctrl)
@@ -932,7 +932,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                       ["Ctrl Lives / Map", profile.roundModesFunnel.controlLivesUsedPerMap !== null ? profile.roundModesFunnel.controlLivesUsedPerMap.toFixed(1) : "—"],
                       ["Rounds Logged", `${profile.roundModesFunnel.rounds}`],
                     ].map(([lbl, val]) => (
-                      <div key={lbl} className="rounded bg-[#0b0d11] p-2">
+                      <div key={lbl} className="rounded bg-[#08090a] p-2">
                         <div className="text-[10px] text-slate-400">{lbl}</div>
                         <div className="font-mono font-semibold text-slate-100 mt-0.5 tabular-nums">{val}</div>
                       </div>
@@ -945,10 +945,10 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
 
           {/* K/D Map After Map SVG Line Chart */}
           {profile.mapSeries.length > 0 && (
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-2">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                  <TrendingUp className="w-4 h-4 text-teal-400" />
+                  <TrendingUp className="w-4 h-4 text-prism" />
                   K/D Map After Map ({profile.mapSeries.length} maps)
                 </h2>
                 <span className="text-[11px] text-slate-400">Dashed line = 1.00 K/D · Teal dot = Win · Rose dot = Loss</span>
@@ -989,7 +989,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                     <text x={4} y={padT + 8} fontSize="10" fill="#64748b">
                       {maxKd.toFixed(1)}
                     </text>
-                    <path d={pathD} fill="none" stroke="#14b8a6" strokeWidth={2} />
+                    <path d={pathD} fill="none" stroke="#d4ff3b" strokeWidth={2} />
                     {pts.map((p, i) => {
                       const cx = xFor(i);
                       const cy = yFor(p.kd);
@@ -999,8 +999,8 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                             cx={cx}
                             cy={cy}
                             r={4}
-                            fill={p.won ? "#14b8a6" : "#f43f5e"}
-                            stroke="#0b0d11"
+                            fill={p.won ? "#d4ff3b" : "#f43f5e"}
+                            stroke="#08090a"
                             strokeWidth={1.5}
                           >
                             <title>{`${p.dateLabel} ${p.mapName} (${p.mode}) vs ${p.opponent}: ${p.kills}/${p.deaths} (${p.kd.toFixed(2)} K/D) · Rating ${p.rating.toFixed(2)}`}</title>
@@ -1021,7 +1021,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
 
           {/* By Mode & By Map Breakdowns */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2.5">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-2.5">
               <h2 className="text-xs font-semibold text-slate-100">By Mode</h2>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left border-collapse">
@@ -1040,7 +1040,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                       <tr key={m.mode} className="border-b border-white/[0.05]">
                         <td className="py-1.5 pr-2 font-medium text-slate-100">{m.modeLabel}</td>
                         <td className="py-1.5 px-2 text-right font-mono tabular-nums">{m.matches}</td>
-                        <td className="py-1.5 px-2 text-right font-mono tabular-nums text-teal-300">
+                        <td className="py-1.5 px-2 text-right font-mono tabular-nums text-prism-soft">
                           {m.winRatePct.toFixed(0)}%
                         </td>
                         <td className="py-1.5 px-2 text-right font-mono tabular-nums">{m.kd.toFixed(2)}</td>
@@ -1055,7 +1055,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               </div>
             </div>
 
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2.5">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-2.5">
               <h2 className="text-xs font-semibold text-slate-100">By Map (Click row to filter Spot Map)</h2>
               <div className="overflow-x-auto max-h-64 overflow-y-auto">
                 <table className="w-full text-xs text-left border-collapse">
@@ -1076,7 +1076,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                         onClick={() => setMapId(String(m.mapId))}
                         className="border-b border-white/[0.05] hover:bg-white/[0.04] cursor-pointer"
                       >
-                        <td className="py-1.5 pr-2 font-medium text-teal-200">{m.mapName}</td>
+                        <td className="py-1.5 pr-2 font-medium text-prism-hi">{m.mapName}</td>
                         <td className="py-1.5 px-2 text-slate-400">{m.mode}</td>
                         <td className="py-1.5 px-2 text-right font-mono tabular-nums">{m.matches}</td>
                         <td className="py-1.5 px-2 text-right font-mono tabular-nums">{m.winRatePct.toFixed(0)}%</td>
@@ -1092,20 +1092,20 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
 
           {/* Weapons, Utility & Operator Skills / Streaks */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
+            <div className="lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                  <Crosshair className="w-4 h-4 text-teal-400" />
+                  <Crosshair className="w-4 h-4 text-prism" />
                   Weapons &amp; Equipment (0x06 Shots Hit + HS %)
                 </h2>
                 <span className="text-[11px] text-slate-400">
-                  Trophy intercepts: <strong className="text-teal-300">{profile.weaponsAndEquipment.trophyStopsTotal}</strong>
+                  Trophy intercepts: <strong className="text-prism-soft">{profile.weaponsAndEquipment.trophyStopsTotal}</strong>
                 </span>
               </div>
               {profile.weaponsAndEquipment.categoryBars.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 text-[11px]">
                   {profile.weaponsAndEquipment.categoryBars.map((c) => (
-                    <span key={c.category} className="px-2 py-0.5 rounded bg-[#0b0d11] border border-white/[0.06] text-slate-300">
+                    <span key={c.category} className="px-2 py-0.5 rounded bg-[#08090a] border border-white/[0.06] text-slate-300">
                       {c.category}: <strong className="text-slate-100">{c.kills}K</strong> ({c.sharePct.toFixed(0)}%)
                     </span>
                   ))}
@@ -1129,7 +1129,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                       <tr key={w.weaponId} className="border-b border-white/[0.05]">
                         <td className="py-1.5 pr-2 font-medium text-slate-100">{w.name}</td>
                         <td className="py-1.5 px-2 text-slate-400">{w.category}</td>
-                        <td className="py-1.5 px-2 text-right font-mono tabular-nums text-teal-300">{w.kills}</td>
+                        <td className="py-1.5 px-2 text-right font-mono tabular-nums text-prism-soft">{w.kills}</td>
                         <td className="py-1.5 px-2 text-right font-mono tabular-nums text-rose-300">{w.deathsFromWeapon}</td>
                         <td className="py-1.5 px-2 text-right font-mono tabular-nums">{w.shotsHit}</td>
                         <td className="py-1.5 px-2 text-right font-mono tabular-nums">{w.headshotPct.toFixed(1)}%</td>
@@ -1140,7 +1140,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                 </table>
               </div>
               <div className="grid grid-cols-2 gap-2 text-[11px] pt-1">
-                <div className="rounded bg-[#0b0d11] p-2">
+                <div className="rounded bg-[#08090a] p-2">
                   <div className="text-slate-400 font-medium">Lethals ({profile.weaponsAndEquipment.lethalSummary.throwsPerMap.toFixed(1)}/map)</div>
                   <div className="text-slate-200 font-mono mt-0.5">
                     {profile.weaponsAndEquipment.lethalSummary.directPct.toFixed(0)}% direct ·{" "}
@@ -1148,7 +1148,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                     {profile.weaponsAndEquipment.lethalSummary.voidPct.toFixed(0)}% void ({profile.weaponsAndEquipment.lethalSummary.kills}K)
                   </div>
                 </div>
-                <div className="rounded bg-[#0b0d11] p-2">
+                <div className="rounded bg-[#08090a] p-2">
                   <div className="text-slate-400 font-medium">Tacticals ({profile.weaponsAndEquipment.tacticalSummary.throwsPerMap.toFixed(1)}/map)</div>
                   <div className="text-slate-200 font-mono mt-0.5">
                     {profile.weaponsAndEquipment.tacticalSummary.directPct.toFixed(0)}% direct ·{" "}
@@ -1159,7 +1159,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-5 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
+            <div className="lg:col-span-5 rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
               <h2 className="text-xs font-semibold text-slate-100">Operator Skills, Streaks &amp; Fights</h2>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 {[
@@ -1168,7 +1168,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                   ["Streaks Used / Map", `${profile.skillsAndStreaks.streaksPerMap.toFixed(2)} (${profile.skillsAndStreaks.streakKills}K)`],
                   ["No-Gun Deaths", `${profile.skillsAndStreaks.noGunCount} (${profile.skillsAndStreaks.noGunDeathPct.toFixed(1)}%)`],
                 ].map(([lbl, val]) => (
-                  <div key={lbl} className="rounded bg-[#0b0d11] p-2">
+                  <div key={lbl} className="rounded bg-[#08090a] p-2">
                     <div className="text-[10px] text-slate-400">{lbl}</div>
                     <div className="font-mono font-semibold text-slate-100 mt-0.5 tabular-nums">{val}</div>
                   </div>
@@ -1186,11 +1186,11 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                   const tot = rec.wins + rec.losses;
                   const pct = tot > 0 ? Math.round((rec.wins / tot) * 100) : 0;
                   return (
-                    <div key={lbl} className="flex items-center justify-between text-[11px] font-mono bg-[#0b0d11] px-2.5 py-1.5 rounded">
+                    <div key={lbl} className="flex items-center justify-between text-[11px] font-mono bg-[#08090a] px-2.5 py-1.5 rounded">
                       <span className="text-slate-300 font-sans">{lbl}</span>
                       <span>
                         {rec.wins}W – {rec.losses}L{" "}
-                        <strong className={pct >= 52 ? "text-teal-300" : "text-amber-300"}>
+                        <strong className={pct >= 52 ? "text-prism-soft" : "text-amber-300"}>
                           ({tot > 0 ? `${pct}%` : "—"})
                         </strong>
                       </span>
@@ -1213,17 +1213,17 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
 
           {/* Progression on One Stat + Form Over Time */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                  <Activity className="w-4 h-4 text-teal-400" />
+                  <Activity className="w-4 h-4 text-prism" />
                   Progression on One Stat
                 </h2>
                 <select
                   aria-label="Progression stat"
                   value={progressionMetric}
                   onChange={(e) => setProgressionMetric(e.target.value as ObjectiveMetricKey)}
-                  className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-[11px] text-slate-200"
+                  className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-[11px] text-slate-200"
                 >
                   {Object.values(OBJECTIVE_METRIC_DEFS).map((def) => (
                     <option key={def.key} value={def.key}>
@@ -1233,9 +1233,9 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                 </select>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                <span className="px-2 py-0.5 rounded bg-[#0b0d11] border border-white/[0.08] text-slate-300">
+                <span className="px-2 py-0.5 rounded bg-[#08090a] border border-white/[0.08] text-slate-300">
                   Confidence:{" "}
-                  <strong className="text-teal-300">
+                  <strong className="text-prism-soft">
                     {profile.progression.confidence === "solid"
                       ? "Solid"
                       : profile.progression.confidence === "to_confirm"
@@ -1250,7 +1250,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                 )}
                 {profile.progression.afterAvg !== null && (
                   <span className="text-slate-400">
-                    After: <strong className="text-teal-300 font-mono">{profile.progression.afterAvg}{profile.progression.unit}</strong> ({profile.progression.afterCount})
+                    After: <strong className="text-prism-soft font-mono">{profile.progression.afterAvg}{profile.progression.unit}</strong> ({profile.progression.afterCount})
                   </span>
                 )}
                 {profile.progression.targetValue !== null && (
@@ -1289,7 +1289,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                         cx={xFor(i)}
                         cy={yFor(p.value)}
                         r={3.5}
-                        fill={p.isAfterObjective ? "#14b8a6" : "#94a3b8"}
+                        fill={p.isAfterObjective ? "#d4ff3b" : "#94a3b8"}
                       >
                         <title>{`${p.dateLabel} ${p.mapName}: ${p.value}${profile.progression.unit}`}</title>
                       </circle>
@@ -1299,7 +1299,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               })()}
             </div>
 
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
               <h2 className="text-xs font-semibold text-slate-100">Form Over Time (Performance × Mental)</h2>
               {profile.formOverTime.sessions.length === 0 ? (
                 <div className="text-xs text-slate-500">Not enough session dates yet.</div>
@@ -1321,7 +1321,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                           <tr key={s.date} className="border-b border-white/[0.05]">
                             <td className="py-1 pr-2 text-slate-200">{s.dateLabel}</td>
                             <td className="py-1 px-2 text-right font-mono">{s.maps}</td>
-                            <td className="py-1 px-2 text-right font-mono text-teal-300">{s.kd.toFixed(2)}</td>
+                            <td className="py-1 px-2 text-right font-mono text-prism-soft">{s.kd.toFixed(2)}</td>
                             <td className="py-1 px-2 text-right font-mono">{s.latePct !== null ? `${s.latePct.toFixed(0)}%` : "—"}</td>
                             <td className="py-1 pl-2 text-right font-mono text-amber-300">
                               {s.readiness !== null ? `${s.readiness.toFixed(1)}/10` : "—"}
@@ -1334,10 +1334,10 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                   {profile.formOverTime.mentalSplits.length > 0 && (
                     <div className="grid grid-cols-2 gap-2 text-[11px]">
                       {profile.formOverTime.mentalSplits.map((sp) => (
-                        <div key={sp.label} className="rounded bg-[#0b0d11] p-2">
+                        <div key={sp.label} className="rounded bg-[#08090a] p-2">
                           <div className="text-slate-400 font-medium">{sp.label}</div>
                           <div className="font-mono text-slate-200 mt-0.5">
-                            High: <strong className="text-teal-300">{sp.goodKd.toFixed(2)}</strong> ({sp.goodN}) · Low:{" "}
+                            High: <strong className="text-prism-soft">{sp.goodKd.toFixed(2)}</strong> ({sp.goodN}) · Low:{" "}
                             <strong className="text-rose-300">{sp.badKd.toFixed(2)}</strong> ({sp.badN})
                           </div>
                         </div>
@@ -1351,10 +1351,10 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
 
           {/* Calibrated Spot Map (when single map is selected) */}
           {profile.spotMap && (
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-teal-400" />
+                  <MapPin className="w-4 h-4 text-prism" />
                   Spot Map · {profile.spotMap.mapName} ({profile.spotMap.kills.length} kills · {profile.spotMap.deaths.length} deaths)
                 </h2>
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -1365,8 +1365,8 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                       onClick={() => setSpotFilter(f)}
                       className={`px-2 py-0.5 rounded border capitalize ${
                         spotFilter === f
-                          ? "bg-teal-500/20 border-teal-500/50 text-teal-200"
-                          : "bg-[#0b0d11] border-white/[0.08] text-slate-400"
+                          ? "bg-prism/20 border-prism/50 text-prism-hi"
+                          : "bg-[#08090a] border-white/[0.08] text-slate-400"
                       }`}
                     >
                       {f}
@@ -1383,7 +1383,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                 </div>
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                <div className="lg:col-span-7 flex justify-center bg-[#0b0d11] rounded border border-white/[0.06] p-2">
+                <div className="lg:col-span-7 flex justify-center bg-[#08090a] rounded border border-white/[0.06] p-2">
                   <canvas
                     ref={spotCanvasRef}
                     width={640}
@@ -1404,9 +1404,9 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                     .map((ev, idx) => (
                       <div
                         key={idx}
-                        className="flex items-center justify-between gap-2 rounded bg-[#0b0d11] px-2.5 py-1.5 border border-white/[0.05]"
+                        className="flex items-center justify-between gap-2 rounded bg-[#08090a] px-2.5 py-1.5 border border-white/[0.05]"
                       >
-                        <span className={ev.kind === "kill" ? "text-teal-300 font-medium" : "text-rose-300 font-medium"}>
+                        <span className={ev.kind === "kill" ? "text-prism-soft font-medium" : "text-rose-300 font-medium"}>
                           {ev.kind === "kill" ? `Killed ${ev.otherIgn}` : `Died to ${ev.otherIgn}`}
                         </span>
                         <span className="text-slate-400 truncate">

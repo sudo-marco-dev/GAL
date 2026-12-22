@@ -914,7 +914,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           <button
             type="button"
             onClick={refreshAll}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/10 bg-[#12161d] text-xs text-slate-300 hover:text-white"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/10 bg-[#101214] text-xs text-slate-300 hover:text-white"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Refresh
@@ -922,7 +922,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           <button
             type="button"
             onClick={() => setImportDrawerOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-rose-500 text-white text-xs font-medium hover:bg-rose-400"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[6px] bg-bone text-canvas text-xs font-semibold hover:bg-white active:scale-[0.98] transition-[background-color,transform] duration-150"
           >
             {importDrawerOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
             Import Replays
@@ -935,7 +935,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           className={`rounded-md border px-4 py-2.5 text-xs flex items-center justify-between ${
             banner.kind === "err"
               ? "border-rose-500/40 bg-rose-500/10 text-rose-200"
-              : "border-teal-500/40 bg-teal-500/10 text-teal-200"
+              : "border-prism/40 bg-prism/10 text-prism-hi"
           }`}
         >
           <span>{banner.text}</span>
@@ -963,7 +963,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       />
 
       {importDrawerOpen && (
-        <div className="rounded-lg border border-white/10 bg-[#12161d] p-3.5 sm:p-4 space-y-4">
+        <div className="rounded-lg border border-white/10 bg-[#101214] p-3.5 sm:p-4 space-y-4">
           <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
             <span className="text-sm font-medium text-slate-100">
               {isCloudRuntime ? "Import CODM .bin Replays" : "Import CODM Replays & Backups"}
@@ -980,13 +980,13 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           <div className={`grid grid-cols-1 gap-4 ${isCloudRuntime ? "lg:grid-cols-2" : "lg:grid-cols-3"}`}>
             <div
               className={`rounded-lg border p-4 transition-colors flex flex-col justify-between ${
-                isDragging ? "border-teal-400 bg-teal-500/10" : "border-white/10 bg-[#0b0d11]"
+                isDragging ? "border-prism bg-prism/10" : "border-white/10 bg-[#08090a]"
               }`}
             >
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-2">
-                    <Upload className="w-4 h-4 text-teal-400" />
+                    <Upload className="w-4 h-4 text-prism" />
                     Bulk Import .bin Replays
                   </h2>
                   <span className="text-[11px] font-mono text-slate-500">50 MB / file</span>
@@ -998,7 +998,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       aria-label="Upload region override"
                       value={uploadRegion}
                       onChange={(e) => setUploadRegion(e.target.value as "auto" | ReplayRegion)}
-                      className="w-full rounded border border-white/10 bg-[#12161d] px-2 py-1.5 text-slate-200"
+                      className="w-full rounded border border-white/10 bg-[#101214] px-2 py-1.5 text-slate-200"
                     >
                       <option value="auto">Auto-detect</option>
                       <option value="garena">Garena</option>
@@ -1012,7 +1012,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       value={uploadScrimId}
                       onChange={(e) => setUploadScrimId(e.target.value)}
                       disabled={scrims.length === 0}
-                      className="w-full rounded border border-white/10 bg-[#12161d] px-2 py-1.5 text-slate-200 disabled:opacity-50"
+                      className="w-full rounded border border-white/10 bg-[#101214] px-2 py-1.5 text-slate-200 disabled:opacity-50"
                     >
                       <option value="">{scrims.length === 0 ? "No scrims yet" : "No scrim"}</option>
                       {scrims.map((s) => (
@@ -1030,7 +1030,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       aria-label="Team tag for imports"
                       value={uploadTeamTag}
                       onChange={(e) => setUploadTeamTag(e.target.value)}
-                      className="w-full rounded border border-white/10 bg-[#12161d] px-2 py-1.5 text-slate-200"
+                      className="w-full rounded border border-white/10 bg-[#101214] px-2 py-1.5 text-slate-200"
                     />
                   </label>
                 </div>
@@ -1064,7 +1064,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                     type="button"
                     disabled={busyAction === "upload" || busyAction === "local-dir"}
                     onClick={() => fileInputRef.current?.click()}
-                    className="py-2.5 sm:py-2 px-2.5 rounded bg-teal-500 text-slate-950 font-semibold text-xs hover:bg-teal-400 disabled:opacity-50"
+                    className="py-2.5 sm:py-2 px-2.5 rounded bg-prism text-slate-950 font-semibold text-xs hover:bg-prism disabled:opacity-50"
                   >
                     {busyAction === "upload" && uploadProgress
                       ? `Uploading ${uploadProgress.done}/${uploadProgress.total}...`
@@ -1074,7 +1074,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                     type="button"
                     disabled={busyAction === "upload" || busyAction === "local-dir"}
                     onClick={() => folderInputRef.current?.click()}
-                    className="py-2.5 sm:py-2 px-2.5 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 font-semibold text-xs hover:bg-teal-500/25 disabled:opacity-50"
+                    className="py-2.5 sm:py-2 px-2.5 rounded border border-prism/40 bg-prism/15 text-prism-hi font-semibold text-xs hover:bg-prism/25 disabled:opacity-50"
                   >
                     Select Folder (.bin)
                   </button>
@@ -1087,13 +1087,13 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                     aria-label="Local folder path for bulk .bin import"
                     value={localBulkDir}
                     onChange={(e) => setLocalBulkDir(e.target.value)}
-                    className="flex-1 min-w-0 rounded border border-white/10 bg-[#12161d] px-2 py-1 font-mono text-[11px] text-slate-200"
+                    className="flex-1 min-w-0 rounded border border-white/10 bg-[#101214] px-2 py-1 font-mono text-[11px] text-slate-200"
                   />
                   <button
                     type="button"
                     disabled={busyAction === "upload" || busyAction === "local-dir" || !localBulkDir.trim()}
                     onClick={handleLocalDirBulkImport}
-                    className="px-2.5 py-1 rounded border border-white/10 bg-[#12161d] text-slate-200 text-[11px] font-medium hover:border-teal-500/60 disabled:opacity-40 shrink-0"
+                    className="px-2.5 py-1 rounded border border-white/10 bg-[#101214] text-slate-200 text-[11px] font-medium hover:border-prism/60 disabled:opacity-40 shrink-0"
                   >
                     {busyAction === "local-dir" ? "Importing..." : "Bulk Import"}
                   </button>
@@ -1103,11 +1103,11 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             </div>
 
             {!isCloudRuntime && (
-            <div className="rounded-lg border border-white/10 bg-[#0b0d11] p-4 flex flex-col justify-between">
+            <div className="rounded-lg border border-white/10 bg-[#08090a] p-4 flex flex-col justify-between">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-2">
-                    <Smartphone className="w-4 h-4 text-teal-400" />
+                    <Smartphone className="w-4 h-4 text-prism" />
                     Android ADB Pull (Read-Only)
                   </h2>
                   <span className="text-[11px] font-mono text-slate-400">
@@ -1125,7 +1125,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                     aria-label="CODM Android package"
                     value={selectedPackage}
                     onChange={(e) => setSelectedPackage(e.target.value as SupportedCodmPackage)}
-                    className="w-full rounded border border-white/10 bg-[#12161d] px-2 py-1 font-mono text-xs text-slate-200"
+                    className="w-full rounded border border-white/10 bg-[#101214] px-2 py-1 font-mono text-xs text-slate-200"
                   >
                     {SUPPORTED_CODM_PACKAGES.map((pkg) => (
                       <option key={pkg} value={pkg}>
@@ -1140,7 +1140,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   type="button"
                   disabled={busyAction === "adb"}
                   onClick={handleAdbSync}
-                  className="w-full py-2 px-3 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 font-medium text-xs hover:bg-teal-500/25 disabled:opacity-50"
+                  className="w-full py-2 px-3 rounded border border-prism/40 bg-prism/15 text-prism-hi font-medium text-xs hover:bg-prism/25 disabled:opacity-50"
                 >
                   {busyAction === "adb" ? "Pulling Custom Replays..." : "Pull Custom Scrims (Read-Only)"}
                 </button>
@@ -1151,7 +1151,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             {isCloudRuntime ? (
               <BinImportGuide />
             ) : (
-            <div className="rounded-lg border border-white/10 bg-[#0b0d11] p-4 flex flex-col justify-between">
+            <div className="rounded-lg border border-white/10 bg-[#08090a] p-4 flex flex-col justify-between">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-2">
@@ -1171,14 +1171,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   aria-label="Google Drive folder URL or ID"
                   value={driveFolderInput}
                   onChange={(e) => setDriveFolderInput(e.target.value)}
-                  className="w-full rounded border border-white/10 bg-[#12161d] px-2 py-1 font-mono text-[11px] text-slate-200"
+                  className="w-full rounded border border-white/10 bg-[#101214] px-2 py-1 font-mono text-[11px] text-slate-200"
                 />
                 {driveStatus?.folderUrl && (
                   <a
                     href={driveStatus.folderUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-teal-400 hover:text-teal-300"
+                    className="inline-flex items-center gap-1 text-xs text-prism hover:text-prism-soft"
                   >
                     Open Drive Folder
                     <ExternalLink className="w-3 h-3" />
@@ -1200,7 +1200,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                     type="button"
                     disabled={busyAction === "drive" || busyAction === "drive-sync"}
                     onClick={handleRemoteDriveSync}
-                    className="py-1.5 px-2 rounded border border-white/10 bg-[#12161d] text-slate-200 font-medium text-xs hover:border-amber-400/60 disabled:opacity-50"
+                    className="py-1.5 px-2 rounded border border-white/10 bg-[#101214] text-slate-200 font-medium text-xs hover:border-amber-400/60 disabled:opacity-50"
                   >
                     {busyAction === "drive-sync" ? "Syncing..." : "Sync Live Drive"}
                   </button>
@@ -1209,7 +1209,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   <button
                     type="button"
                     onClick={handleExportBundle}
-                    className="flex-1 inline-flex items-center justify-center gap-1 py-1 rounded border border-white/10 bg-[#12161d] text-slate-300 hover:text-white"
+                    className="flex-1 inline-flex items-center justify-center gap-1 py-1 rounded border border-white/10 bg-[#101214] text-slate-300 hover:text-white"
                   >
                     <Download className="w-3 h-3" />
                     Export JSON
@@ -1217,7 +1217,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   <button
                     type="button"
                     onClick={() => bundleInputRef.current?.click()}
-                    className="flex-1 inline-flex items-center justify-center gap-1 py-1 rounded border border-white/10 bg-[#12161d] text-slate-300 hover:text-white"
+                    className="flex-1 inline-flex items-center justify-center gap-1 py-1 rounded border border-white/10 bg-[#101214] text-slate-300 hover:text-white"
                   >
                     <Upload className="w-3 h-3" />
                     Restore JSON
@@ -1241,7 +1241,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-4 rounded-lg border border-white/10 bg-[#12161d] p-4 flex items-center justify-between">
+        <div className="lg:col-span-4 rounded-lg border border-white/10 bg-[#101214] p-4 flex items-center justify-between">
           {initialLoading ? (
             <>
               <div className="space-y-2">
@@ -1262,7 +1262,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 </div>
               </div>
               <div className="text-right font-mono tabular-nums">
-                <div className="text-lg font-semibold font-mono tabular-nums text-teal-400">{summaryStats.winRate.toFixed(1)}% Win Rate</div>
+                <div className="text-lg font-semibold font-mono tabular-nums text-prism">{summaryStats.winRate.toFixed(1)}% Win Rate</div>
                 <div className="text-xs text-slate-400">
                   {summaryStats.wins}W – {summaryStats.losses}L
                 </div>
@@ -1271,10 +1271,10 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           )}
         </div>
 
-        <div className="lg:col-span-8 rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5">
+        <div className="lg:col-span-8 rounded-lg border border-white/10 bg-[#101214] p-4 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-medium text-slate-200">
-              <FolderOpen className="w-4 h-4 text-teal-400" />
+              <FolderOpen className="w-4 h-4 text-prism" />
               Scrim Sessions
             </div>
             <form onSubmit={handleCreateScrim} className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -1283,14 +1283,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 placeholder="Scrim title"
                 value={newScrimName}
                 onChange={(e) => setNewScrimName(e.target.value)}
-                className="rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1 text-slate-200 w-32"
+                className="rounded border border-white/10 bg-[#08090a] px-2.5 py-1 text-slate-200 w-32"
               />
               <input
                 type="text"
                 placeholder="Opponent"
                 value={newScrimOpponent}
                 onChange={(e) => setNewScrimOpponent(e.target.value)}
-                className="rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1 text-slate-200 w-24"
+                className="rounded border border-white/10 bg-[#08090a] px-2.5 py-1 text-slate-200 w-24"
               />
               <input
                 type="text"
@@ -1298,14 +1298,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 aria-label="Scrim team tag"
                 value={newScrimTeamTag}
                 onChange={(e) => setNewScrimTeamTag(e.target.value)}
-                className="rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1 text-slate-200 w-20"
+                className="rounded border border-white/10 bg-[#08090a] px-2.5 py-1 text-slate-200 w-20"
               />
               <button
                 type="submit"
                 disabled={busyAction === "scrim" || !newScrimName.trim()}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-teal-500/60 disabled:opacity-40"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-white/10 bg-[#08090a] text-slate-200 hover:border-prism/60 disabled:opacity-40"
               >
-                <Plus className="w-3.5 h-3.5 text-teal-400" />
+                <Plus className="w-3.5 h-3.5 text-prism" />
                 Add
               </button>
             </form>
@@ -1318,7 +1318,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               className={`px-2.5 py-1 rounded border ${
                 draftFilters.scrimId === ""
                   ? "bg-white/10 border-white/25 text-white font-medium"
-                  : "bg-[#0b0d11] border-white/10 text-slate-400 hover:text-slate-200"
+                  : "bg-[#08090a] border-white/10 text-slate-400 hover:text-slate-200"
               }`}
             >
               All Scrims
@@ -1328,8 +1328,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 key={s.id}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border ${
                   draftFilters.scrimId === s.id
-                    ? "bg-teal-500/15 border-teal-500/50 text-teal-200"
-                    : "bg-[#0b0d11] border-white/10 text-slate-300"
+                    ? "bg-prism/15 border-prism/50 text-prism-hi"
+                    : "bg-[#08090a] border-white/10 text-slate-300"
                 }`}
               >
                 <button
@@ -1355,7 +1355,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       onClick={() => openEditScrim(s)}
                       aria-label={`Edit scrim ${s.name}`}
                       title="Edit scrim session"
-                      className="text-slate-500 hover:text-teal-300"
+                      className="text-slate-500 hover:text-prism-soft"
                     >
                       <Pencil className="w-3 h-3" />
                     </button>
@@ -1384,7 +1384,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         </div>
       </div>
 
-      <div className="rounded-lg border border-white/10 bg-[#12161d] overflow-hidden">
+      <div className="rounded-lg border border-white/10 bg-[#101214] overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-2.5">
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <div className="flex items-center gap-1.5">
@@ -1392,7 +1392,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 aria-label="Filter matches by team"
                 value={draftFilters.teamTag}
                 onChange={(e) => setDraftFilters((prev) => ({ ...prev, teamTag: e.target.value }))}
-                className="rounded border border-white/10 bg-[#0b0d11] px-2 py-1 text-slate-200"
+                className="rounded border border-white/10 bg-[#08090a] px-2 py-1 text-slate-200"
               >
                 <option value="">All Teams</option>
                 {(rosters ?? []).length > 0 && (
@@ -1417,13 +1417,13 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               <button
                 type="button"
                 onClick={() => setRosterModalOpen(true)}
-                className="px-2 py-1 rounded border border-teal-500/35 bg-teal-500/10 text-teal-200 hover:bg-teal-500/20 text-[11px] font-medium whitespace-nowrap"
+                className="px-2 py-1 rounded border border-prism/35 bg-prism/10 text-prism-hi hover:bg-prism/20 text-[11px] font-medium whitespace-nowrap"
                 title="Set your IGN and combine teammates/subs into a roster"
               >
                 {perspective.playerId || rosters.length > 0 ? "Team / IGN" : "+ Set My IGN"}
               </button>
             </div>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 font-medium">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-prism/40 bg-prism/15 text-prism-hi font-medium">
               Custom Competitive Scrims
             </div>
             <div className="flex items-center gap-1">
@@ -1442,7 +1442,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   className={`px-2.5 py-1 rounded border transition-colors ${
                     draftFilters.mode === m
                       ? "bg-white/10 border-white/25 text-white font-medium"
-                      : "bg-[#0b0d11] border-white/10 text-slate-400 hover:text-slate-200"
+                      : "bg-[#08090a] border-white/10 text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   {label}
@@ -1452,14 +1452,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#7a8296] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[#6c7382] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={tableSearch}
                 onChange={(e) => setTableSearch(e.target.value)}
                 placeholder="Search map, player, scrim..."
                 aria-label="Search matches"
-                className="w-48 pl-7 pr-2.5 py-1 rounded border border-white/10 bg-[#0b0d11] text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-teal-400/60"
+                className="w-48 pl-7 pr-2.5 py-1 rounded border border-white/10 bg-[#08090a] text-xs text-[#f4f5f7] placeholder-[#6c7382] focus:outline-none focus:border-prism/60"
               />
             </div>
             {!initialLoading && isRefreshing && <UpdatingBadge />}
@@ -1472,7 +1472,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+                className="px-2 py-1 rounded border border-white/10 bg-[#08090a] text-slate-300 hover:text-white"
               >
                 Reset
               </button>
@@ -1482,8 +1482,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               onClick={handleApplyFilters}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded font-semibold transition-colors ${
                 isFiltersDirty
-                  ? "bg-teal-500 text-slate-950 hover:bg-teal-400"
-                  : "border border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+                  ? "bg-prism text-prism-ink hover:bg-prism-soft"
+                  : "border border-white/10 bg-[#08090a] text-slate-300 hover:text-white"
               }`}
             >
               Apply Filters
@@ -1493,7 +1493,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
 
         {/* Mobile card list (< 640px) */}
         <div className={`sm:hidden divide-y divide-white/[0.06] ${!initialLoading && isRefreshing ? "opacity-60" : ""}`}>
-          <div className="px-3 py-2 flex items-center justify-between gap-2 bg-[#0b0d11]/70 text-xs">
+          <div className="px-3 py-2 flex items-center justify-between gap-2 bg-[#08090a]/70 text-xs">
             <select
               aria-label="Sort matches on mobile"
               value={tableSort.key}
@@ -1503,7 +1503,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   dir: prev.dir,
                 }))
               }
-              className="rounded border border-white/10 bg-[#12161d] px-2 py-1 text-[11px] text-[#eef0f5]"
+              className="rounded border border-white/10 bg-[#101214] px-2 py-1 text-[11px] text-[#f4f5f7]"
             >
               <option value="date">Sort: Date</option>
               <option value="map">Sort: Map</option>
@@ -1516,7 +1516,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               onClick={() =>
                 setTableSort((prev) => ({ ...prev, dir: prev.dir === "desc" ? "asc" : "desc" }))
               }
-              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#12161d] text-[11px] text-[#a3a9b8]"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#101214] text-[11px] text-[#a0a6b2]"
             >
               {tableSort.dir === "desc" ? <ArrowDown className="w-3 h-3" /> : <ArrowUp className="w-3 h-3" />}
               {tableSort.dir === "desc" ? "Desc" : "Asc"}
@@ -1558,22 +1558,22 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-medium text-sm text-[#eef0f5]">{resolvedMapName}</span>
-                        <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 font-mono text-[10px] text-[#a3a9b8]">
+                        <span className="font-medium text-sm text-[#f4f5f7]">{resolvedMapName}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 font-mono text-[10px] text-[#a0a6b2]">
                           {r.region}
                         </span>
                       </div>
-                      <div className="text-[11px] text-[#a3a9b8] mt-0.5 font-mono tabular-nums">
+                      <div className="text-[11px] text-[#a0a6b2] mt-0.5 font-mono tabular-nums">
                         {formatModeLabel(r.mode)} · {formatDurationCompact(r.durationMs)} · {playedLabel}
                       </div>
-                      <div className="text-[11px] text-[#7a8296] mt-0.5">
+                      <div className="text-[11px] text-[#6c7382] mt-0.5">
                         {r.killsCount} kills{scrimName ? ` · Scrim: ${scrimName}` : ""}
                       </div>
                     </div>
                     <span
                       className={`shrink-0 inline-flex items-center px-2 py-0.5 rounded font-mono text-[11px] font-semibold tabular-nums ${
                         won
-                          ? "bg-teal-500/15 text-teal-300"
+                          ? "bg-prism/15 text-prism-soft"
                           : lost
                             ? "bg-rose-500/15 text-rose-300"
                             : "bg-white/10 text-slate-300"
@@ -1586,7 +1586,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenReplay(r.id)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded bg-teal-500 text-slate-950 font-semibold text-xs hover:bg-teal-400"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded bg-prism text-slate-950 font-semibold text-xs hover:bg-prism"
                     >
                       <Play className="w-3.5 h-3.5" />
                       Watch
@@ -1595,7 +1595,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenAnalysis(r.id)}
-                        className="px-3 py-2 rounded border border-white/10 bg-[#0b0d11] text-slate-200 text-xs"
+                        className="px-3 py-2 rounded border border-white/10 bg-[#08090a] text-slate-200 text-xs"
                         aria-label={`Analyze ${resolvedMapName}`}
                       >
                         <BarChart2 className="w-3.5 h-3.5" />
@@ -1606,7 +1606,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                         <button
                           type="button"
                           onClick={() => openEditMatch(r)}
-                          className="px-3 py-2 rounded border border-white/10 bg-[#0b0d11] text-slate-300"
+                          className="px-3 py-2 rounded border border-white/10 bg-[#08090a] text-slate-300"
                           aria-label={`Edit match ${resolvedMapName}`}
                         >
                           <Pencil className="w-3.5 h-3.5" />
@@ -1614,7 +1614,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                         <button
                           type="button"
                           onClick={() => void handleDeleteReplayConfirm(r)}
-                          className="px-3 py-2 rounded border border-white/10 bg-[#0b0d11] text-slate-400 hover:text-rose-400"
+                          className="px-3 py-2 rounded border border-white/10 bg-[#08090a] text-slate-400 hover:text-rose-400"
                           aria-label={`Delete replay ${r.filename}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1631,7 +1631,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         {/* Tablet & Desktop table (>= 640px) */}
         <div className={`hidden sm:block overflow-x-auto transition-opacity ${!initialLoading && isRefreshing ? "opacity-60" : ""}`}>
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-white/10 bg-[#0b0d11] text-slate-400">
+            <thead className="border-b border-white/10 bg-[#08090a] text-slate-400">
               <tr>
                 <SortableHeader
                   label="Map & Replay"
@@ -1669,8 +1669,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   onSort={(k) => setTableSort((prev) => toggleSort(prev, k, "asc"))}
                   align="left"
                 />
-                <th className="px-4 py-2.5 font-medium text-[#a3a9b8]">Scrim</th>
-                <th className="px-4 py-2.5 text-right font-medium text-[#a3a9b8]">Actions</th>
+                <th className="px-4 py-2.5 font-medium text-[#a0a6b2]">Scrim</th>
+                <th className="px-4 py-2.5 text-right font-medium text-[#a0a6b2]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
@@ -1707,7 +1707,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       <td className="px-4 py-3" title={r.filename}>
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-slate-100">{resolvedMapName}</span>
-                          <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 font-mono text-[10px] text-[#a3a9b8]">
+                          <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 font-mono text-[10px] text-[#a0a6b2]">
                             {r.region}
                           </span>
                         </div>
@@ -1715,7 +1715,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                           Custom Room · {r.killsCount} kills
                         </div>
                       </td>
-                      <td className="px-3 py-3 font-mono tabular-nums text-[11px] text-[#a3a9b8] whitespace-nowrap">
+                      <td className="px-3 py-3 font-mono tabular-nums text-[11px] text-[#a0a6b2] whitespace-nowrap">
                         {playedLabel}
                       </td>
                       <td className="px-4 py-3 text-slate-300">{formatModeLabel(r.mode)}</td>
@@ -1723,7 +1723,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                         <span
                           className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-semibold ${
                             won
-                              ? "bg-teal-500/15 text-teal-300"
+                              ? "bg-prism/15 text-prism-soft"
                               : lost
                                 ? "bg-rose-500/15 text-rose-300"
                                 : "bg-white/10 text-slate-300"
@@ -1752,7 +1752,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                                 return refreshAll();
                               })
                             }
-                            className="rounded border border-white/10 bg-[#0b0d11] px-2 py-1 text-xs text-slate-300 disabled:opacity-50"
+                            className="rounded border border-white/10 bg-[#08090a] px-2 py-1 text-xs text-slate-300 disabled:opacity-50"
                           >
                             <option value="">{scrims.length === 0 ? "No scrims yet" : "No scrim"}</option>
                             {scrims.map((s) => (
@@ -1762,7 +1762,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                             ))}
                           </select>
                         ) : (
-                          <span className="text-xs text-[#7a8296]">
+                          <span className="text-xs text-[#6c7382]">
                             {scrims.find((s) => s.id === r.scrimId)?.name ?? "—"}
                           </span>
                         )}
@@ -1772,7 +1772,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                           <button
                             type="button"
                             onClick={() => onOpenReplay(r.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-teal-500 text-slate-950 font-semibold text-xs hover:bg-teal-400"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-prism text-slate-950 font-semibold text-xs hover:bg-prism"
                           >
                             <Play className="w-3 h-3" />
                             Watch
@@ -1781,7 +1781,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                             <button
                               type="button"
                               onClick={() => onOpenAnalysis(r.id)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white text-xs"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#08090a] text-slate-300 hover:text-white text-xs"
                               title="Match Analysis & Debrief"
                             >
                               <BarChart2 className="w-3.5 h-3.5" />
@@ -1794,7 +1794,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                                 onClick={() => openEditMatch(r)}
                                 aria-label={`Edit match ${r.filename}`}
                                 title="Edit match metadata"
-                                className="p-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-400 hover:text-teal-300"
+                                className="p-1.5 rounded border border-white/10 bg-[#08090a] text-slate-400 hover:text-prism-soft"
                               >
                                 <Pencil className="w-3.5 h-3.5" />
                               </button>
@@ -1803,7 +1803,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                                 onClick={() => void handleDeleteReplayConfirm(r)}
                                 aria-label={`Delete replay ${r.filename}`}
                                 title="Delete match"
-                                className="p-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-500 hover:text-rose-400"
+                                className="p-1.5 rounded border border-white/10 bg-[#08090a] text-slate-500 hover:text-rose-400"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -1831,52 +1831,52 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         >
           <form
             onSubmit={handleSaveScrimEdit}
-            className="w-full max-w-md rounded-xl border border-white/10 bg-[#13171f] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-xl border border-white/10 bg-[#101214] p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[#eef0f5]">Edit scrim session</h2>
-              <button type="button" onClick={() => setEditingScrim(null)} className="text-[#7a8296] hover:text-[#eef0f5]">
+              <h2 className="text-sm font-semibold text-[#f4f5f7]">Edit scrim session</h2>
+              <button type="button" onClick={() => setEditingScrim(null)} className="text-[#6c7382] hover:text-[#f4f5f7]">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="space-y-2.5 text-xs">
               <label className="block space-y-1">
-                <span className="text-[#a3a9b8]">Scrim title</span>
+                <span className="text-[#a0a6b2]">Scrim title</span>
                 <input
                   type="text"
                   required
                   value={scrimDraft.name}
                   onChange={(e) => setScrimDraft((d) => ({ ...d, name: e.target.value }))}
-                  className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                  className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
                 />
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label className="block space-y-1">
-                  <span className="text-[#a3a9b8]">Opponent</span>
+                  <span className="text-[#a0a6b2]">Opponent</span>
                   <input
                     type="text"
                     value={scrimDraft.opponent}
                     onChange={(e) => setScrimDraft((d) => ({ ...d, opponent: e.target.value }))}
-                    className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                    className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-[#a3a9b8]">Team tag</span>
+                  <span className="text-[#a0a6b2]">Team tag</span>
                   <input
                     type="text"
                     value={scrimDraft.teamTag}
                     onChange={(e) => setScrimDraft((d) => ({ ...d, teamTag: e.target.value }))}
-                    className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                    className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
                   />
                 </label>
               </div>
               <label className="block space-y-1">
-                <span className="text-[#a3a9b8]">Notes</span>
+                <span className="text-[#a0a6b2]">Notes</span>
                 <textarea
                   rows={3}
                   value={scrimDraft.notes}
                   onChange={(e) => setScrimDraft((d) => ({ ...d, notes: e.target.value }))}
-                  className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                  className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
                 />
               </label>
             </div>
@@ -1884,14 +1884,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingScrim(null)}
-                className="px-3 py-1.5 rounded border border-white/10 text-[#a3a9b8] hover:text-[#eef0f5]"
+                className="px-3 py-1.5 rounded border border-white/10 text-[#a0a6b2] hover:text-[#f4f5f7]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingEdit || !scrimDraft.name.trim()}
-                className="px-3.5 py-1.5 rounded bg-[#eef0f5] text-[#0b0d11] font-semibold disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded bg-[#f4f5f7] text-[#08090a] font-semibold disabled:opacity-50"
               >
                 {savingEdit ? "Saving..." : "Save changes"}
               </button>
@@ -1911,21 +1911,21 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         >
           <form
             onSubmit={handleSaveMatchEdit}
-            className="w-full max-w-md rounded-xl border border-white/10 bg-[#13171f] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-xl border border-white/10 bg-[#101214] p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[#eef0f5]">Edit match metadata</h2>
-              <button type="button" onClick={() => setEditingMatch(null)} className="text-[#7a8296] hover:text-[#eef0f5]">
+              <h2 className="text-sm font-semibold text-[#f4f5f7]">Edit match metadata</h2>
+              <button type="button" onClick={() => setEditingMatch(null)} className="text-[#6c7382] hover:text-[#f4f5f7]">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="space-y-2.5 text-xs">
               <label className="block space-y-1">
-                <span className="text-[#a3a9b8]">Scrim session</span>
+                <span className="text-[#a0a6b2]">Scrim session</span>
                 <select
                   value={matchDraft.scrimId}
                   onChange={(e) => setMatchDraft((d) => ({ ...d, scrimId: e.target.value }))}
-                  className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                  className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
                 >
                   <option value="">No scrim</option>
                   {scrims.map((s) => (
@@ -1937,34 +1937,34 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label className="block space-y-1">
-                  <span className="text-[#a3a9b8]">Map display label</span>
+                  <span className="text-[#a0a6b2]">Map display label</span>
                   <input
                     type="text"
                     value={matchDraft.mapName}
                     onChange={(e) => setMatchDraft((d) => ({ ...d, mapName: e.target.value }))}
-                    className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                    className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-[#a3a9b8]">Team tag</span>
+                  <span className="text-[#a0a6b2]">Team tag</span>
                   <input
                     type="text"
                     value={matchDraft.teamTag}
                     onChange={(e) => setMatchDraft((d) => ({ ...d, teamTag: e.target.value }))}
-                    className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                    className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
                   />
                 </label>
               </div>
               <label className="block space-y-1">
-                <span className="text-[#a3a9b8]">Match notes</span>
+                <span className="text-[#a0a6b2]">Match notes</span>
                 <textarea
                   rows={3}
                   value={matchDraft.notes}
                   onChange={(e) => setMatchDraft((d) => ({ ...d, notes: e.target.value }))}
-                  className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                  className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
                 />
               </label>
-              <p className="text-[11px] text-[#7a8296]">
+              <p className="text-[11px] text-[#6c7382]">
                 Scores, kills, and parsed replay stats stay read-only to preserve stat integrity.
               </p>
             </div>
@@ -1972,14 +1972,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingMatch(null)}
-                className="px-3 py-1.5 rounded border border-white/10 text-[#a3a9b8] hover:text-[#eef0f5]"
+                className="px-3 py-1.5 rounded border border-white/10 text-[#a0a6b2] hover:text-[#f4f5f7]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingEdit}
-                className="px-3.5 py-1.5 rounded bg-[#eef0f5] text-[#0b0d11] font-semibold disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded bg-[#f4f5f7] text-[#08090a] font-semibold disabled:opacity-50"
               >
                 {savingEdit ? "Saving..." : "Save changes"}
               </button>

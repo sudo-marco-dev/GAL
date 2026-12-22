@@ -40,13 +40,13 @@ export const SelectedPlayerCard: React.FC<SelectedPlayerCardProps> = ({
   return (
     <div
       data-testid="selected-player-broadcast-card"
-      className="pointer-events-auto w-[265px] sm:w-[295px] rounded-lg border border-white/15 bg-[#10151e]/95 backdrop-blur-md shadow-2xl overflow-hidden text-xs"
+      className="pointer-events-auto w-[265px] sm:w-[295px] prism-ticks rounded-[8px] border border-white/15 bg-surface/95 backdrop-blur-md shadow-2xl overflow-hidden text-xs"
     >
       {/* Top Banner Strip: Slot #, IGN, Kills + Follow Toggle */}
       <div
         className={`flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-white/10 ${
           isUs
-            ? "bg-[#142023]"
+            ? "bg-[#151910]"
             : "bg-[#22161a]"
         }`}
       >
@@ -54,7 +54,7 @@ export const SelectedPlayerCard: React.FC<SelectedPlayerCardProps> = ({
           <span
             className={`inline-flex items-center justify-center w-5 h-5 rounded text-[11px] font-mono font-bold shrink-0 ${
               isUs
-                ? "bg-teal-400 text-slate-950"
+                ? "bg-prism text-prism-ink"
                 : "bg-rose-400 text-slate-950"
             }`}
           >
@@ -116,7 +116,7 @@ export const SelectedPlayerCard: React.FC<SelectedPlayerCardProps> = ({
             {mode === "hardpoint" ? (
               <span className="text-slate-300 tabular-nums">
                 <span className="text-slate-500 mr-1">TIME</span>
-                <span className="text-teal-300 font-semibold">{snap.hillTimeSec}s</span>
+                <span className="text-prism-soft font-semibold">{snap.hillTimeSec}s</span>
               </span>
             ) : (
               <span className="text-slate-300 tabular-nums">
@@ -152,7 +152,7 @@ export const SelectedPlayerCard: React.FC<SelectedPlayerCardProps> = ({
                   op.state === "active"
                     ? "text-amber-300"
                     : isUs
-                      ? "text-teal-300"
+                      ? "text-prism-soft"
                       : "text-rose-300"
                 }`}
               />
@@ -185,7 +185,7 @@ export const SelectedPlayerCard: React.FC<SelectedPlayerCardProps> = ({
                   ? "border-amber-400 bg-amber-400/20 text-amber-200"
                   : op.state === "ready"
                     ? "border-emerald-400/80 bg-emerald-500/20 text-emerald-200"
-                    : "border-white/15 bg-[#0b0d11] text-slate-300"
+                    : "border-white/15 bg-[#08090a] text-slate-300"
               }`}
             >
               <span className="text-[9px] font-mono font-bold leading-none">
@@ -223,10 +223,10 @@ export const SelectedPlayerCard: React.FC<SelectedPlayerCardProps> = ({
                     st.state === "active"
                       ? "border-amber-400 bg-amber-400/20 text-amber-200"
                       : st.state === "ready"
-                        ? "border-teal-400/80 bg-teal-500/20 text-teal-200"
+                        ? "border-prism/80 bg-prism/20 text-prism-hi"
                         : st.state === "used"
-                          ? "border-white/10 bg-[#0b0d11] text-slate-500 opacity-55"
-                          : "border-white/10 bg-[#0b0d11] text-slate-400"
+                          ? "border-white/10 bg-[#08090a] text-slate-500 opacity-55"
+                          : "border-white/10 bg-[#08090a] text-slate-400"
                   }`}
                 >
                   <ScorestreakIcon itemId={st.itemId} className="w-3.5 h-3.5" />
@@ -237,7 +237,7 @@ export const SelectedPlayerCard: React.FC<SelectedPlayerCardProps> = ({
               ) : (
                 <div
                   key={`empty-${idx}`}
-                  className="flex flex-col items-center justify-center w-8 py-1 rounded border border-white/5 bg-[#0b0d11]/60 text-[8px] font-mono text-slate-600"
+                  className="flex flex-col items-center justify-center w-8 py-1 rounded border border-white/5 bg-[#08090a]/60 text-[8px] font-mono text-slate-600"
                 >
                   —
                 </div>

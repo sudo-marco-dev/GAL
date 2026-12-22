@@ -169,11 +169,11 @@ export const DevelopmentPage: React.FC = () => {
       )}
 
       {/* 1. Personal Objectives Rolling 5-Map Tracker */}
-      <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-4">
+      <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 className="text-base font-semibold text-slate-100 flex items-center gap-2">
-              <Target className="w-4 h-4 text-teal-400" />
+              <Target className="w-4 h-4 text-prism" />
               Personal Objectives (Rolling 5-Map Tracker)
             </h1>
             <p className="text-xs text-slate-400">
@@ -189,7 +189,7 @@ export const DevelopmentPage: React.FC = () => {
             placeholder="Objective title (e.g. Stay tradeable)"
             value={objTitle}
             onChange={(e) => setObjTitle(e.target.value)}
-            className="md:col-span-2 rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
+            className="md:col-span-2 rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200"
           />
           <select
             aria-label="Objective metric"
@@ -204,7 +204,7 @@ export const DevelopmentPage: React.FC = () => {
                 setScopeMode(def.scopeMode);
               }
             }}
-            className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+            className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
           >
             {Object.entries(METRIC_LABELS).map(([k, label]) => (
               <option key={k} value={k}>
@@ -217,7 +217,7 @@ export const DevelopmentPage: React.FC = () => {
               aria-label="Comparator"
               value={comparator}
               onChange={(e) => setComparator(e.target.value as "lte" | "gte")}
-              className="w-16 rounded border border-white/[0.08] bg-[#0b0d11] px-1.5 py-1.5 text-slate-200 font-mono"
+              className="w-16 rounded border border-white/[0.08] bg-[#08090a] px-1.5 py-1.5 text-slate-200 font-mono"
             >
               <option value="lte">&lt;=</option>
               <option value="gte">&gt;=</option>
@@ -228,14 +228,14 @@ export const DevelopmentPage: React.FC = () => {
               aria-label="Target value"
               value={targetValue}
               onChange={(e) => setTargetValue(e.target.value)}
-              className="flex-1 rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200 font-mono"
+              className="flex-1 rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200 font-mono"
             />
           </div>
           <select
             aria-label="Scope mode"
             value={scopeMode}
             onChange={(e) => setScopeMode(e.target.value as typeof scopeMode)}
-            className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+            className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
           >
             <option value="all">All Modes</option>
             <option value="hardpoint">Hardpoint</option>
@@ -245,7 +245,7 @@ export const DevelopmentPage: React.FC = () => {
           <button
             type="submit"
             disabled={submittingObj || !objTitle.trim()}
-            className="inline-flex items-center justify-center gap-1 rounded bg-teal-500 text-slate-950 font-semibold px-3 py-1.5 hover:bg-teal-400 disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1 rounded bg-prism text-slate-950 font-semibold px-3 py-1.5 hover:bg-prism disabled:opacity-50"
           >
             <Plus className="w-3.5 h-3.5" />
             {submittingObj ? "Adding..." : "Add Goal"}
@@ -266,12 +266,12 @@ export const DevelopmentPage: React.FC = () => {
             objectives.map((obj) => (
               <div
                 key={obj.id}
-                className="rounded border border-white/[0.08] bg-[#171c25] p-3 space-y-2 text-xs"
+                className="rounded border border-white/[0.08] bg-[#171a1f] p-3 space-y-2 text-xs"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="font-semibold text-slate-100 flex items-center gap-1.5">
-                      <CheckCircle2 className={`w-3.5 h-3.5 ${obj.active ? "text-teal-400" : "text-slate-500"}`} />
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${obj.active ? "text-prism" : "text-slate-500"}`} />
                       {obj.title}
                     </div>
                     <div className="text-[11px] font-mono text-slate-400 mt-0.5">
@@ -286,7 +286,7 @@ export const DevelopmentPage: React.FC = () => {
                         await updateObjective(obj.id, { active: !obj.active });
                         await loadAll();
                       }}
-                      className="px-2 py-0.5 rounded border border-white/[0.08] bg-[#0b0d11] text-[10px] text-slate-300"
+                      className="px-2 py-0.5 rounded border border-white/[0.08] bg-[#08090a] text-[10px] text-slate-300"
                     >
                       {obj.active ? "Pause" : "Resume"}
                     </button>
@@ -341,7 +341,7 @@ export const DevelopmentPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <form
           onSubmit={handleSaveMental}
-          className="lg:col-span-5 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 text-xs"
+          className="lg:col-span-5 rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 text-xs"
         >
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
@@ -353,13 +353,13 @@ export const DevelopmentPage: React.FC = () => {
               aria-label="Check-in date"
               value={loggedDate}
               onChange={(e) => setLoggedDate(e.target.value)}
-              className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200 font-mono"
+              className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200 font-mono"
             />
           </div>
 
           {(
             [
-              { label: "Energy", val: energy, set: setEnergy, accent: "text-teal-300" },
+              { label: "Energy", val: energy, set: setEnergy, accent: "text-prism-soft" },
               { label: "Sleep Quality", val: sleep, set: setSleep, accent: "text-emerald-300" },
               { label: "Stress (1=Calm, 10=Tilted)", val: stress, set: setStress, accent: "text-rose-300" },
               { label: "Mood / Focus", val: mood, set: setMood, accent: "text-amber-300" },
@@ -376,7 +376,7 @@ export const DevelopmentPage: React.FC = () => {
                 max={10}
                 value={slider.val}
                 onChange={(e) => slider.set(Number(e.target.value))}
-                className="w-full accent-teal-400"
+                className="w-full accent-prism"
               />
             </div>
           ))}
@@ -386,7 +386,7 @@ export const DevelopmentPage: React.FC = () => {
             placeholder="Quick note (warmup, tilt trigger, focus cue)..."
             value={mentalNotes}
             onChange={(e) => setMentalNotes(e.target.value)}
-            className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
+            className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200"
           />
 
           <button
@@ -398,14 +398,14 @@ export const DevelopmentPage: React.FC = () => {
           </button>
         </form>
 
-        <div className={`lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 text-xs transition-opacity ${!initialLoading && isRefreshing ? "opacity-60" : ""}`}>
+        <div className={`lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 text-xs transition-opacity ${!initialLoading && isRefreshing ? "opacity-60" : ""}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
               <Activity className="w-4 h-4 text-emerald-400" />
               7-Day Rolling Readiness &times; Match Rating
             </h2>
             {mental?.correlationR !== null && mental?.correlationR !== undefined && (
-              <span className="px-2 py-0.5 rounded bg-teal-500/15 border border-teal-500/40 font-mono text-teal-300">
+              <span className="px-2 py-0.5 rounded bg-prism/15 border border-prism/40 font-mono text-prism-soft">
                 Pearson r = {mental.correlationR.toFixed(2)}
               </span>
             )}
@@ -424,23 +424,23 @@ export const DevelopmentPage: React.FC = () => {
             </div>
           ) : mental?.rolling7d ? (
             <div className="grid grid-cols-5 gap-2 font-mono tabular-nums">
-              <div className="rounded bg-[#171c25] border border-white/[0.08] p-2">
+              <div className="rounded bg-[#171a1f] border border-white/[0.08] p-2">
                 <div className="text-[10px] text-slate-400">Readiness</div>
-                <div className="text-base font-bold text-teal-300">{mental.rolling7d.avgReadiness}</div>
+                <div className="text-base font-bold text-prism-soft">{mental.rolling7d.avgReadiness}</div>
               </div>
-              <div className="rounded bg-[#171c25] border border-white/[0.08] p-2">
+              <div className="rounded bg-[#171a1f] border border-white/[0.08] p-2">
                 <div className="text-[10px] text-slate-400">Energy</div>
                 <div className="text-base font-bold text-slate-100">{mental.rolling7d.avgEnergy}</div>
               </div>
-              <div className="rounded bg-[#171c25] border border-white/[0.08] p-2">
+              <div className="rounded bg-[#171a1f] border border-white/[0.08] p-2">
                 <div className="text-[10px] text-slate-400">Sleep</div>
                 <div className="text-base font-bold text-emerald-300">{mental.rolling7d.avgSleep}</div>
               </div>
-              <div className="rounded bg-[#171c25] border border-white/[0.08] p-2">
+              <div className="rounded bg-[#171a1f] border border-white/[0.08] p-2">
                 <div className="text-[10px] text-slate-400">Stress</div>
                 <div className="text-base font-bold text-rose-300">{mental.rolling7d.avgStress}</div>
               </div>
-              <div className="rounded bg-[#171c25] border border-white/[0.08] p-2">
+              <div className="rounded bg-[#171a1f] border border-white/[0.08] p-2">
                 <div className="text-[10px] text-slate-400">Mood</div>
                 <div className="text-base font-bold text-amber-300">{mental.rolling7d.avgMood}</div>
               </div>
@@ -454,11 +454,11 @@ export const DevelopmentPage: React.FC = () => {
               {pairedSeries.map((row) => (
                 <div
                   key={row.loggedDate}
-                  className="flex items-center justify-between rounded border border-white/[0.08] bg-[#171c25] px-3 py-1.5 font-mono tabular-nums"
+                  className="flex items-center justify-between rounded border border-white/[0.08] bg-[#171a1f] px-3 py-1.5 font-mono tabular-nums"
                 >
                   <span className="text-slate-300">{row.loggedDate}</span>
                   <div className="flex items-center gap-3">
-                    <span className="text-teal-300">Readiness {row.readiness.toFixed(1)}</span>
+                    <span className="text-prism-soft">Readiness {row.readiness.toFixed(1)}</span>
                     <span className="text-slate-400">
                       (E{row.energy}/S{row.sleep}/St{row.stress}/M{row.mood})
                     </span>
@@ -478,7 +478,7 @@ export const DevelopmentPage: React.FC = () => {
               {mental!.logs.slice(0, 7).map((l) => (
                 <span
                   key={l.id}
-                  className="inline-flex items-center gap-1.5 rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-0.5 text-[11px] font-mono text-slate-300"
+                  className="inline-flex items-center gap-1.5 rounded border border-white/[0.08] bg-[#08090a] px-2 py-0.5 text-[11px] font-mono text-slate-300"
                 >
                   {l.loggedDate}
                   <button

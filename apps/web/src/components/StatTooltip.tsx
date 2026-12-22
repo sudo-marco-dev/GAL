@@ -27,12 +27,12 @@ export const StatTooltip: React.FC<StatTooltipProps> = ({ label, tip, className 
     title={tip}
     tabIndex={0}
     aria-label={`${label}: ${tip}`}
-    className={`group relative inline-flex items-center cursor-help border-b border-dotted border-white/25 hover:border-teal-400/60 transition-colors ${className}`}
+    className={`group relative inline-flex items-center cursor-help border-b border-dotted border-white/25 hover:border-prism/60 transition-colors ${className}`}
   >
     {label}
     <span
       role="tooltip"
-      className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 w-52 rounded-md border border-white/15 bg-[#0e1116] px-2.5 py-1.5 text-[11px] font-sans font-normal normal-case leading-snug text-[#eef0f5] shadow-xl text-left whitespace-normal"
+      className="pointer-events-none opacity-0 translate-y-1 scale-[0.97] group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-100 transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.2,0,0,1)] absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 w-52 rounded-[6px] border border-white/15 bg-raised px-2.5 py-1.5 text-[11px] font-sans font-normal normal-case leading-snug text-bone shadow-2xl text-left whitespace-normal"
     >
       {tip}
     </span>

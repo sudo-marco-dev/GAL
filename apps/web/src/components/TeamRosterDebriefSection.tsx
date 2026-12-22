@@ -50,13 +50,13 @@ export const TeamSideSwitcher: React.FC<TeamSideSwitcherProps> = ({
   const oppLabel = focusSide === "us" ? opponentTeamLabel : focusTeamLabel;
 
   return (
-    <div className="flex flex-wrap items-center gap-1 rounded-md border border-white/[0.08] bg-[#0b0d11] p-1 text-[11px] max-w-full no-print">
+    <div className="flex flex-wrap items-center gap-1 rounded-md border border-white/[0.08] bg-[#08090a] p-1 text-[11px] max-w-full no-print">
       <button
         type="button"
         onClick={() => onChangeSide("us")}
         className={`px-2.5 py-1 rounded transition-colors ${
           focusSide === "us"
-            ? "bg-teal-500/20 border border-teal-500/50 text-teal-200 font-semibold"
+            ? "bg-prism/20 border border-prism/50 text-prism-hi font-semibold"
             : "text-slate-400 hover:text-slate-200"
         }`}
       >
@@ -92,10 +92,10 @@ export interface TeamBriefOverviewPanelProps {
 
 export const TeamBriefOverviewPanel: React.FC<TeamBriefOverviewPanelProps> = ({ teamBrief }) => {
   return (
-    <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-4 print-section">
+    <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-4 print-section">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-3">
         <div>
-          <div className="text-[11px] font-mono text-teal-400">
+          <div className="text-[11px] font-mono text-prism">
             Whole-Team Coaching Summary · {teamBrief.focusTeamLabel} vs {teamBrief.opponentTeamLabel}
           </div>
           <h2 className="text-sm font-semibold text-slate-100 mt-0.5">{teamBrief.verdictTitle}</h2>
@@ -107,13 +107,13 @@ export const TeamBriefOverviewPanel: React.FC<TeamBriefOverviewPanelProps> = ({ 
 
       {/* 4 Comparison Pillars: Gunfights/Spacing · Rotations · Utility · Map/Objectives */}
       <div className="grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
-        <div className="rounded border border-white/[0.08] bg-[#0b0d11] p-3 space-y-1.5 print-card">
+        <div className="rounded border border-white/[0.08] bg-[#08090a] p-3 space-y-1.5 print-card">
           <div className="flex items-center justify-between text-[11px] font-mono uppercase text-slate-400">
             <span className="flex items-center gap-1.5 text-slate-200">
-              <Target className="w-3.5 h-3.5 text-teal-400" />
+              <Target className="w-3.5 h-3.5 text-prism" />
               Teamfight &amp; Spacing
             </span>
-            <span className="text-teal-300 font-semibold">{teamBrief.teamKd.toFixed(2)} K/D</span>
+            <span className="text-prism-soft font-semibold">{teamBrief.teamKd.toFixed(2)} K/D</span>
           </div>
           <div className="text-[11px] font-mono text-slate-300 tabular-nums space-y-0.5">
             <div className="flex justify-between">
@@ -133,7 +133,7 @@ export const TeamBriefOverviewPanel: React.FC<TeamBriefOverviewPanelProps> = ({ 
           </div>
         </div>
 
-        <div className="rounded border border-white/[0.08] bg-[#0b0d11] p-3 space-y-1.5 print-card">
+        <div className="rounded border border-white/[0.08] bg-[#08090a] p-3 space-y-1.5 print-card">
           <div className="flex items-center justify-between text-[11px] font-mono uppercase text-slate-400">
             <span className="flex items-center gap-1.5 text-slate-200">
               <Compass className="w-3.5 h-3.5 text-amber-400" />
@@ -142,7 +142,7 @@ export const TeamBriefOverviewPanel: React.FC<TeamBriefOverviewPanelProps> = ({ 
             <span
               className={`font-semibold ${
                 (teamBrief.rotFasterPct ?? 50) >= 55
-                  ? "text-teal-300"
+                  ? "text-prism-soft"
                   : (teamBrief.rotLatePct ?? 0) >= 30
                     ? "text-rose-300"
                     : "text-amber-300"
@@ -179,7 +179,7 @@ export const TeamBriefOverviewPanel: React.FC<TeamBriefOverviewPanelProps> = ({ 
           )}
         </div>
 
-        <div className="rounded border border-white/[0.08] bg-[#0b0d11] p-3 space-y-1.5 print-card">
+        <div className="rounded border border-white/[0.08] bg-[#08090a] p-3 space-y-1.5 print-card">
           <div className="flex items-center justify-between text-[11px] font-mono uppercase text-slate-400">
             <span className="flex items-center gap-1.5 text-slate-200">
               <Flame className="w-3.5 h-3.5 text-orange-400" />
@@ -188,7 +188,7 @@ export const TeamBriefOverviewPanel: React.FC<TeamBriefOverviewPanelProps> = ({ 
             <span
               className={`font-semibold ${
                 teamBrief.utilityPressurePct >= 52
-                  ? "text-teal-300"
+                  ? "text-prism-soft"
                   : teamBrief.utilityVoidPct >= 42
                     ? "text-rose-300"
                     : "text-amber-300"
@@ -217,7 +217,7 @@ export const TeamBriefOverviewPanel: React.FC<TeamBriefOverviewPanelProps> = ({ 
           </div>
         </div>
 
-        <div className="rounded border border-white/[0.08] bg-[#0b0d11] p-3 space-y-1.5 print-card">
+        <div className="rounded border border-white/[0.08] bg-[#08090a] p-3 space-y-1.5 print-card">
           <div className="flex items-center justify-between text-[11px] font-mono uppercase text-slate-400">
             <span className="flex items-center gap-1.5 text-slate-200">
               <Shield className="w-3.5 h-3.5 text-sky-400" />
@@ -237,7 +237,7 @@ export const TeamBriefOverviewPanel: React.FC<TeamBriefOverviewPanelProps> = ({ 
             {teamBrief.spawnFavorPct !== null && (
               <div className="flex justify-between">
                 <span className="text-slate-400">HP Spawn Favor</span>
-                <span className={teamBrief.spawnFavorPct >= 50 ? "text-teal-300" : "text-amber-300"}>
+                <span className={teamBrief.spawnFavorPct >= 50 ? "text-prism-soft" : "text-amber-300"}>
                   {teamBrief.spawnFavorPct}%
                 </span>
               </div>
@@ -266,13 +266,13 @@ export const TeamBriefOverviewPanel: React.FC<TeamBriefOverviewPanelProps> = ({ 
       {(teamBrief.rotationVerdict || teamBrief.utilityVerdict) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 print:grid-cols-2 gap-2.5 text-xs">
           {teamBrief.rotationVerdict && (
-            <div className="rounded border border-white/[0.06] bg-[#0b0d11]/80 px-3 py-2 text-slate-300">
+            <div className="rounded border border-white/[0.06] bg-[#08090a]/80 px-3 py-2 text-slate-300">
               <span className="font-mono text-[10px] uppercase text-amber-300 mr-2">Rotations</span>
               {teamBrief.rotationVerdict}
             </div>
           )}
           {teamBrief.utilityVerdict && (
-            <div className="rounded border border-white/[0.06] bg-[#0b0d11]/80 px-3 py-2 text-slate-300">
+            <div className="rounded border border-white/[0.06] bg-[#08090a]/80 px-3 py-2 text-slate-300">
               <span className="font-mono text-[10px] uppercase text-orange-300 mr-2">Utility</span>
               {teamBrief.utilityVerdict}
             </div>
@@ -284,13 +284,13 @@ export const TeamBriefOverviewPanel: React.FC<TeamBriefOverviewPanelProps> = ({ 
       {(teamBrief.standoutPlayer || teamBrief.needsImprovementPlayer) && (
         <div className="grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-3 text-xs">
           {teamBrief.standoutPlayer && (
-            <div className="rounded border border-teal-500/35 bg-teal-500/[0.08] p-3 space-y-1 print-card">
+            <div className="rounded border border-prism/35 bg-prism/[0.08] p-3 space-y-1 print-card">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase text-teal-300 font-semibold">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase text-prism-soft font-semibold">
                   <Award className="w-3.5 h-3.5" />
                   Standout Performer · {teamBrief.standoutPlayer.roleTag}
                 </span>
-                <span className="font-mono text-[11px] font-bold text-teal-200">
+                <span className="font-mono text-[11px] font-bold text-prism-hi">
                   {teamBrief.standoutPlayer.metric}
                 </span>
               </div>
@@ -320,8 +320,8 @@ export const TeamBriefOverviewPanel: React.FC<TeamBriefOverviewPanelProps> = ({ 
       {/* Team Strengths vs Leaks */}
       {(teamBrief.teamStrengths.length > 0 || teamBrief.teamLeaks.length > 0) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 print:grid-cols-2 gap-3 text-xs">
-          <div className="rounded border border-teal-500/20 bg-[#0b0d11] p-3 space-y-1.5 print-card">
-            <div className="text-[11px] font-mono uppercase text-teal-300 flex items-center gap-1.5 font-semibold">
+          <div className="rounded border border-prism/20 bg-[#08090a] p-3 space-y-1.5 print-card">
+            <div className="text-[11px] font-mono uppercase text-prism-soft flex items-center gap-1.5 font-semibold">
               <CheckCircle2 className="w-3.5 h-3.5" />
               Team Strengths ({teamBrief.teamStrengths.length})
             </div>
@@ -336,7 +336,7 @@ export const TeamBriefOverviewPanel: React.FC<TeamBriefOverviewPanelProps> = ({ 
               ))
             )}
           </div>
-          <div className="rounded border border-rose-500/20 bg-[#0b0d11] p-3 space-y-1.5 print-card">
+          <div className="rounded border border-rose-500/20 bg-[#08090a] p-3 space-y-1.5 print-card">
             <div className="text-[11px] font-mono uppercase text-rose-300 flex items-center gap-1.5 font-semibold">
               <AlertTriangle className="w-3.5 h-3.5" />
               Team Leaks to Fix ({teamBrief.teamLeaks.length})
@@ -374,13 +374,13 @@ const FeedbackRow: React.FC<{
     <div
       className={`rounded border px-2.5 py-1.5 text-[11px] ${
         tone === "pro"
-          ? "border-teal-500/20 bg-teal-500/[0.04]"
+          ? "border-prism/20 bg-prism/[0.04]"
           : "border-amber-500/25 bg-amber-500/[0.04]"
       }`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className={`font-medium ${tone === "pro" ? "text-teal-200" : "text-amber-200"}`}>
+          <div className={`font-medium ${tone === "pro" ? "text-prism-hi" : "text-amber-200"}`}>
             {tone === "pro" ? "+" : "!"} {item.title}
           </div>
           <div className="text-slate-400 mt-0.5 leading-snug">{item.detail}</div>
@@ -395,7 +395,7 @@ const FeedbackRow: React.FC<{
             <button
               type="button"
               onClick={() => onWatchClip(item.clip!.replayId, item.clip!.tMs)}
-              className="no-print inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-500/20 border border-teal-500/40 text-teal-200 hover:bg-teal-500/30 font-mono text-[10px]"
+              className="no-print inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-prism/20 border border-prism/40 text-prism-hi hover:bg-prism/30 font-mono text-[10px]"
               title={`Jump to ${item.clip.mapName} ${item.clip.timeLabel}`}
             >
               <Play className="w-2.5 h-2.5 fill-current" />
@@ -419,10 +419,10 @@ export const RosterDebriefGrid: React.FC<RosterDebriefGridProps> = ({
   if (cards.length === 0) return null;
 
   return (
-    <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-section">
+    <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 print-section">
       <div className="flex flex-wrap items-center justify-between gap-2 [break-after:avoid]">
         <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-          <Users className="w-4 h-4 text-teal-400" />
+          <Users className="w-4 h-4 text-prism" />
           Full Roster Individual Debriefs — Pros, Cons, What Worked &amp; Focus Next
           {teamLabel ? ` (${teamLabel} · ${cards.length})` : ` (${cards.length})`}
         </h2>
@@ -441,12 +441,12 @@ export const RosterDebriefGrid: React.FC<RosterDebriefGridProps> = ({
               key={pc.playerId}
               className={`rounded-lg border p-3.5 space-y-3 print-card ${
                 isHighlighted
-                  ? "border-teal-400/60 bg-[#0d141a]"
+                  ? "border-prism/60 bg-[#0d141a]"
                   : pc.isStandout
-                    ? "border-teal-500/35 bg-[#0b0d11]"
+                    ? "border-prism/35 bg-[#08090a]"
                     : pc.needsFocus
-                      ? "border-amber-500/35 bg-[#0b0d11]"
-                      : "border-white/[0.08] bg-[#0b0d11]"
+                      ? "border-amber-500/35 bg-[#08090a]"
+                      : "border-white/[0.08] bg-[#08090a]"
               }`}
             >
               {/* Card Header */}
@@ -458,7 +458,7 @@ export const RosterDebriefGrid: React.FC<RosterDebriefGridProps> = ({
                       {pc.roleTag}
                     </span>
                     {pc.isStandout && (
-                      <span className="px-1.5 py-0.5 rounded bg-teal-500/20 border border-teal-500/40 text-[10px] font-mono font-semibold text-teal-200">
+                      <span className="px-1.5 py-0.5 rounded bg-prism/20 border border-prism/40 text-[10px] font-mono font-semibold text-prism-hi">
                         STANDOUT
                       </span>
                     )}
@@ -480,7 +480,7 @@ export const RosterDebriefGrid: React.FC<RosterDebriefGridProps> = ({
                   <div
                     className={`text-base font-bold ${
                       pc.rating >= 1.12
-                        ? "text-teal-300"
+                        ? "text-prism-soft"
                         : pc.rating < 0.9
                           ? "text-rose-300"
                           : "text-slate-100"
@@ -490,7 +490,7 @@ export const RosterDebriefGrid: React.FC<RosterDebriefGridProps> = ({
                   </div>
                   <div className="text-[11px] text-slate-300">
                     {pc.kills}/{pc.deaths}/{pc.assists}{" "}
-                    <span className={pc.kd >= 1 ? "text-teal-300" : "text-amber-300"}>
+                    <span className={pc.kd >= 1 ? "text-prism-soft" : "text-amber-300"}>
                       ({pc.kd.toFixed(2)})
                     </span>
                   </div>
@@ -499,35 +499,35 @@ export const RosterDebriefGrid: React.FC<RosterDebriefGridProps> = ({
 
               {/* Telemetry Strip */}
               <div className="grid grid-cols-3 sm:grid-cols-6 print:grid-cols-3 gap-1.5 text-[10px] font-mono tabular-nums">
-                <div className="rounded bg-[#12161d] px-2 py-1 border border-white/[0.05]">
+                <div className="rounded bg-[#101214] px-2 py-1 border border-white/[0.05]">
                   <div className="text-slate-500">DMG/MAP</div>
                   <div className="text-slate-200 font-semibold">{pc.dmgPerMap}</div>
                 </div>
-                <div className="rounded bg-[#12161d] px-2 py-1 border border-white/[0.05]">
+                <div className="rounded bg-[#101214] px-2 py-1 border border-white/[0.05]">
                   <div className="text-slate-500">TRADES</div>
                   <div className="text-emerald-300 font-semibold">
                     {pc.trades} ({pc.deathsTradedPct ?? 0}%)
                   </div>
                 </div>
-                <div className="rounded bg-[#12161d] px-2 py-1 border border-white/[0.05]">
+                <div className="rounded bg-[#101214] px-2 py-1 border border-white/[0.05]">
                   <div className="text-slate-500">ISOLATED</div>
                   <div className={pc.untradedIsolatedPct >= 45 ? "text-rose-300 font-semibold" : "text-slate-200 font-semibold"}>
                     {pc.untradedIsolatedPct}%
                   </div>
                 </div>
-                <div className="rounded bg-[#12161d] px-2 py-1 border border-white/[0.05]">
+                <div className="rounded bg-[#101214] px-2 py-1 border border-white/[0.05]">
                   <div className="text-slate-500">UTIL EFF</div>
                   <div className="text-slate-200 font-semibold">
                     {pc.utilityPressurePct !== null ? `${pc.utilityPressurePct}%` : "—"} ({pc.utilityThrows})
                   </div>
                 </div>
-                <div className="rounded bg-[#12161d] px-2 py-1 border border-white/[0.05]">
+                <div className="rounded bg-[#101214] px-2 py-1 border border-white/[0.05]">
                   <div className="text-slate-500">{pc.rotTotal > 0 ? "ROT LATE" : "FB / FD"}</div>
                   <div className="text-slate-200 font-semibold">
                     {pc.rotTotal > 0 ? `${pc.rotLatePct ?? 0}%` : `${pc.firstBloods} / ${pc.firstDeaths}`}
                   </div>
                 </div>
-                <div className="rounded bg-[#12161d] px-2 py-1 border border-white/[0.05]">
+                <div className="rounded bg-[#101214] px-2 py-1 border border-white/[0.05]">
                   <div className="text-slate-500">SPRINT / NG</div>
                   <div className="text-slate-200 font-semibold">
                     {pc.caughtSprintingPct}% / {pc.noGunDeaths}
@@ -565,7 +565,7 @@ export const RosterDebriefGrid: React.FC<RosterDebriefGridProps> = ({
               {/* Pros & What Worked vs Cons & Focus Next */}
               <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-1 gap-2.5">
                 <div className="space-y-1.5">
-                  <div className="text-[10px] font-mono uppercase text-teal-400 font-semibold">
+                  <div className="text-[10px] font-mono uppercase text-prism font-semibold">
                     Pros &amp; What Worked
                   </div>
                   {(isExpanded ? pc.pros : pc.pros.slice(0, 2)).map((item, idx) => (
@@ -589,7 +589,7 @@ export const RosterDebriefGrid: React.FC<RosterDebriefGridProps> = ({
                   onClick={() =>
                     setExpandedIds((prev) => ({ ...prev, [pc.playerId]: !prev[pc.playerId] }))
                   }
-                  className="no-print inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-teal-300"
+                  className="no-print inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-prism-soft"
                 >
                   {isExpanded ? (
                     <>

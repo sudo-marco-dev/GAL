@@ -728,7 +728,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
 
     return (
       <div className="space-y-4" aria-busy="true" aria-label="Loading replay telemetry">
-        <div className="flex items-center justify-between rounded-lg border border-white/10 bg-[#12161d] px-4 py-3">
+        <div className="flex items-center justify-between rounded-lg border border-white/10 bg-[#101214] px-4 py-3">
           <div className="flex items-center gap-3">
             <SkeletonBlock className="h-7 w-20" />
             <div className="space-y-1.5">
@@ -740,25 +740,25 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
         </div>
 
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-          <div className="xl:col-span-8 rounded-lg border border-white/10 bg-[#12161d] p-6 min-h-[420px] flex items-center justify-center">
-            <div className="w-full max-w-sm rounded-xl border border-white/10 bg-[#0b0d11] p-5 space-y-3 shadow-xl">
+          <div className="xl:col-span-8 rounded-lg border border-white/10 bg-[#101214] p-6 min-h-[420px] flex items-center justify-center">
+            <div className="w-full max-w-sm rounded-xl border border-white/10 bg-[#08090a] p-5 space-y-3 shadow-xl">
               <div className="flex items-center gap-2.5 text-sm font-semibold text-slate-100">
-                <Loader2 className="w-4 h-4 text-teal-400 animate-spin" />
+                <Loader2 className="w-4 h-4 text-prism animate-spin" />
                 Loading Replay Telemetry
               </div>
               <div className="space-y-2 text-xs">
                 {stageRows.map((st) => (
                   <div
                     key={st.key}
-                    className="flex items-center justify-between rounded border border-white/5 bg-[#12161d] px-3 py-2"
+                    className="flex items-center justify-between rounded border border-white/5 bg-[#101214] px-3 py-2"
                   >
                     <span className={st.status === "done" ? "text-slate-200" : "text-slate-400"}>
                       {st.label}
                     </span>
                     {st.status === "done" ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-prism shrink-0" />
                     ) : st.status === "loading" ? (
-                      <Loader2 className="w-3.5 h-3.5 text-teal-400 animate-spin shrink-0" />
+                      <Loader2 className="w-3.5 h-3.5 text-prism animate-spin shrink-0" />
                     ) : (
                       <span className="text-[10px] font-mono text-slate-500">Queued</span>
                     )}
@@ -768,7 +768,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
             </div>
           </div>
 
-          <div className="xl:col-span-4 rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-3">
+          <div className="xl:col-span-4 rounded-lg border border-white/10 bg-[#101214] p-4 space-y-3">
             <div className="grid grid-cols-5 gap-1">
               <SkeletonBlock className="h-7 w-full" />
               <SkeletonBlock className="h-7 w-full" />
@@ -794,7 +794,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
           <button
             type="button"
             onClick={onBackToLibrary}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-white/10 bg-[#12161d] text-slate-200 text-xs"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-white/10 bg-[#101214] text-slate-200 text-xs"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Back to Matches
@@ -829,13 +829,13 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
         }}
       />
       {/* Quiet Top Bar + [2D Replay | Match Analysis] Toggle */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#12161d] px-4 py-2.5">
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#101214] px-4 py-2.5">
         <div className="flex items-center gap-3">
           {onBackToLibrary && (
             <button
               type="button"
               onClick={onBackToLibrary}
-              className="no-print inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-white/10 bg-[#0b0d11] text-xs text-slate-300 hover:text-white"
+              className="no-print inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-white/10 bg-[#08090a] text-xs text-slate-300 hover:text-white"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Matches
@@ -854,16 +854,16 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   RANKED
                 </span>
               ) : replay.meta.roomType === "custom" ? (
-                <span className="px-1.5 py-0.5 rounded bg-teal-500/15 border border-teal-500/30 font-mono text-[10px] uppercase text-teal-300">
+                <span className="px-1.5 py-0.5 rounded bg-prism/15 border border-prism/30 font-mono text-[10px] uppercase text-prism-soft">
                   CUSTOM ROOM
                 </span>
               ) : null}
               <span className="font-mono text-xs tabular-nums text-slate-400">
-                <span className="text-teal-400 font-semibold">{replay.meta.finalScore[usTeam]}</span>–
+                <span className="text-prism font-semibold">{replay.meta.finalScore[usTeam]}</span>–
                 <span className="text-rose-400 font-semibold">{replay.meta.finalScore[oppTeam]}</span>
               </span>
               {povs.length > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-teal-500/15 text-[10px] font-mono text-teal-300">
+                <span className="px-1.5 py-0.5 rounded bg-prism/15 text-[10px] font-mono text-prism-soft">
                   {povs.length + 1} POVs
                 </span>
               )}
@@ -889,7 +889,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   onSelectReplay(e.target.value);
                 }
               }}
-              className="no-print rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1.5 text-xs text-slate-200 w-full sm:w-auto sm:max-w-[270px]"
+              className="no-print rounded border border-white/10 bg-[#08090a] px-2.5 py-1.5 text-xs text-slate-200 w-full sm:w-auto sm:max-w-[270px]"
               title="Switch directly to another match"
             >
               {switcherReplays.map((r) => {
@@ -918,7 +918,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
           {analyticsLoading && <UpdatingBadge label="Hydrating analytics..." />}
           {busyGhost && <UpdatingBadge label="Loading ghost..." />}
           {/* Segmented View Toggle */}
-          <div className="flex flex-wrap items-center rounded-md border border-white/10 bg-[#0b0d11] p-0.5 text-xs">
+          <div className="flex flex-wrap items-center rounded-md border border-white/10 bg-[#08090a] p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setViewMode("replay")}
@@ -928,7 +928,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              <Play className="w-3 h-3 text-teal-400" />
+              <Play className="w-3 h-3 text-prism" />
               2D Replay
             </button>
             <button
@@ -952,7 +952,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 aria-label="Ghost comparison match"
                 value={ghostReplayId}
                 onChange={(e) => handleSelectGhost(e.target.value)}
-                className="rounded border border-white/10 bg-[#0b0d11] px-2 py-1 text-slate-200 max-w-[180px]"
+                className="rounded border border-white/10 bg-[#08090a] px-2 py-1 text-slate-200 max-w-[180px]"
               >
                 <option value="">Ghost: None</option>
                 {libraryReplays
@@ -973,14 +973,14 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               onClick={() => setInspectorOpen((o) => !o)}
               className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                 inspectorOpen
-                  ? "border-teal-500/60 bg-teal-500/15 text-teal-200"
-                  : "border-white/10 bg-[#0b0d11] text-slate-200 hover:border-white/25"
+                  ? "border-prism/60 bg-prism/15 text-prism-hi"
+                  : "border-white/10 bg-[#08090a] text-slate-200 hover:border-white/25"
               }`}
             >
               {inspectorOpen ? (
-                <PanelRightClose className="w-3.5 h-3.5 text-teal-400" />
+                <PanelRightClose className="w-3.5 h-3.5 text-prism" />
               ) : (
-                <PanelRightOpen className="w-3.5 h-3.5 text-teal-400" />
+                <PanelRightOpen className="w-3.5 h-3.5 text-prism" />
               )}
               Inspector
             </button>
@@ -1005,7 +1005,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
 
       {/* + POV Merge Drawer */}
       {showMergeModal && (
-        <div className="rounded-lg border border-teal-500/40 bg-[#12161d] p-4 space-y-3 text-xs">
+        <div className="rounded-lg border border-prism/40 bg-[#101214] p-4 space-y-3 text-xs">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-slate-100">Merge Secondary POV Recording</h3>
             <button type="button" onClick={() => setShowMergeModal(false)} className="text-slate-400 hover:text-white">
@@ -1018,7 +1018,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 aria-label="Select library replay to merge"
                 value={mergeSecondaryId}
                 onChange={(e) => setMergeSecondaryId(e.target.value)}
-                className="flex-1 rounded border border-white/10 bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+                className="flex-1 rounded border border-white/10 bg-[#08090a] px-2 py-1.5 text-slate-200"
               >
                 <option value="">Pick existing library replay...</option>
                 {libraryReplays.map((r) => (
@@ -1031,13 +1031,13 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 type="button"
                 disabled={busyMerge || !mergeSecondaryId}
                 onClick={handleMergeById}
-                className="px-3 py-1.5 rounded bg-teal-500 text-slate-950 font-semibold disabled:opacity-50"
+                className="px-3 py-1.5 rounded bg-prism text-slate-950 font-semibold disabled:opacity-50"
               >
                 Merge
               </button>
             </div>
-            <label className="flex items-center justify-center gap-2 rounded border border-dashed border-white/15 bg-[#0b0d11] px-3 py-1.5 cursor-pointer hover:border-teal-500/50">
-              <Upload className="w-3.5 h-3.5 text-teal-400" />
+            <label className="flex items-center justify-center gap-2 rounded border border-dashed border-white/15 bg-[#08090a] px-3 py-1.5 cursor-pointer hover:border-prism/50">
+              <Upload className="w-3.5 h-3.5 text-prism" />
               <span className="text-slate-300">Or upload teammate .bin</span>
               <input
                 type="file"
@@ -1124,17 +1124,17 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
 
             {/* Collapsible GSN Map Control Strip */}
             {analytics?.mapControl?.hasAxis && (
-              <div className="mt-2 rounded-lg border border-white/10 bg-[#12161d] overflow-hidden text-xs">
+              <div className="mt-2 rounded-lg border border-white/10 bg-[#101214] overflow-hidden text-xs">
                 <button
                   type="button"
                   onClick={() => setMapControlOpen((o) => !o)}
                   className="w-full px-3.5 py-2 flex items-center justify-between hover:bg-white/[0.03] transition-colors"
                 >
                   <div className="flex items-center gap-3 font-mono">
-                    <span className="text-[11px] text-[#a3a9b8]">
+                    <span className="text-[11px] text-[#a0a6b2]">
                       {mapControlOpen ? "▼" : "▶"} Map Control
                     </span>
-                    <span className="text-teal-400 font-semibold tabular-nums">
+                    <span className="text-prism font-semibold tabular-nums">
                       Us {analytics.mapControl.teamSharePct[usTeam]}%
                     </span>
                     <span className="text-slate-500">vs</span>
@@ -1154,15 +1154,15 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                       const usAlive = usTeam === 0 ? th.team0AvgAlive : th.team1AvgAlive;
                       const oppAlive = usTeam === 0 ? th.team1AvgAlive : th.team0AvgAlive;
                       return (
-                        <div key={th.zone} className="rounded border border-white/10 bg-[#0b0d11] p-2.5 space-y-1 font-mono">
+                        <div key={th.zone} className="rounded border border-white/10 bg-[#08090a] p-2.5 space-y-1 font-mono">
                           <div className="flex justify-between text-[11px]">
                             <span className="text-slate-300 font-sans font-medium">{th.label}</span>
                             <span className="text-slate-400">
-                              <span className="text-teal-400">{usPct}%</span> / <span className="text-rose-400">{oppPct}%</span>
+                              <span className="text-prism">{usPct}%</span> / <span className="text-rose-400">{oppPct}%</span>
                             </span>
                           </div>
                           <div className="h-1.5 w-full rounded bg-slate-800 overflow-hidden flex">
-                            <div className="bg-teal-400" style={{ width: `${usPct}%` }} />
+                            <div className="bg-prism" style={{ width: `${usPct}%` }} />
                             <div className="bg-rose-400" style={{ width: `${oppPct}%` }} />
                           </div>
                           <div className="text-[10px] text-slate-500">
@@ -1181,10 +1181,10 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
           {inspectorOpen && (
             <aside
               data-testid="replay-inspector-drawer"
-              className="w-full rounded-lg border border-white/15 bg-[#12161d] overflow-hidden flex flex-col h-[clamp(480px,calc(100vh-205px),760px)] shadow-xl"
+              className="w-full rounded-lg border border-white/15 bg-[#101214] overflow-hidden flex flex-col h-[clamp(480px,calc(100vh-205px),760px)] shadow-xl"
             >
-              <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/10 bg-[#0b0d11]">
-                <span className="text-[11px] font-medium text-[#eef0f5]">
+              <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/10 bg-[#08090a]">
+                <span className="text-[11px] font-medium text-[#f4f5f7]">
                   Match Inspector
                 </span>
                 <button
@@ -1196,7 +1196,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className={`grid ${isDeveloper ? "grid-cols-6" : "grid-cols-5"} border-b border-white/10 bg-[#0b0d11] text-[11px] font-medium`}>
+              <div className={`grid ${isDeveloper ? "grid-cols-6" : "grid-cols-5"} border-b border-white/10 bg-[#08090a] text-[11px] font-medium`}>
               {(
                 [
                   ["players", "Players", Users],
@@ -1213,7 +1213,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   onClick={() => setActiveTab(tabId)}
                   className={`py-2.5 px-1 inline-flex items-center justify-center gap-1 border-b-2 transition-colors ${
                     activeTab === tabId
-                      ? "border-teal-400 text-white bg-[#12161d]"
+                      ? "border-prism text-white bg-[#101214]"
                       : "border-transparent text-slate-400 hover:text-slate-200"
                   }`}
                 >
@@ -1233,12 +1233,12 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                     return (
                       <div key={team} className="space-y-1.5">
                         <div className="flex items-center justify-between text-[11px] font-medium px-1">
-                          <span className={isUs ? "text-teal-400" : "text-rose-400"}>
+                          <span className={isUs ? "text-prism" : "text-rose-400"}>
                             {isUs ? "Us" : "Opponent"} ({replay.meta.finalScore[team]})
                           </span>
                           <span className="text-slate-500 font-mono">K / D / ADR</span>
                         </div>
-                        <div className="divide-y divide-white/5 rounded-md border border-white/10 bg-[#0b0d11]">
+                        <div className="divide-y divide-white/5 rounded-md border border-white/10 bg-[#08090a]">
                           {teamPlayers.map((p) => {
                             const gf = gunfightByPlayer.get(p.id);
                             const isFocused = followedPlayerId === p.id;
@@ -1259,7 +1259,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                                   <div className="flex items-center gap-1.5">
                                     <span
                                       className={`w-2 h-2 rounded-full shrink-0 ${
-                                        isUs ? "bg-teal-400" : "bg-rose-400"
+                                        isUs ? "bg-prism" : "bg-rose-400"
                                       }`}
                                     />
                                     <span className="font-medium text-slate-100 truncate">{p.ign}</span>
@@ -1301,7 +1301,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                                         </span>
                                       )}
                                       {p.profile?.minPingMs !== undefined && (
-                                        <span className="text-teal-300/90">{p.profile.minPingMs}ms</span>
+                                        <span className="text-prism-soft/90">{p.profile.minPingMs}ms</span>
                                       )}
                                       {p.movement && (
                                         <span className="text-slate-500">
@@ -1359,18 +1359,18 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                         key={`${ev.tMs}-${idx}`}
                         type="button"
                         onClick={() => setTimeMs(Math.max(0, ev.tMs - 800))}
-                        className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1.5 hover:border-teal-500/50 text-left space-y-1"
+                        className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-1.5 hover:border-prism/50 text-left space-y-1"
                       >
                         <div className="flex items-center justify-between gap-1.5 min-w-0">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
                               {formatClockMs(ev.tMs)}
                             </span>
-                            <span className={`truncate font-medium ${killer?.team === usTeam ? "text-teal-400" : "text-rose-400"}`}>
+                            <span className={`truncate font-medium ${killer?.team === usTeam ? "text-prism" : "text-rose-400"}`}>
                               {killer?.ign ?? "?"}
                             </span>
                             <span className="text-slate-500">›</span>
-                            <span className={`truncate font-medium ${victim?.team === usTeam ? "text-teal-400" : "text-rose-400"}`}>
+                            <span className={`truncate font-medium ${victim?.team === usTeam ? "text-prism" : "text-rose-400"}`}>
                               {victim?.ign ?? "?"}
                             </span>
                             {wName && <span className="text-[10px] font-mono text-slate-400 truncate">({wName})</span>}
@@ -1388,7 +1388,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                               </span>
                             )}
                             {gfLog.ttkMs !== null && (
-                              <span className="text-teal-300">{Math.round(gfLog.ttkMs)}ms</span>
+                              <span className="text-prism-soft">{Math.round(gfLog.ttkMs)}ms</span>
                             )}
                             {gfLog.distanceM !== null && (
                               <span>{gfLog.distanceM.toFixed(1)}m</span>
@@ -1409,10 +1409,10 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 <div className="space-y-2.5">
                   {analytics?.hardpoint && (
                     <div className="space-y-2">
-                      <div className="rounded border border-white/10 bg-[#0b0d11] p-2.5 flex justify-between font-mono tabular-nums text-[11px]">
+                      <div className="rounded border border-white/10 bg-[#08090a] p-2.5 flex justify-between font-mono tabular-nums text-[11px]">
                         <span>
                           Hill Time:{" "}
-                          <span className="text-teal-400">{Math.round(analytics.hardpoint.totalHillTimeMs[usTeam] / 1000)}s</span>
+                          <span className="text-prism">{Math.round(analytics.hardpoint.totalHillTimeMs[usTeam] / 1000)}s</span>
                           {" vs "}
                           <span className="text-rose-400">{Math.round(analytics.hardpoint.totalHillTimeMs[oppTeam] / 1000)}s</span>
                         </span>
@@ -1425,7 +1425,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                           key={rot.rotationIndex}
                           type="button"
                           onClick={() => setTimeMs(rot.unlockMs)}
-                          className="w-full text-left rounded border border-white/10 bg-[#0b0d11] p-2.5 hover:border-teal-500/50 space-y-1"
+                          className="w-full text-left rounded border border-white/10 bg-[#08090a] p-2.5 hover:border-prism/50 space-y-1"
                         >
                           <div className="flex justify-between font-mono">
                             <span className="font-semibold text-slate-100">
@@ -1435,7 +1435,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                           </div>
                           <div className="flex justify-between font-mono tabular-nums text-[11px] text-slate-400">
                             <span>
-                              Pts: <span className="text-teal-400">{rot.pointsScored[usTeam]}</span>–
+                              Pts: <span className="text-prism">{rot.pointsScored[usTeam]}</span>–
                               <span className="text-rose-400">{rot.pointsScored[oppTeam]}</span>
                             </span>
                             <span>
@@ -1452,13 +1452,13 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                         key={rnd.index}
                         type="button"
                         onClick={() => setTimeMs(rnd.startMs)}
-                        className="w-full text-left rounded border border-white/10 bg-[#0b0d11] p-2.5 hover:border-teal-500/50 space-y-1"
+                        className="w-full text-left rounded border border-white/10 bg-[#08090a] p-2.5 hover:border-prism/50 space-y-1"
                       >
                         <div className="flex justify-between font-mono">
                           <span className="font-semibold text-slate-100">
                             {rnd.label} · {rnd.outcome}
                           </span>
-                          <span className={rnd.winnerTeam === usTeam ? "text-teal-400" : "text-rose-400"}>
+                          <span className={rnd.winnerTeam === usTeam ? "text-prism" : "text-rose-400"}>
                             {rnd.winnerTeam !== undefined
                               ? rnd.winnerTeam === usTeam
                                 ? `Us (T${rnd.winnerTeam + 1}) Win`
@@ -1479,7 +1479,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                         key={rnd.index}
                         type="button"
                         onClick={() => setTimeMs(rnd.startMs)}
-                        className="w-full text-left rounded border border-white/10 bg-[#0b0d11] p-2.5 hover:border-teal-500/50 space-y-1"
+                        className="w-full text-left rounded border border-white/10 bg-[#08090a] p-2.5 hover:border-prism/50 space-y-1"
                       >
                         <div className="flex justify-between font-mono">
                           <span className="font-semibold text-slate-100">
@@ -1503,8 +1503,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                     <>
                       <div className="grid grid-cols-2 gap-2">
                         {utilityAnalysis.teams.map((t) => (
-                          <div key={t.team} className="rounded border border-white/10 bg-[#0b0d11] p-2 font-mono">
-                            <div className={`text-[11px] font-semibold ${t.team === usTeam ? "text-teal-400" : "text-rose-400"}`}>
+                          <div key={t.team} className="rounded border border-white/10 bg-[#08090a] p-2 font-mono">
+                            <div className={`text-[11px] font-semibold ${t.team === usTeam ? "text-prism" : "text-rose-400"}`}>
                               {t.team === usTeam ? "Us" : "Opponent"} · {t.pressurePct}% eff
                             </div>
                             <div className="text-[10px] text-slate-400 tabular-nums mt-0.5">
@@ -1515,7 +1515,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                       </div>
 
                       {utilityAnalysis.players.length > 0 && (
-                        <div className="rounded border border-white/10 bg-[#0b0d11] p-2 space-y-1.5">
+                        <div className="rounded border border-white/10 bg-[#08090a] p-2 space-y-1.5">
                           <div className="flex items-center justify-between text-[11px] font-semibold text-slate-200">
                             <span>Prop Summary (Util · Op · Streaks)</span>
                             <span className="font-mono text-[10px] text-slate-400">L+T+🛡 / Op / SS</span>
@@ -1529,7 +1529,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                               )
                               .map((ps) => (
                                 <div key={ps.playerId} className="flex items-center justify-between gap-2 text-slate-300">
-                                  <span className={`font-sans truncate ${ps.team === usTeam ? "text-teal-300" : "text-rose-300"}`}>
+                                  <span className={`font-sans truncate ${ps.team === usTeam ? "text-prism-soft" : "text-rose-300"}`}>
                                     {ps.ign}
                                   </span>
                                   <span className="shrink-0 text-slate-400">
@@ -1557,8 +1557,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                             onClick={() => setStuffFilter(f)}
                             className={`px-2 py-1 rounded border ${
                               stuffFilter === f
-                                ? "border-teal-500/50 bg-teal-500/15 text-teal-200"
-                                : "border-white/10 bg-[#0b0d11] text-slate-400"
+                                ? "border-prism/50 bg-prism/15 text-prism-hi"
+                                : "border-white/10 bg-[#08090a] text-slate-400"
                             }`}
                           >
                             {lbl}
@@ -1572,7 +1572,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                             key={`${ev.objectId}-${ev.spawnMs}`}
                             type="button"
                             onClick={() => setTimeMs(ev.spawnMs)}
-                            className="w-full flex items-center justify-between rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1.5 hover:border-teal-500/50 text-left"
+                            className="w-full flex items-center justify-between rounded border border-white/10 bg-[#08090a] px-2.5 py-1.5 hover:border-prism/50 text-left"
                           >
                             <div className="min-w-0 pr-2">
                               <div className="flex items-center gap-1.5">
@@ -1581,7 +1581,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                                     ev.impact === "Direct"
                                       ? "text-emerald-400"
                                       : ev.impact === "Pressure"
-                                        ? "text-teal-300"
+                                        ? "text-prism-soft"
                                         : ev.impact === "Intercepted"
                                           ? "text-amber-300"
                                           : "text-rose-400"
@@ -1621,13 +1621,13 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                       value={notesDraft}
                       onChange={(e) => setNotesDraft(e.target.value)}
                       placeholder="Match takeaways, spawn fixes, mid-round calls..."
-                      className="w-full rounded border border-white/10 bg-[#0b0d11] p-2 text-xs text-slate-200"
+                      className="w-full rounded border border-white/10 bg-[#08090a] p-2 text-xs text-slate-200"
                     />
                     <button
                       type="button"
                       disabled={savingNotes}
                       onClick={handleSaveNotes}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-teal-500 text-slate-950 font-semibold hover:bg-teal-400 disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-prism text-slate-950 font-semibold hover:bg-prism disabled:opacity-50"
                     >
                       <Save className="w-3.5 h-3.5" />
                       {savingNotes ? "Saving..." : "Save Match Notes"}
@@ -1641,7 +1641,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                     {annotations.map((ann) => (
                       <div
                         key={ann.id}
-                        className="flex items-center justify-between rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1.5"
+                        className="flex items-center justify-between rounded border border-white/10 bg-[#08090a] px-2.5 py-1.5"
                       >
                         <button
                           type="button"
@@ -1657,7 +1657,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                             {ann.label ?? `${ann.roundLabel ? `${ann.roundLabel} · ` : ""}${ann.kind}`}
                           </span>
                           {ann.tMs !== null && (
-                            <span className="font-mono text-teal-400 shrink-0">
+                            <span className="font-mono text-prism shrink-0">
                               {formatClockMs(ann.tMs)}
                             </span>
                           )}
@@ -1668,7 +1668,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                             onClick={() => void handleRenameAnnotation(ann)}
                             aria-label={`Edit annotation ${ann.id}`}
                             title="Edit note label"
-                            className="text-slate-500 hover:text-teal-300"
+                            className="text-slate-500 hover:text-prism-soft"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -1695,7 +1695,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   </div>
 
                   {/* Stream & Opcode Census */}
-                  <div className="rounded border border-white/10 bg-[#0b0d11] p-2.5 space-y-1.5 font-mono text-[10px]">
+                  <div className="rounded border border-white/10 bg-[#08090a] p-2.5 space-y-1.5 font-mono text-[10px]">
                     <div className="text-slate-200 font-sans font-semibold text-[11px]">
                       Stream &amp; Opcode Census
                     </div>
@@ -1715,7 +1715,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                             Packets: <span className="text-slate-200">{replay.forensics.totalSubpackets}</span>
                           </div>
                           <div>
-                            0x07 Spawns: <span className="text-teal-300">{replay.forensics.nativeSpawnCount}</span>
+                            0x07 Spawns: <span className="text-prism-soft">{replay.forensics.nativeSpawnCount}</span>
                           </div>
                           <div>
                             0x06 Hits: <span className="text-amber-300">{replay.forensics.damageHitCount}</span>
@@ -1752,13 +1752,13 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                         return (
                           <div
                             key={p.id}
-                            className="rounded border border-white/10 bg-[#0b0d11] p-2 space-y-1 text-[10px]"
+                            className="rounded border border-white/10 bg-[#08090a] p-2 space-y-1 text-[10px]"
                           >
                             <div className="flex items-center justify-between gap-1">
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <span
                                   className={`font-semibold truncate ${
-                                    p.team === usTeam ? "text-teal-300" : "text-rose-300"
+                                    p.team === usTeam ? "text-prism-soft" : "text-rose-300"
                                   }`}
                                 >
                                   {p.ign}
@@ -1784,7 +1784,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                               {prof?.gpu && <span>· {prof.gpu}</span>}
                               {prof?.networkType && <span>· {prof.networkType}</span>}
                               {prof?.minPingMs !== undefined && (
-                                <span className="text-teal-300">{prof.minPingMs}ms ping</span>
+                                <span className="text-prism-soft">{prof.minPingMs}ms ping</span>
                               )}
                             </div>
                             {(mov || mastery || prof?.level) && (
@@ -1820,13 +1820,13 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                           return (
                             <div
                               key={`${lp.playerId}-${lp.slot}-${idx}`}
-                              className="rounded border border-white/10 bg-[#0b0d11] px-2 py-1.5 text-[10px] font-mono"
+                              className="rounded border border-white/10 bg-[#08090a] px-2 py-1.5 text-[10px] font-mono"
                             >
                               <div className="flex justify-between text-slate-200">
                                 <span className="truncate font-sans font-medium">
                                   {owner?.ign ?? lp.playerId} · #{lp.slot + 1} {lp.name}
                                 </span>
-                                {primary && <span className="text-teal-300">{primary}</span>}
+                                {primary && <span className="text-prism-soft">{primary}</span>}
                               </div>
                               {lp.attachmentIds.length > 0 && (
                                 <div className="text-slate-500 truncate">
@@ -1853,8 +1853,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
         <div className={debrief ? "has-print-report" : ""}>
         <div className="print-screen-view space-y-4">
           {analyticsLoading && !debrief ? (
-            <div className="rounded-lg border border-white/10 bg-[#12161d] p-6 space-y-4">
-              <div className="flex items-center gap-2 text-xs font-medium text-teal-300">
+            <div className="rounded-lg border border-white/10 bg-[#101214] p-6 space-y-4">
+              <div className="flex items-center gap-2 text-xs font-medium text-prism-soft">
                 <Loader2 className="w-4 h-4 animate-spin" />
                 Computing post-match debrief &amp; ratings...
               </div>
@@ -1866,12 +1866,12 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               <SkeletonBlock className="h-44 w-full" />
             </div>
           ) : !debrief ? (
-            <div className="rounded-lg border border-white/10 bg-[#12161d] p-8 text-center text-sm text-slate-400">
+            <div className="rounded-lg border border-white/10 bg-[#101214] p-8 text-center text-sm text-slate-400">
               Match debrief analysis unavailable.
             </div>
           ) : (
             <>
-              <div className="print-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#12161d] p-4">
+              <div className="print-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#101214] p-4">
                 <div>
                   <h2 className="text-base font-semibold text-slate-100">{debrief.headline}</h2>
                   <p className="text-xs text-slate-400 mt-0.5">
@@ -1905,9 +1905,9 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                       a.click();
                       URL.revokeObjectURL(url);
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-teal-500/50"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-white/10 bg-[#08090a] text-slate-200 hover:border-prism/50"
                   >
-                    <Download className="w-3.5 h-3.5 text-teal-400" />
+                    <Download className="w-3.5 h-3.5 text-prism" />
                     Export Markdown
                   </button>
                   <button
@@ -1925,10 +1925,10 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                         "pdf",
                       )
                     }
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25 disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-prism/40 bg-prism/15 text-prism-hi hover:bg-prism/25 disabled:opacity-40"
                     title="Download dark 1-page A4 summary PDF"
                   >
-                    <Printer className="w-3.5 h-3.5 text-teal-300" />
+                    <Printer className="w-3.5 h-3.5 text-prism-soft" />
                     {exportingPdf === "one_page:pdf" ? "Generating…" : "1-Page PDF"}
                   </button>
                   <button
@@ -1946,10 +1946,10 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                         "pdf",
                       )
                     }
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-teal-500/40 disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/10 bg-[#08090a] text-slate-200 hover:border-prism/40 disabled:opacity-40"
                     title="Download dark full match debrief PDF"
                   >
-                    <Printer className="w-3.5 h-3.5 text-teal-400" />
+                    <Printer className="w-3.5 h-3.5 text-prism" />
                     {exportingPdf === "full:pdf" ? "Generating…" : "Full PDF"}
                   </button>
                   <button
@@ -1988,7 +1988,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                         "png",
                       )
                     }
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-sky-500/40 disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/10 bg-[#08090a] text-slate-200 hover:border-sky-500/40 disabled:opacity-40"
                     title="Download dark 2x retina full match report PNG"
                   >
                     <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
@@ -2008,10 +2008,10 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               )}
 
               <div className="grid grid-cols-1 lg:grid-cols-2 print:grid-cols-2 gap-4 text-xs">
-                <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5 print-card">
-                  <div className="font-semibold text-teal-400">What Worked</div>
+                <div className="rounded-lg border border-white/10 bg-[#101214] p-4 space-y-2.5 print-card">
+                  <div className="font-semibold text-prism">What Worked</div>
                   {debrief.whatWorked.map((w, i) => (
-                    <div key={i} className="flex items-start justify-between gap-2 rounded border border-white/10 bg-[#0b0d11] p-2.5">
+                    <div key={i} className="flex items-start justify-between gap-2 rounded border border-white/10 bg-[#08090a] p-2.5">
                       <div>
                         <div className="font-medium text-slate-100">{w.title}</div>
                         <div className="text-slate-400 mt-0.5">{w.detail}</div>
@@ -2020,7 +2020,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                         <button
                           type="button"
                           onClick={() => watchAtTime(w.tMs!)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-teal-500/15 text-teal-300 font-mono text-[11px] shrink-0"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-prism/15 text-prism-soft font-mono text-[11px] shrink-0"
                         >
                           <Play className="w-3 h-3" />
                           Watch
@@ -2030,10 +2030,10 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   ))}
                 </div>
 
-                <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5 print-card">
+                <div className="rounded-lg border border-white/10 bg-[#101214] p-4 space-y-2.5 print-card">
                   <div className="font-semibold text-rose-400">To Fix Next</div>
                   {debrief.toFix.map((w, i) => (
-                    <div key={i} className="flex items-start justify-between gap-2 rounded border border-white/10 bg-[#0b0d11] p-2.5">
+                    <div key={i} className="flex items-start justify-between gap-2 rounded border border-white/10 bg-[#08090a] p-2.5">
                       <div>
                         <div className="font-medium text-slate-100">{w.title}</div>
                         <div className="text-slate-400 mt-0.5">{w.detail}</div>
@@ -2042,7 +2042,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                         <button
                           type="button"
                           onClick={() => watchAtTime(w.tMs!)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-teal-500/15 text-teal-300 font-mono text-[11px] shrink-0"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-prism/15 text-prism-soft font-mono text-[11px] shrink-0"
                         >
                           <Play className="w-3 h-3" />
                           Watch
@@ -2054,14 +2054,14 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               </div>
 
               {debrief.keyMoments.length > 0 && (
-                <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5 text-xs print-section">
+                <div className="rounded-lg border border-white/10 bg-[#101214] p-4 space-y-2.5 text-xs print-section">
                   <div className="font-semibold text-slate-100">Key Turning Points</div>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 print:grid-cols-2 gap-2.5">
                     {debrief.keyMoments.map((m, i) => (
-                      <div key={i} className="flex items-center justify-between gap-2 rounded border border-white/10 bg-[#0b0d11] p-2.5">
+                      <div key={i} className="flex items-center justify-between gap-2 rounded border border-white/10 bg-[#08090a] p-2.5">
                         <div className="min-w-0">
                           <div className="font-medium text-slate-100 truncate">
-                            <span className="font-mono text-teal-400 mr-1.5">[{m.timeLabel}]</span>
+                            <span className="font-mono text-prism mr-1.5">[{m.timeLabel}]</span>
                             {m.title}
                           </div>
                           <div className="text-[11px] text-slate-400 truncate mt-0.5">{m.detail}</div>
@@ -2069,7 +2069,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                         <button
                           type="button"
                           onClick={() => watchAtTime(m.tMs)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-teal-500 text-slate-950 font-semibold text-[11px] shrink-0"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-prism text-slate-950 font-semibold text-[11px] shrink-0"
                         >
                           <Play className="w-3 h-3" />
                           Watch
@@ -2080,7 +2080,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 </div>
               )}
 
-              <div className="rounded-lg border border-white/10 bg-[#12161d] overflow-hidden text-xs print-section">
+              <div className="rounded-lg border border-white/10 bg-[#101214] overflow-hidden text-xs print-section">
                 <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
                   <span className="font-semibold text-slate-100 flex items-center gap-2">
                     <Award className="w-4 h-4 text-amber-400" />
@@ -2090,7 +2090,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left">
-                    <thead className="border-b border-white/10 bg-[#0b0d11] text-slate-400">
+                    <thead className="border-b border-white/10 bg-[#08090a] text-slate-400">
                       <tr>
                         <th className="px-4 py-2 font-medium">#</th>
                         <th className="px-4 py-2 font-medium">Player</th>
@@ -2107,7 +2107,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                       {debrief.ratingSummary.players.map((rp) => (
                         <tr key={rp.playerId} className="hover:bg-white/[0.02]">
                           <td className="px-4 py-2 text-slate-500">{rp.rank}</td>
-                          <td className={`px-4 py-2 font-sans font-medium ${rp.team === usTeam ? "text-teal-300" : "text-rose-300"}`}>
+                          <td className={`px-4 py-2 font-sans font-medium ${rp.team === usTeam ? "text-prism-soft" : "text-rose-300"}`}>
                             {rp.ign}
                           </td>
                           <td className="px-4 py-2 text-right text-slate-200">
@@ -2127,10 +2127,10 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               </div>
 
               {utilityAnalysis && (
-                <div className="rounded-lg border border-white/10 bg-[#12161d] overflow-hidden text-xs print-section">
+                <div className="rounded-lg border border-white/10 bg-[#101214] overflow-hidden text-xs print-section">
                   <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-white/10">
                     <span className="font-semibold text-slate-100 flex items-center gap-2">
-                      <Flame className="w-4 h-4 text-teal-400" />
+                      <Flame className="w-4 h-4 text-prism" />
                       Post-Game Prop, Utility &amp; Operator Usage
                     </span>
                     <span className="text-[11px] text-slate-500">
@@ -2142,7 +2142,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left">
-                        <thead className="border-b border-white/10 bg-[#0b0d11] text-slate-400">
+                        <thead className="border-b border-white/10 bg-[#08090a] text-slate-400">
                           <tr>
                             <th className="px-4 py-2 font-medium">Player</th>
                             <th className="px-4 py-2 text-right font-medium">Prop Score</th>
@@ -2173,7 +2173,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                                   <td className="px-4 py-2">
                                     <span
                                       className={`font-sans font-medium ${
-                                        ps.team === usTeam ? "text-teal-300" : "text-rose-300"
+                                        ps.team === usTeam ? "text-prism-soft" : "text-rose-300"
                                       }`}
                                     >
                                       {ps.ign}
@@ -2189,7 +2189,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                                   <td className="px-4 py-2 text-slate-200">
                                     <span>×{opActs}</span>
                                     {opKills > 0 && (
-                                      <span className="text-teal-300 text-[11px] ml-1.5">{opKills}K</span>
+                                      <span className="text-prism-soft text-[11px] ml-1.5">{opKills}K</span>
                                     )}
                                     {opNames.length > 0 && (
                                       <span className="text-slate-400 font-sans text-[11px] ml-2">
@@ -2221,7 +2221,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               {/* Spawn Relay + Why You Died + 5v5 Matrix + Control Rounds */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
                 {analytics?.gunfights?.teams && analytics.gunfights.teams.length > 0 && (
-                  <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-3">
+                  <div className="rounded-lg border border-white/10 bg-[#101214] p-4 space-y-3">
                     <div className="font-semibold text-slate-100">Why You Died &amp; Shot Precision (0x06)</div>
                     <div className="grid grid-cols-2 gap-2 font-mono">
                       {([usTeam, oppTeam] as const).map((t) => {
@@ -2229,8 +2229,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                         if (!ts) return null;
                         const isUsCol = t === usTeam;
                         return (
-                          <div key={t} className="rounded border border-white/10 bg-[#0b0d11] p-2.5 space-y-1">
-                            <div className={isUsCol ? "text-teal-400 font-semibold font-sans" : "text-rose-400 font-semibold font-sans"}>
+                          <div key={t} className="rounded border border-white/10 bg-[#08090a] p-2.5 space-y-1">
+                            <div className={isUsCol ? "text-prism font-semibold font-sans" : "text-rose-400 font-semibold font-sans"}>
                               {isUsCol ? `Us (Team ${t + 1})` : `Opponent (Team ${t + 1})`}
                             </div>
                             <div className="text-[11px] text-slate-300">
@@ -2244,7 +2244,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                                 <div>Alone (&gt;12m): <span className="text-rose-300">{ts.whyYouDied.alone}</span></div>
                                 <div>Caught Sprinting: <span className="text-amber-300">{ts.whyYouDied.caughtSprinting}</span></div>
                                 <div>Mate Near (No Trade): <span className="text-slate-200">{ts.whyYouDied.mateNearDidntTrade}</span></div>
-                                <div>On Hill / Obj: <span className="text-teal-300">{ts.whyYouDied.onObjective}</span></div>
+                                <div>On Hill / Obj: <span className="text-prism-soft">{ts.whyYouDied.onObjective}</span></div>
                               </div>
                             )}
                           </div>
@@ -2255,28 +2255,28 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 )}
 
                 {analytics?.spawnRelay && (
-                  <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-3">
+                  <div className="rounded-lg border border-white/10 bg-[#101214] p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-slate-100">Spawn Relay BETA</span>
                       <span className="font-mono text-[11px] text-slate-400">
-                        Spawn Favor: <span className="text-teal-400">{analytics.spawnRelay.spawnsFavorPct[usTeam]}%</span> vs{" "}
+                        Spawn Favor: <span className="text-prism">{analytics.spawnRelay.spawnsFavorPct[usTeam]}%</span> vs{" "}
                         <span className="text-rose-400">{analytics.spawnRelay.spawnsFavorPct[oppTeam]}%</span>
                       </span>
                     </div>
                     <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
-                      <div className="rounded border border-white/10 bg-[#0b0d11] p-2">
+                      <div className="rounded border border-white/10 bg-[#08090a] p-2">
                         <div className="text-slate-500 font-sans">Side Split</div>
                         <div className="text-slate-200 mt-0.5">
                           {analytics.spawnRelay.hasSplit ? `${analytics.spawnRelay.centroidSeparationM}m` : "Low (<30m)"}
                         </div>
                       </div>
-                      <div className="rounded border border-white/10 bg-[#0b0d11] p-2">
+                      <div className="rounded border border-white/10 bg-[#08090a] p-2">
                         <div className="text-slate-500 font-sans">Flips Held (Us/Opp)</div>
                         <div className="text-amber-300 mt-0.5">
                           {analytics.spawnRelay.teamHeldFlipCounts[usTeam]} / {analytics.spawnRelay.teamHeldFlipCounts[oppTeam]}
                         </div>
                       </div>
-                      <div className="rounded border border-white/10 bg-[#0b0d11] p-2">
+                      <div className="rounded border border-white/10 bg-[#08090a] p-2">
                         <div className="text-slate-500 font-sans">Flips Open (Us/Opp)</div>
                         <div className="text-slate-200 mt-0.5">
                           {analytics.spawnRelay.teamOpenFlipCounts[usTeam]} / {analytics.spawnRelay.teamOpenFlipCounts[oppTeam]}
@@ -2290,11 +2290,11 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                             key={i}
                             type="button"
                             onClick={() => watchAtTime(fl.tMs)}
-                            className="w-full flex items-center justify-between rounded border border-white/5 bg-[#0b0d11] px-2 py-1 hover:border-teal-500/40 text-left"
+                            className="w-full flex items-center justify-between rounded border border-white/5 bg-[#08090a] px-2 py-1 hover:border-prism/40 text-left"
                           >
                             <span>
                               <span className="text-slate-500 mr-1.5">{formatClockMs(fl.tMs)}</span>
-                              <span className={fl.team === usTeam ? "text-teal-300" : "text-rose-300"}>{fl.playerIgn}</span>{" "}
+                              <span className={fl.team === usTeam ? "text-prism-soft" : "text-rose-300"}>{fl.playerIgn}</span>{" "}
                               ({fl.fromSide}→{fl.toSide})
                             </span>
                             <span className={fl.attribution === "held" ? "text-amber-300" : "text-slate-400"}>
@@ -2308,11 +2308,11 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 )}
 
                 {analytics?.control && (
-                  <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5 lg:col-span-2">
+                  <div className="rounded-lg border border-white/10 bg-[#101214] p-4 space-y-2.5 lg:col-span-2">
                     <div className="font-semibold text-slate-100">Control Round &amp; Zone Capture Ledger</div>
                     <div className="overflow-x-auto">
                       <table className="w-full text-left font-mono text-[11px]">
-                        <thead className="border-b border-white/10 bg-[#0b0d11] text-slate-400">
+                        <thead className="border-b border-white/10 bg-[#08090a] text-slate-400">
                           <tr>
                             <th className="px-3 py-1.5">Round</th>
                             <th className="px-3 py-1.5">ATK Side</th>

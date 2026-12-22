@@ -54,10 +54,10 @@ export const CoachingInsightsPanel: React.FC<CoachingInsightsPanelProps> = ({
   return (
     <div className="space-y-4 text-xs" data-testid="coaching-insights-panel">
       {/* Team Coaching Summary + Player Behavioral Matrix */}
-      <div className="rounded-lg border border-white/10 bg-[#12161d] overflow-hidden">
+      <div className="rounded-lg border border-white/10 bg-[#101214] overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-white/10">
           <span className="font-semibold text-slate-100 flex items-center gap-2">
-            <Crosshair className="w-4 h-4 text-teal-400" />
+            <Crosshair className="w-4 h-4 text-prism" />
             Statistical Coaching Breakdown (Pre-Aim, Readiness, Range &amp; Trades)
           </span>
           <span className="text-[11px] text-slate-500">
@@ -66,13 +66,13 @@ export const CoachingInsightsPanel: React.FC<CoachingInsightsPanelProps> = ({
         </div>
 
         {/* Team Comparison Strip */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-4 border-b border-white/10 bg-[#0b0d11]/50">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-4 border-b border-white/10 bg-[#08090a]/50">
           {([0, 1] as const).map((t) => {
             const ts = coaching.teams[t];
             const isUs = t === usTeam;
             return (
-              <div key={t} className="rounded border border-white/10 bg-[#0b0d11] p-3 space-y-1.5">
-                <div className={`font-semibold ${isUs ? "text-teal-400" : "text-rose-400"}`}>
+              <div key={t} className="rounded border border-white/10 bg-[#08090a] p-3 space-y-1.5">
+                <div className={`font-semibold ${isUs ? "text-prism" : "text-rose-400"}`}>
                   {isUs ? "Us" : "Opponent"} (Team {t + 1})
                 </div>
                 <div className="grid grid-cols-3 gap-2 font-mono text-[11px] text-slate-300">
@@ -103,7 +103,7 @@ export const CoachingInsightsPanel: React.FC<CoachingInsightsPanelProps> = ({
         {/* Per-Player Interactive Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left">
-            <thead className="border-b border-white/10 bg-[#0b0d11] text-slate-400">
+            <thead className="border-b border-white/10 bg-[#08090a] text-slate-400">
               <tr>
                 <th className="px-3 py-2 font-medium">Player</th>
                 <th className="px-3 py-2 font-medium">Role / Weapon</th>
@@ -126,11 +126,11 @@ export const CoachingInsightsPanel: React.FC<CoachingInsightsPanelProps> = ({
                     key={pl.playerId}
                     onClick={() => setSelectedId(pl.playerId)}
                     className={`cursor-pointer transition-colors ${
-                      isSelected ? "bg-teal-500/10" : "hover:bg-white/[0.03]"
+                      isSelected ? "bg-prism/10" : "hover:bg-white/[0.03]"
                     }`}
                   >
                     <td className="px-3 py-2 font-sans">
-                      <span className={`font-medium ${isUs ? "text-teal-300" : "text-rose-300"}`}>
+                      <span className={`font-medium ${isUs ? "text-prism-soft" : "text-rose-300"}`}>
                         {pl.ign}
                       </span>
                       {pl.leaks.length > 0 && (
@@ -171,7 +171,7 @@ export const CoachingInsightsPanel: React.FC<CoachingInsightsPanelProps> = ({
 
       {/* Selected Player Prescription Card */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5">
+        <div className="rounded-lg border border-white/10 bg-[#101214] p-4 space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-slate-100 flex items-center gap-2">
               <Target className="w-4 h-4 text-rose-400" />
@@ -180,13 +180,13 @@ export const CoachingInsightsPanel: React.FC<CoachingInsightsPanelProps> = ({
             <span className="text-[11px] text-slate-400 font-mono">{selected.archetype}</span>
           </div>
           {selected.leaks.length === 0 ? (
-            <div className="rounded border border-white/10 bg-[#0b0d11] p-3 text-slate-400">
+            <div className="rounded border border-white/10 bg-[#08090a] p-3 text-slate-400">
               No major statistical leaks triggered for {selected.ign} in this match.
             </div>
           ) : (
             <div className="space-y-2">
               {selected.leaks.map((lk) => (
-                <div key={lk.id} className="rounded border border-white/10 bg-[#0b0d11] p-3 space-y-1.5">
+                <div key={lk.id} className="rounded border border-white/10 bg-[#08090a] p-3 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-slate-100">{lk.title}</span>
                     <span
@@ -207,7 +207,7 @@ export const CoachingInsightsPanel: React.FC<CoachingInsightsPanelProps> = ({
                           key={`${lk.id}-${idx}`}
                           type="button"
                           onClick={() => onWatchAtTime(tMs)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-teal-500/15 text-teal-300 hover:bg-teal-500/25 font-mono text-[10px]"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-prism/15 text-prism-soft hover:bg-prism/25 font-mono text-[10px]"
                         >
                           <Play className="w-2.5 h-2.5" />
                           {formatClock(tMs)}
@@ -221,25 +221,25 @@ export const CoachingInsightsPanel: React.FC<CoachingInsightsPanelProps> = ({
           )}
         </div>
 
-        <div className="rounded-lg border border-white/10 bg-[#12161d] p-4 space-y-2.5">
+        <div className="rounded-lg border border-white/10 bg-[#101214] p-4 space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-slate-100 flex items-center gap-2">
-              <Users className="w-4 h-4 text-teal-400" />
+              <Users className="w-4 h-4 text-prism" />
               Prescribed Personal Training Plan ({selected.drills.length})
             </span>
             <span className="text-[11px] text-slate-500">{selected.primaryWeaponName}</span>
           </div>
           {selected.drills.length === 0 ? (
-            <div className="rounded border border-white/10 bg-[#0b0d11] p-3 text-slate-400">
+            <div className="rounded border border-white/10 bg-[#08090a] p-3 text-slate-400">
               Maintain current routine and review individual engagement timestamps on the 2D board.
             </div>
           ) : (
             <div className="space-y-2">
               {selected.drills.map((dr) => (
-                <div key={dr.id} className="rounded border border-white/10 bg-[#0b0d11] p-3 space-y-1">
+                <div key={dr.id} className="rounded border border-white/10 bg-[#08090a] p-3 space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-teal-300">{dr.title}</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-300">
+                    <span className="font-medium text-prism-soft">{dr.title}</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-prism/15 text-prism-soft">
                       {dr.focusArea}
                     </span>
                   </div>

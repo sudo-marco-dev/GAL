@@ -143,7 +143,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
         {/* Compact Header */}
         <div className="flex items-center justify-between border-b-2 border-slate-900 pb-1.5">
           <div>
-            <div className="text-[8px] font-bold uppercase tracking-wider text-teal-700">
+            <div className="text-[8px] font-bold uppercase tracking-wider text-prism-soft">
               PRISM · 1-PAGE EXECUTIVE SCRIM SHEET ({focusLabel} VS {oppLabel})
             </div>
             <h1 className="text-[14px] font-extrabold text-slate-950 leading-snug">{titleText}</h1>
@@ -162,12 +162,12 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
         {/* 7-Box KPI Ribbon */}
         <div className="grid grid-cols-7 gap-1.5">
           {[
-            { k: "TEAM MR", v: avgRatingDisplay, s: "1.00 = avg", cls: "text-teal-700" },
-            { k: "TEAM K/D", v: debriefTeamBrief.teamKd.toFixed(2), s: `vs ${debriefTeamBrief.oppKd.toFixed(2)} opp`, cls: debriefTeamBrief.teamKd >= 1 ? "text-teal-700" : "text-amber-700" },
+            { k: "TEAM MR", v: avgRatingDisplay, s: "1.00 = avg", cls: "text-prism-soft" },
+            { k: "TEAM K/D", v: debriefTeamBrief.teamKd.toFixed(2), s: `vs ${debriefTeamBrief.oppKd.toFixed(2)} opp`, cls: debriefTeamBrief.teamKd >= 1 ? "text-prism-soft" : "text-amber-700" },
             { k: "DMG/MAP", v: `${Math.round(debriefTeamBrief.teamAdr)}`, s: `vs ${Math.round(debriefTeamBrief.oppAdr)} opp`, cls: "text-slate-900" },
             { k: hillPerMapSec !== null ? "HILL/MAP" : "TRADES", v: hillPerMapSec !== null ? fmtMmSs(hillPerMapSec) : `${debriefTeamBrief.teamTrades}`, s: `${debriefTeamBrief.deathsTradedPct}% traded`, cls: "text-sky-700" },
-            { k: "ROT FASTER", v: debriefTeamBrief.rotFasterPct !== null ? `${debriefTeamBrief.rotFasterPct}%` : "—", s: debriefTeamBrief.rotLatePct !== null ? `${debriefTeamBrief.rotLatePct}% late` : "Non-HP", cls: (debriefTeamBrief.rotFasterPct ?? 50) >= 55 ? "text-teal-700" : "text-amber-700" },
-            { k: "UTIL EFF", v: `${debriefTeamBrief.utilityPressurePct}%`, s: `${debriefTeamBrief.utilityThrowsPerMap}/map · ${debriefTeamBrief.utilityVoidPct}% void`, cls: debriefTeamBrief.utilityVoidPct >= 45 ? "text-rose-700" : "text-teal-700" },
+            { k: "ROT FASTER", v: debriefTeamBrief.rotFasterPct !== null ? `${debriefTeamBrief.rotFasterPct}%` : "—", s: debriefTeamBrief.rotLatePct !== null ? `${debriefTeamBrief.rotLatePct}% late` : "Non-HP", cls: (debriefTeamBrief.rotFasterPct ?? 50) >= 55 ? "text-prism-soft" : "text-amber-700" },
+            { k: "UTIL EFF", v: `${debriefTeamBrief.utilityPressurePct}%`, s: `${debriefTeamBrief.utilityThrowsPerMap}/map · ${debriefTeamBrief.utilityVoidPct}% void`, cls: debriefTeamBrief.utilityVoidPct >= 45 ? "text-rose-700" : "text-prism-soft" },
             { k: "MAP CTRL", v: debriefTeamBrief.mapControlPct !== null ? `${debriefTeamBrief.mapControlPct}%` : "—", s: debriefTeamBrief.spawnFavorPct !== null ? `Spawn ${debriefTeamBrief.spawnFavorPct}%` : `Iso ${debriefTeamBrief.untradedIsolatedPct}%`, cls: "text-sky-700" },
           ].map((b) => (
             <div key={b.k} className="rounded border border-slate-300 bg-slate-50 px-1.5 py-1">
@@ -182,8 +182,8 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
         <div className="grid grid-cols-12 gap-1.5">
           <div className="col-span-5 space-y-1">
             {debriefTeamBrief.standoutPlayer && (
-              <div className="rounded border border-teal-400 bg-teal-50 px-2 py-1">
-                <div className="flex items-center justify-between text-[8px] font-bold text-teal-800 uppercase">
+              <div className="rounded border border-prism bg-prism/10 px-2 py-1">
+                <div className="flex items-center justify-between text-[8px] font-bold text-prism-hi uppercase">
                   <span>Standout · {shortRole(debriefTeamBrief.standoutPlayer.roleTag)}</span>
                   <span className="font-mono">{debriefTeamBrief.standoutPlayer.metric}</span>
                 </div>
@@ -207,7 +207,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
 
           <div className="col-span-7 grid grid-cols-2 gap-1.5">
             <div className="rounded border border-slate-300 bg-slate-50 px-2 py-1 space-y-0.5">
-              <div className="text-[8px] font-bold uppercase text-teal-800">Team Worked</div>
+              <div className="text-[8px] font-bold uppercase text-prism-hi">Team Worked</div>
               {topStrengths.slice(0, 2).map((w, i) => (
                 <div key={i} className="text-[8.5px] text-slate-800 truncate">
                   <span className="font-semibold">+ {w.title}</span>
@@ -246,7 +246,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
                 key={pc.playerId}
                 className={`pr-card rounded border px-2 py-1.5 space-y-1 ${
                   pc.isStandout
-                    ? "border-teal-500 bg-teal-50/40"
+                    ? "border-prism bg-prism/40"
                     : pc.needsFocus
                       ? "border-amber-500 bg-amber-50/40"
                       : "border-slate-300 bg-white"
@@ -260,7 +260,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
                         {shortRole(pc.roleTag)}
                       </span>
                       {pc.isStandout && (
-                        <span className="px-1 py-[1px] rounded bg-teal-700 text-white text-[7px] font-mono font-bold">
+                        <span className="px-1 py-[1px] rounded bg-prism text-prism-ink text-[7px] font-mono font-bold">
                           MVP
                         </span>
                       )}
@@ -277,7 +277,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
                     </div>
                   </div>
                   <div className="text-right font-mono tabular-nums shrink-0 leading-none">
-                    <div className={`text-[11px] font-extrabold ${pc.rating >= 1.12 ? "text-teal-700" : pc.rating < 0.9 ? "text-rose-700" : "text-slate-900"}`}>
+                    <div className={`text-[11px] font-extrabold ${pc.rating >= 1.12 ? "text-prism-soft" : pc.rating < 0.9 ? "text-rose-700" : "text-slate-900"}`}>
                       {pc.rating.toFixed(2)}
                     </div>
                     <div className="text-[8px] text-slate-700 mt-0.5">
@@ -317,7 +317,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
                 {/* Top Pro + Top Con */}
                 <div className="space-y-0.5 text-[8px]">
                   {pc.pros[0] && (
-                    <div className="rounded bg-teal-50 border border-teal-200 px-1.5 py-0.5 text-teal-900 truncate">
+                    <div className="rounded bg-prism/10 border border-prism-hi px-1.5 py-0.5 text-prism-hi truncate">
                       <span className="font-bold">+ {pc.pros[0].title}</span>
                       {pc.pros[0].metric ? ` [${pc.pros[0].metric}]` : ""}
                     </div>
@@ -341,7 +341,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
             {sessionDebrief.mapByMap.map((m) => (
               <span key={m.replayId}>
                 {m.mapName} ({m.mode.toUpperCase()}){" "}
-                <strong className={m.outcome === "W" ? "text-teal-700" : m.outcome === "L" ? "text-rose-700" : "text-slate-700"}>
+                <strong className={m.outcome === "W" ? "text-prism-soft" : m.outcome === "L" ? "text-rose-700" : "text-slate-700"}>
                   {m.outcome} {m.scoreLabel}
                 </strong>
               </span>
@@ -359,7 +359,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
       <div className="space-y-2">
         <div className="flex items-start justify-between border-b-2 border-slate-900 pb-1.5">
           <div>
-            <div className="text-[8px] font-bold uppercase tracking-wider text-teal-700">
+            <div className="text-[8px] font-bold uppercase tracking-wider text-prism-soft">
               PRISM · COMPREHENSIVE SCRIM &amp; MATCH DEBRIEF ({focusLabel} VS {oppLabel})
             </div>
             <h1 className="text-[15px] font-extrabold text-slate-950">{titleText}</h1>
@@ -392,7 +392,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
         {/* 4 Team Pillars in 1 Tight Row */}
         <div className="grid grid-cols-4 gap-1.5">
           <div className="pr-card rounded border border-slate-300 bg-white p-2 space-y-0.5">
-            <div className="flex justify-between text-[8px] font-mono font-bold uppercase text-teal-800">
+            <div className="flex justify-between text-[8px] font-mono font-bold uppercase text-prism-hi">
               <span>Teamfight</span>
               <span>{debriefTeamBrief.teamKd.toFixed(2)} K/D</span>
             </div>
@@ -448,8 +448,8 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
         {/* Standout + Watchlist + Rotation/Utility Verdicts */}
         <div className="grid grid-cols-2 gap-1.5">
           {debriefTeamBrief.standoutPlayer && (
-            <div className="pr-card rounded border border-teal-400 bg-teal-50 px-2.5 py-1.5">
-              <div className="flex justify-between text-[8px] font-bold uppercase text-teal-800">
+            <div className="pr-card rounded border border-prism bg-prism/10 px-2.5 py-1.5">
+              <div className="flex justify-between text-[8px] font-bold uppercase text-prism-hi">
                 <span>Standout MVP · {debriefTeamBrief.standoutPlayer.roleTag}</span>
                 <span className="font-mono">{debriefTeamBrief.standoutPlayer.metric}</span>
               </div>
@@ -492,7 +492,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
               ).map(([lbl, v]) => (
                 <div key={lbl} className="rounded border border-slate-200 bg-white py-0.5">
                   <div className="text-slate-500 text-[7px]">{lbl}</div>
-                  <div className={`font-bold ${v >= 1.15 ? "text-teal-700" : v < 0.88 ? "text-rose-700" : "text-slate-900"}`}>
+                  <div className={`font-bold ${v >= 1.15 ? "text-prism-soft" : v < 0.88 ? "text-rose-700" : "text-slate-900"}`}>
                     {v.toFixed(2)}×
                   </div>
                 </div>
@@ -504,7 +504,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
         {/* 3-Column Diagnostics Matrix */}
         <div className="grid grid-cols-3 gap-1.5">
           <div className="pr-card rounded border border-slate-300 bg-white p-2 space-y-1">
-            <div className="text-[8.5px] font-bold uppercase text-teal-800">What Worked &amp; Team Strengths</div>
+            <div className="text-[8.5px] font-bold uppercase text-prism-hi">What Worked &amp; Team Strengths</div>
             {topStrengths.map((w, i) => (
               <div key={i} className="text-[8.5px] border-b border-slate-100 pb-0.5 last:border-0">
                 <div className="font-semibold text-slate-900">+ {w.title} {w.metric ? `(${w.metric})` : ""}</div>
@@ -512,7 +512,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
               </div>
             ))}
             {debriefTeamBrief.teamStrengths.map((s, i) => (
-              <div key={`ts-${i}`} className="text-[8.5px] text-teal-900">
+              <div key={`ts-${i}`} className="text-[8.5px] text-prism-hi">
                 <span className="font-semibold">+ {s.title}:</span> {s.detail}
               </div>
             ))}
@@ -563,7 +563,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
                 <div className="font-bold text-slate-700">Key Turning Points:</div>
                 {matchDebrief.keyMoments.slice(0, 5).map((m, idx) => (
                   <div key={idx} className="text-slate-700">
-                    <span className="font-mono font-bold text-teal-700">[{m.timeLabel}]</span> {m.title}
+                    <span className="font-mono font-bold text-prism-soft">[{m.timeLabel}]</span> {m.title}
                   </div>
                 ))}
               </div>
@@ -595,7 +595,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
                   <tr key={m.replayId}>
                     <td className="py-1 px-2 font-sans font-semibold text-slate-900">{m.mapName}</td>
                     <td className="py-1 px-1.5 font-sans text-slate-700">{m.mode.toUpperCase()}</td>
-                    <td className={`py-1 px-1.5 font-bold ${m.outcome === "W" ? "text-teal-700" : m.outcome === "L" ? "text-rose-700" : "text-slate-700"}`}>
+                    <td className={`py-1 px-1.5 font-bold ${m.outcome === "W" ? "text-prism-soft" : m.outcome === "L" ? "text-rose-700" : "text-slate-700"}`}>
                       {m.outcome} {m.scoreLabel}
                     </td>
                     <td className="py-1 px-1.5 text-right font-bold">{m.rating.toFixed(2)}</td>
@@ -610,7 +610,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
                           Rot {m.totalRotations - m.lateCount}/{m.totalRotations} on time
                         </span>
                       )}
-                      {m.strongestFactor && <span className="text-teal-700 mr-1">+{m.strongestFactor}</span>}
+                      {m.strongestFactor && <span className="text-prism-soft mr-1">+{m.strongestFactor}</span>}
                       {m.weakestFactor && <span className="text-rose-700">-{m.weakestFactor}</span>}
                     </td>
                   </tr>
@@ -641,7 +641,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
                   {matchDebrief.ratingSummary.players.map((rp) => (
                     <tr key={rp.playerId}>
                       <td className="py-0.5 px-1.5 text-slate-500">{rp.rank}</td>
-                      <td className={`py-0.5 px-1.5 font-sans font-semibold ${rp.team === matchDebrief.focusTeam ? "text-teal-800" : "text-rose-800"}`}>
+                      <td className={`py-0.5 px-1.5 font-sans font-semibold ${rp.team === matchDebrief.focusTeam ? "text-prism-hi" : "text-rose-800"}`}>
                         {rp.ign}
                       </td>
                       <td className="py-0.5 px-1 text-right">{rp.effectiveKills}/{rp.deaths}</td>
@@ -706,7 +706,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
                 key={pc.playerId}
                 className={`pr-card rounded border p-2 space-y-1.5 ${
                   pc.isStandout
-                    ? "border-teal-500 bg-teal-50/30"
+                    ? "border-prism bg-prism/30"
                     : pc.needsFocus
                       ? "border-amber-500 bg-amber-50/30"
                       : "border-slate-300 bg-white"
@@ -720,7 +720,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
                         {pc.roleTag.toUpperCase()}
                       </span>
                       {pc.isStandout && (
-                        <span className="px-1 py-[1px] rounded bg-teal-700 text-white text-[7px] font-mono font-bold">
+                        <span className="px-1 py-[1px] rounded bg-prism text-prism-ink text-[7px] font-mono font-bold">
                           STANDOUT
                         </span>
                       )}
@@ -739,7 +739,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
                     </div>
                   </div>
                   <div className="text-right font-mono tabular-nums shrink-0 leading-tight">
-                    <div className={`text-[12px] font-extrabold ${pc.rating >= 1.12 ? "text-teal-700" : pc.rating < 0.9 ? "text-rose-700" : "text-slate-950"}`}>
+                    <div className={`text-[12px] font-extrabold ${pc.rating >= 1.12 ? "text-prism-soft" : pc.rating < 0.9 ? "text-rose-700" : "text-slate-950"}`}>
                       {pc.rating.toFixed(2)} MR
                     </div>
                     <div className="text-[8.5px] text-slate-700">
@@ -783,10 +783,10 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
 
                 {/* All Pros & What Worked */}
                 <div className="space-y-0.5">
-                  <div className="text-[7.5px] font-mono font-bold uppercase text-teal-800">Pros &amp; What Worked</div>
+                  <div className="text-[7.5px] font-mono font-bold uppercase text-prism-hi">Pros &amp; What Worked</div>
                   {pc.pros.map((item, idx) => (
-                    <div key={idx} className="rounded border border-teal-200 bg-teal-50/70 px-1.5 py-0.5 text-[8px]">
-                      <div className="flex justify-between gap-1 font-semibold text-teal-900">
+                    <div key={idx} className="rounded border border-prism-hi bg-prism/70 px-1.5 py-0.5 text-[8px]">
+                      <div className="flex justify-between gap-1 font-semibold text-prism-hi">
                         <span>+ {item.title}</span>
                         {item.metric && <span className="font-mono shrink-0">{item.metric}</span>}
                       </div>

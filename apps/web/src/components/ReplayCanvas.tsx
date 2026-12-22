@@ -174,11 +174,11 @@ const DEFAULT_TEAM_PALETTE: Record<
   { fill: string; stroke: string; trail: string; cone: string; hex: string }
 > = {
   0: {
-    fill: "#14b8a6",
+    fill: "#d4ff3b",
     stroke: "#ccfbf1",
-    trail: "rgba(20, 184, 166, 0.45)",
-    cone: "rgba(20, 184, 166, 0.19)",
-    hex: "#14b8a6",
+    trail: "rgba(212, 255, 59, 0.45)",
+    cone: "rgba(212, 255, 59, 0.19)",
+    hex: "#d4ff3b",
   },
   1: {
     fill: "#ef4444",
@@ -1175,7 +1175,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           : { 0: DEFAULT_TEAM_PALETTE[1], 1: DEFAULT_TEAM_PALETTE[0] };
 
       // 1. Background Clear
-      ctx.fillStyle = "#0b0d11";
+      ctx.fillStyle = "#08090a";
       ctx.fillRect(0, 0, logicalW, logicalH);
 
       // 2. Map Image / Blueprint / Vector Floorplan Layer
@@ -1218,7 +1218,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       // Subtle walked-path footprint guide while aligning map image under P1-P4
       if (alignOpen && alignFootprints.length > 0) {
         ctx.save();
-        ctx.fillStyle = "rgba(20, 184, 166, 0.35)";
+        ctx.fillStyle = "rgba(212, 255, 59, 0.35)";
         for (const fp of alignFootprints) {
           const p = toCanvas(fp.x, fp.z);
           ctx.fillRect(p.cx - 1, p.cy - 1, 2.2, 2.2);
@@ -1258,12 +1258,12 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           ctx.arc(pt.cx, pt.cy, rad, 0, Math.PI * 2);
           ctx.fillStyle =
             heatmapKind === "kills"
-              ? "rgba(20, 184, 166, 0.24)"
+              ? "rgba(212, 255, 59, 0.24)"
               : heatmapKind === "positions"
                 ? "rgba(16, 185, 129, 0.22)"
                 : "rgba(239, 68, 68, 0.28)";
           ctx.fill();
-          ctx.strokeStyle = heatmapKind === "kills" ? "#14b8a6" : "#ef4444";
+          ctx.strokeStyle = heatmapKind === "kills" ? "#d4ff3b" : "#ef4444";
           ctx.lineWidth = 1.5;
           ctx.stroke();
         }
@@ -1308,7 +1308,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
               strokeCol = hc.fill;
               fillCol =
                 hudState.holderTeam === effectiveUsTeam
-                  ? "rgba(20, 184, 166, 0.21)"
+                  ? "rgba(212, 255, 59, 0.21)"
                   : "rgba(239, 68, 68, 0.21)";
               dashed = false;
             }
@@ -1522,9 +1522,9 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           const cap = obj.label === "A" ? hudState.zoneACaptured : hudState.zoneBCaptured;
 
           ctx.save();
-          ctx.strokeStyle = cap ? "#14b8a6" : pct > 0 ? "#f59e0b" : "rgba(148, 163, 184, 0.72)";
+          ctx.strokeStyle = cap ? "#d4ff3b" : pct > 0 ? "#f59e0b" : "rgba(148, 163, 184, 0.72)";
           ctx.fillStyle = cap
-            ? "rgba(20, 184, 166, 0.22)"
+            ? "rgba(212, 255, 59, 0.22)"
             : pct > 0
               ? "rgba(245, 158, 11, 0.16)"
               : "rgba(148, 163, 184, 0.08)";
@@ -1568,7 +1568,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           }
           ctx.restore();
 
-          ctx.fillStyle = cap ? "#5eead4" : "#f8fafc";
+          ctx.fillStyle = cap ? "#e2ff70" : "#f8fafc";
           ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.textAlign = "center";
           ctx.fillText(cap ? `${obj.label} ✓` : pct > 0 ? `${obj.label} ${pct}%` : obj.label, pt.cx, pt.cy + 4);
@@ -1770,7 +1770,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           const pPt = toCanvas(ent.x, ent.z);
           ctx.setLineDash([4, 4]);
           ctx.strokeStyle =
-            ent.player.team === effectiveUsTeam ? "rgba(20, 184, 166, 0.55)" : "rgba(239, 68, 68, 0.5)";
+            ent.player.team === effectiveUsTeam ? "rgba(212, 255, 59, 0.55)" : "rgba(239, 68, 68, 0.5)";
           ctx.lineWidth = 1.25;
           ctx.beginPath();
           ctx.moveTo(pPt.cx, pPt.cy);
@@ -1781,7 +1781,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           const ly = pPt.cy + (hPt.cy - pPt.cy) * 0.35;
           ctx.fillStyle = "rgba(11, 13, 17, 0.85)";
           ctx.fillRect(lx - 14, ly - 7, 28, 11);
-          ctx.fillStyle = ent.player.team === effectiveUsTeam ? "#5eead4" : "#fca5a5";
+          ctx.fillStyle = ent.player.team === effectiveUsTeam ? "#e2ff70" : "#fca5a5";
           ctx.fillText(`${Math.round(distM)}m`, lx, ly + 1);
         }
         ctx.restore();
@@ -1987,7 +1987,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           ctx.roundRect(-9.5, -4, 19, 8, 4);
           ctx.fillStyle = colors.fill;
           ctx.fill();
-          ctx.strokeStyle = "#0b0d11";
+          ctx.strokeStyle = "#08090a";
           ctx.lineWidth = 1.5;
           ctx.stroke();
           ctx.restore();
@@ -1996,7 +1996,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           ctx.arc(pt.cx, pt.cy, 6.5, 0, Math.PI * 2);
           ctx.fillStyle = colors.fill;
           ctx.fill();
-          ctx.strokeStyle = "#0b0d11";
+          ctx.strokeStyle = "#08090a";
           ctx.lineWidth = 1.5;
           ctx.stroke();
         }
@@ -2934,14 +2934,14 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`flex flex-col border border-white/10 bg-[#0b0d11] overflow-hidden ${
+      className={`flex flex-col border border-white/10 bg-[#08090a] overflow-hidden ${
         isFullscreen ? "fixed inset-0 z-50 w-screen h-screen rounded-none border-0" : "relative rounded-lg"
       }`}
     >
       {/* Main Interactive Map Stage (dynamic stage width × height at uniform 1:1 scale — zero dead space & zero stretch) */}
       <div
         ref={stageRef}
-        className={`relative w-full bg-[#0b0d11] flex items-center justify-center overflow-hidden ${
+        className={`relative w-full bg-[#08090a] flex items-center justify-center overflow-hidden ${
           isFullscreen ? "flex-1 min-h-0" : "h-[clamp(420px,calc(100vh-270px),680px)]"
         }`}
       >
@@ -2977,19 +2977,19 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
         />
 
         {bgLoading && (
-          <div className="pointer-events-none absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-[#12161d]/90 px-2.5 py-1 text-[11px] font-medium text-teal-300 backdrop-blur-md shadow">
-            <span className="inline-block w-2 h-2 rounded-full bg-teal-400" />
+          <div className="pointer-events-none absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-[#101214]/90 px-2.5 py-1 text-[11px] font-medium text-prism-soft backdrop-blur-md shadow">
+            <span className="inline-block w-2 h-2 rounded-full bg-prism" />
             Loading map layer...
           </div>
         )}
 
         {/* Top-Center Live Score + Hill Rotation Countdown / Control Lives Pill (hidden when BroadcastTopBar owns header) */}
         {!hideInternalScoreboard && (
-          <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-3 rounded-lg border border-white/10 bg-[#12161d]/90 px-3.5 py-1.5 backdrop-blur-md shadow-lg">
-            <span className="text-sm font-semibold font-mono tabular-nums text-teal-400">
+          <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-3 rounded-lg border border-white/10 bg-[#101214]/90 px-3.5 py-1.5 backdrop-blur-md shadow-lg">
+            <span className="text-sm font-semibold font-mono tabular-nums text-prism">
               {effectiveUsTeam === 1 ? liveHud.score1 : liveHud.score0}
               {(effectiveUsTeam === 1 ? liveHud.lives1 : liveHud.lives0) !== undefined && (
-                <span className="ml-1.5 text-[10px] text-teal-300/80">
+                <span className="ml-1.5 text-[10px] text-prism-soft/80">
                   ({effectiveUsTeam === 1 ? liveHud.lives1 : liveHud.lives0}♥)
                 </span>
               )}
@@ -3026,14 +3026,14 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
               return (
                 <div
                   key={`${ev.tMs}-${idx}`}
-                  className="flex items-center gap-1.5 rounded border border-white/10 bg-[#12161d]/85 px-2 py-0.5 text-[10px] backdrop-blur-sm max-w-full truncate"
+                  className="flex items-center gap-1.5 rounded border border-white/10 bg-[#101214]/85 px-2 py-0.5 text-[10px] backdrop-blur-sm max-w-full truncate"
                 >
-                  <span className={killer?.team === effectiveUsTeam ? "text-teal-400 font-medium truncate max-w-[75px]" : "text-rose-400 font-medium truncate max-w-[75px]"}>
+                  <span className={killer?.team === effectiveUsTeam ? "text-prism font-medium truncate max-w-[75px]" : "text-rose-400 font-medium truncate max-w-[75px]"}>
                     {killer?.ign ?? ev.actorId ?? "?"}
                   </span>
                   <Crosshair className="w-2.5 h-2.5 text-slate-400 shrink-0" />
                   <span className="text-slate-400 font-mono truncate max-w-[75px]">{weapon ?? "Elim"}</span>
-                  <span className={victim?.team === effectiveUsTeam ? "text-teal-400 font-medium truncate max-w-[75px]" : "text-rose-400 font-medium truncate max-w-[75px]"}>
+                  <span className={victim?.team === effectiveUsTeam ? "text-prism font-medium truncate max-w-[75px]" : "text-rose-400 font-medium truncate max-w-[75px]"}>
                     {victim?.ign ?? ev.targetId ?? "?"}
                   </span>
                 </div>
@@ -3055,15 +3055,15 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                 }}
                 className={`w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border backdrop-blur-md transition-colors text-[11px] font-medium ${
                   showLayersMenu
-                    ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
-                    : "border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25"
+                    ? "border-prism/60 bg-prism/15 text-prism-soft"
+                    : "border-white/10 bg-[#101214]/90 text-slate-200 hover:border-white/25"
                 }`}
               >
                 <Layers className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 Layers
               </button>
               {showLayersMenu && (
-                <div className="absolute right-full mr-2 top-0 max-h-[min(340px,calc(100vh-300px))] overflow-y-auto w-56 rounded-lg border border-white/10 bg-[#12161d]/95 p-3 shadow-2xl z-30 space-y-1.5 text-xs backdrop-blur-md">
+                <div className="absolute right-full mr-2 top-0 max-h-[min(340px,calc(100vh-300px))] overflow-y-auto w-56 rounded-lg border border-white/10 bg-[#101214]/95 p-3 shadow-2xl z-30 space-y-1.5 text-xs backdrop-blur-md">
                   {(
                     [
                       ["Names", showNames, setShowNames],
@@ -3091,7 +3091,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                         type="checkbox"
                         checked={checked}
                         onChange={(e) => setter(e.target.checked)}
-                        className="accent-teal-400"
+                        className="accent-prism"
                       />
                     </label>
                   ))}
@@ -3102,7 +3102,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                         type="checkbox"
                         checked={showGhost}
                         onChange={(e) => setShowGhost(e.target.checked)}
-                        className="accent-teal-400"
+                        className="accent-prism"
                       />
                     </label>
                   )}
@@ -3124,7 +3124,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                         aria-label="Heatmap overlay kind"
                         value={heatmapKind}
                         onChange={(e) => setHeatmapKind(e.target.value as HeatmapKind)}
-                        className="mt-1.5 w-full rounded border border-white/10 bg-[#0b0d11] px-2 py-1 text-xs"
+                        className="mt-1.5 w-full rounded border border-white/10 bg-[#08090a] px-2 py-1 text-xs"
                       >
                         <option value="deaths">Deaths</option>
                         <option value="kills">Kills</option>
@@ -3146,15 +3146,15 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                 }}
                 className={`w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border backdrop-blur-md transition-colors text-[11px] font-medium ${
                   showMapMenu
-                    ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
-                    : "border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25"
+                    ? "border-prism/60 bg-prism/15 text-prism-soft"
+                    : "border-white/10 bg-[#101214]/90 text-slate-200 hover:border-white/25"
                 }`}
               >
                 <MapIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 Map
               </button>
               {showMapMenu && (
-                <div className="absolute right-full mr-2 top-0 w-56 rounded-lg border border-white/10 bg-[#12161d]/95 p-3 shadow-2xl z-30 space-y-2 text-xs backdrop-blur-md">
+                <div className="absolute right-full mr-2 top-0 w-56 rounded-lg border border-white/10 bg-[#101214]/95 p-3 shadow-2xl z-30 space-y-2 text-xs backdrop-blur-md">
                   <div className="text-[11px] font-medium text-slate-400">Map Background Layer</div>
                   <div className="grid grid-cols-2 gap-1">
                     {(
@@ -3175,8 +3175,8 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                         onClick={() => setLayerMode(m)}
                         className={`px-2 py-1 rounded border text-[11px] font-medium ${
                           layerMode === m
-                            ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
-                            : "border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+                            ? "border-prism/60 bg-prism/15 text-prism-soft"
+                            : "border-white/10 bg-[#08090a] text-slate-300 hover:text-white"
                         }`}
                       >
                         {lbl}
@@ -3235,7 +3235,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                         type="checkbox"
                         checked={showMapBg}
                         onChange={(e) => setShowMapBg(e.target.checked)}
-                        className="accent-teal-400"
+                        className="accent-prism"
                       />
                     </label>
                     <button
@@ -3244,7 +3244,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                         resetCamera();
                         setShowMapMenu(false);
                       }}
-                      className="w-full text-left px-2 py-1 rounded hover:bg-white/5 text-teal-300"
+                      className="w-full text-left px-2 py-1 rounded hover:bg-white/5 text-prism-soft"
                     >
                       Reset Zoom &amp; Fit
                     </button>
@@ -3265,7 +3265,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
               className={`w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border backdrop-blur-md transition-colors text-[11px] font-medium ${
                 autoFocus
                   ? "border-amber-400/60 bg-amber-500/15 text-amber-300"
-                  : "border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25"
+                  : "border-white/10 bg-[#101214]/90 text-slate-200 hover:border-white/25"
               }`}
             >
               <Target className="w-3.5 h-3.5 shrink-0" />
@@ -3282,8 +3282,8 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
               }}
               className={`w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border backdrop-blur-md transition-colors text-[11px] font-medium ${
                 showDrawMenu || drawTool !== "select"
-                  ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
-                  : "border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25"
+                  ? "border-prism/60 bg-prism/15 text-prism-soft"
+                  : "border-white/10 bg-[#101214]/90 text-slate-200 hover:border-white/25"
               }`}
             >
               <Pencil className="w-3.5 h-3.5 shrink-0" />
@@ -3294,9 +3294,9 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
               <button
                 type="button"
                 onClick={onOpenMergePov}
-                className="w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25 backdrop-blur-md text-[11px] font-medium"
+                className="w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/10 bg-[#101214]/90 text-slate-200 hover:border-white/25 backdrop-blur-md text-[11px] font-medium"
               >
-                <Users className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                <Users className="w-3.5 h-3.5 text-prism shrink-0" />
                 + POV
               </button>
             )}
@@ -3315,21 +3315,21 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                 title="Replay Audio Foley"
                 className={`w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border backdrop-blur-md text-[11px] font-medium ${
                   showAudioMenu
-                    ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
+                    ? "border-prism/60 bg-prism/15 text-prism-soft"
                     : audioSettings.muted
-                      ? "border-white/10 bg-[#12161d]/90 text-slate-400 hover:border-white/25"
-                      : "border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25"
+                      ? "border-white/10 bg-[#101214]/90 text-slate-400 hover:border-white/25"
+                      : "border-white/10 bg-[#101214]/90 text-slate-200 hover:border-white/25"
                 }`}
               >
                 {audioSettings.muted ? (
                   <VolumeX className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                 ) : (
-                  <Volume2 className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                  <Volume2 className="w-3.5 h-3.5 text-prism shrink-0" />
                 )}
                 Audio
               </button>
               {showAudioMenu && (
-                <div className="absolute right-full mr-2 top-0 w-56 rounded-lg border border-white/10 bg-[#12161d]/95 p-3 shadow-2xl z-30 space-y-2 text-xs backdrop-blur-md">
+                <div className="absolute right-full mr-2 top-0 w-56 rounded-lg border border-white/10 bg-[#101214]/95 p-3 shadow-2xl z-30 space-y-2 text-xs backdrop-blur-md">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-200">Replay Foley Audio</span>
                     <button
@@ -3341,7 +3341,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                       className={`px-2 py-0.5 rounded border text-[10px] font-mono ${
                         audioSettings.muted
                           ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
-                          : "border-teal-500/40 bg-teal-500/15 text-teal-300"
+                          : "border-prism/40 bg-prism/15 text-prism-soft"
                       }`}
                     >
                       {audioSettings.muted ? "Muted" : "Active"}
@@ -3367,7 +3367,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                         });
                       }}
                       aria-label="Replay audio volume"
-                      className="w-full accent-teal-400"
+                      className="w-full accent-prism"
                     />
                   </div>
                   <div className="pt-1.5 border-t border-white/10 space-y-1">
@@ -3394,7 +3394,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                               },
                             })
                           }
-                          className="accent-teal-400"
+                          className="accent-prism"
                         />
                       </label>
                     ))}
@@ -3417,8 +3417,8 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
               aria-label="Legend"
               className={`w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border backdrop-blur-md text-[11px] font-medium ${
                 showLegend
-                  ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
-                  : "border-white/10 bg-[#12161d]/90 text-slate-200 hover:border-white/25"
+                  ? "border-prism/60 bg-prism/15 text-prism-soft"
+                  : "border-white/10 bg-[#101214]/90 text-slate-200 hover:border-white/25"
               }`}
             >
               <HelpCircle className="w-3.5 h-3.5 shrink-0" />
@@ -3581,13 +3581,13 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           {!selectedBroadcastSnap && followedPlayer && (
             <div
               data-testid="player-telemetry-card"
-              className="pointer-events-auto w-full rounded-lg border border-white/15 bg-[#12161d]/95 p-2.5 shadow-xl backdrop-blur-md space-y-1.5 text-[11px]"
+              className="pointer-events-auto w-full rounded-lg border border-white/15 bg-[#101214]/95 p-2.5 shadow-xl backdrop-blur-md space-y-1.5 text-[11px]"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${
-                      (followedPlayer.team === effectiveUsTeam) ? "bg-teal-400" : "bg-rose-400"
+                      (followedPlayer.team === effectiveUsTeam) ? "bg-prism" : "bg-rose-400"
                     }`}
                   />
                   <span className="font-sans font-semibold text-slate-100 truncate">
@@ -3638,7 +3638,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                   {followedLiveEntity?.alive ? Math.round(followedLiveEntity.hp) : "DEAD"}
                 </span>
                 {followedLiveEntity?.stance && (
-                  <span className="px-1 rounded bg-white/10 text-[9px] uppercase text-teal-300">
+                  <span className="px-1 rounded bg-white/10 text-[9px] uppercase text-prism-soft">
                     {followedLiveEntity.stance}
                   </span>
                 )}
@@ -3647,7 +3647,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                 <div className="flex items-center justify-between text-[10px] text-slate-300">
                   <span className="truncate">{followedLiveEntity.weaponName ?? "Weapon"}</span>
                   {followedLiveEntity.ammoInMag !== undefined && (
-                    <span className="text-teal-300 tabular-nums">
+                    <span className="text-prism-soft tabular-nums">
                       {followedLiveEntity.ammoInMag}
                       {followedLiveEntity.ammoReserve !== undefined ? `/${followedLiveEntity.ammoReserve}` : ""}
                     </span>
@@ -3670,11 +3670,11 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="rounded border border-white/10 bg-[#12161d]/85 px-2 py-1 text-slate-300 backdrop-blur-sm">
+            <div className="rounded border border-white/10 bg-[#101214]/85 px-2 py-1 text-slate-300 backdrop-blur-sm">
               {activeVectorMeta.displayName}
             </div>
             {/* Zoom & Fullscreen Controls (anchored bottom-left to leave bottom-right free for Broadcast Selected Player card) */}
-            <div className="pointer-events-auto flex items-center gap-1 rounded-md border border-white/10 bg-[#12161d]/90 p-1 backdrop-blur-md text-xs">
+            <div className="pointer-events-auto flex items-center gap-1 rounded-md border border-white/10 bg-[#101214]/90 p-1 backdrop-blur-md text-xs">
               <button
                 type="button"
                 onClick={() =>
@@ -3696,7 +3696,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                 title="Reset zoom & pan (Fit)"
                 className="px-1.5 py-0.5 rounded font-mono text-[11px] tabular-nums text-slate-200 hover:bg-white/5 inline-flex items-center gap-1"
               >
-                {camera.zoom > 1.02 && <RotateCcw className="w-3 h-3 text-teal-400" />}
+                {camera.zoom > 1.02 && <RotateCcw className="w-3 h-3 text-prism" />}
                 {camera.zoom.toFixed(1)}×
               </button>
               <button
@@ -3719,7 +3719,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
               </button>
             </div>
             {followedPlayerId && (
-              <div className="pointer-events-auto flex items-center gap-1.5 rounded border border-amber-400/40 bg-[#12161d]/90 px-2 py-1 text-amber-300">
+              <div className="pointer-events-auto flex items-center gap-1.5 rounded border border-amber-400/40 bg-[#101214]/90 px-2 py-1 text-amber-300">
                 <span>Following {playerMap.get(followedPlayerId)?.ign}</span>
                 <button
                   type="button"
@@ -3732,7 +3732,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
               </div>
             )}
             {!followedPlayerId && autoFocus && (
-              <div className="pointer-events-auto flex items-center gap-1.5 rounded border border-amber-400/40 bg-[#12161d]/90 px-2 py-1 text-amber-300">
+              <div className="pointer-events-auto flex items-center gap-1.5 rounded border border-amber-400/40 bg-[#101214]/90 px-2 py-1 text-amber-300">
                 <span>Auto Focus · Gunfights</span>
                 <button
                   type="button"

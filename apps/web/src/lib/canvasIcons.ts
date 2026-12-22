@@ -20,7 +20,7 @@ function drawEffectivenessBadge(
   ctx.arc(bx, by, 5.2, 0, Math.PI * 2);
   ctx.fillStyle = good ? "#16a34a" : "#dc2626";
   ctx.fill();
-  ctx.strokeStyle = "#0b0d11";
+  ctx.strokeStyle = "#08090a";
   ctx.lineWidth = 1.2;
   ctx.stroke();
 
@@ -167,7 +167,7 @@ export function drawUtilityEffect(
       ctx.stroke();
       const head = toCanvas(ptsIn[ptsIn.length - 1].x, ptsIn[ptsIn.length - 1].z);
       ctx.setLineDash([]);
-      ctx.fillStyle = "#0b0d11";
+      ctx.fillStyle = "#08090a";
       ctx.beginPath();
       ctx.arc(head.cx, head.cy, 8, 0, Math.PI * 2);
       ctx.fill();
@@ -233,7 +233,7 @@ export function drawUtilityEffect(
     ctx.arc(fx, fy, 4.2, 0, Math.PI * 2);
     ctx.fillStyle = ringColor;
     ctx.fill();
-    ctx.strokeStyle = "#0b0d11";
+    ctx.strokeStyle = "#08090a";
     ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.restore();
@@ -351,7 +351,7 @@ export function drawKnifeBadge(ctx: CanvasRenderingContext2D, px: number, py: nu
   ctx.save();
   ctx.translate(kx, ky);
   ctx.rotate(-Math.PI / 4);
-  ctx.strokeStyle = "#0b0d11";
+  ctx.strokeStyle = "#08090a";
   ctx.lineWidth = 2.6;
   ctx.beginPath();
   ctx.moveTo(-4, 0);
@@ -406,7 +406,7 @@ export function drawElevationTriangle(
     ctx.lineTo(tx - 3.8, ty - 2.6);
   }
   ctx.closePath();
-  ctx.strokeStyle = "#0b0d11";
+  ctx.strokeStyle = "#08090a";
   ctx.lineWidth = 2.4;
   ctx.stroke();
   ctx.fillStyle = elevation === "upper" ? "#f8fafc" : "#38bdf8";
@@ -424,7 +424,7 @@ export function drawSpawnMarker(
   ctx.save();
   if (kind === "rotation_diamond") {
     ctx.fillStyle = color;
-    ctx.strokeStyle = "#0b0d11";
+    ctx.strokeStyle = "#08090a";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(x, y - 5.2);

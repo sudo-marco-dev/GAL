@@ -136,10 +136,10 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
       aria-modal="true"
       aria-label="Configure My IGN and Team Roster"
     >
-      <div className="w-full max-w-2xl rounded-xl border border-white/15 bg-[#12161d] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="w-full max-w-2xl rounded-xl border border-white/15 bg-[#101214] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-            <Users className="w-4 h-4 text-teal-400" />
+            <Users className="w-4 h-4 text-prism" />
             My IGN &amp; Combined Team Rosters
           </div>
           <button
@@ -160,7 +160,7 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
           )}
 
           {/* Step 1: Primary IGN (fixes Us vs Opponent orientation when opponent .bin is imported) */}
-          <div className="rounded-lg border border-white/10 bg-[#0b0d11] p-3.5 space-y-2">
+          <div className="rounded-lg border border-white/10 bg-[#08090a] p-3.5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="font-semibold text-slate-100">1. My IGN (Perspective Anchor)</div>
@@ -172,7 +172,7 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={handleSavePerspectiveOnly}
-                className="px-2.5 py-1 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25 font-medium"
+                className="px-2.5 py-1 rounded border border-prism/40 bg-prism/15 text-prism-hi hover:bg-prism/25 font-medium"
               >
                 Apply My IGN
               </button>
@@ -187,7 +187,7 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
                   setSelectedMemberIds((prev) => [nextId, ...prev]);
                 }
               }}
-              className="w-full rounded border border-white/10 bg-[#12161d] px-2.5 py-1.5 text-slate-100"
+              className="w-full rounded border border-white/10 bg-[#101214] px-2.5 py-1.5 text-slate-100"
             >
               <option value="">Auto (.bin POV recorder)</option>
               {players.map((p) => (
@@ -199,7 +199,7 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
           </div>
 
           {/* Step 2: Combined Teammates + Subs Roster */}
-          <form onSubmit={handleSaveRoster} className="rounded-lg border border-white/10 bg-[#0b0d11] p-3.5 space-y-3">
+          <form onSubmit={handleSaveRoster} className="rounded-lg border border-white/10 bg-[#08090a] p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="font-semibold text-slate-100">
@@ -217,9 +217,9 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
                     setRosterName("");
                     setSelectedMemberIds(myPlayerId ? [myPlayerId] : []);
                   }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#12161d] text-slate-300 hover:text-white"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#101214] text-slate-300 hover:text-white"
                 >
-                  <Plus className="w-3 h-3 text-teal-400" />
+                  <Plus className="w-3 h-3 text-prism" />
                   New Roster
                 </button>
               )}
@@ -232,8 +232,8 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
                     key={r.id}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border ${
                       editingRosterId === r.id
-                        ? "border-teal-500/50 bg-teal-500/15 text-teal-200"
-                        : "border-white/10 bg-[#12161d] text-slate-300"
+                        ? "border-prism/50 bg-prism/15 text-prism-hi"
+                        : "border-white/10 bg-[#101214] text-slate-300"
                     }`}
                   >
                     <button
@@ -277,21 +277,21 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
                 placeholder="Team / Roster name (e.g. AE Main + Subs)"
                 value={rosterName}
                 onChange={(e) => setRosterName(e.target.value)}
-                className="rounded border border-white/10 bg-[#12161d] px-2.5 py-1.5 text-slate-100"
+                className="rounded border border-white/10 bg-[#101214] px-2.5 py-1.5 text-slate-100"
               />
               <input
                 type="text"
                 placeholder="Search player IGN or UID..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="rounded border border-white/10 bg-[#12161d] px-2.5 py-1.5 text-slate-100"
+                className="rounded border border-white/10 bg-[#101214] px-2.5 py-1.5 text-slate-100"
               />
             </div>
 
-            <div className="max-h-52 overflow-y-auto divide-y divide-white/5 rounded border border-white/10 bg-[#12161d]">
+            <div className="max-h-52 overflow-y-auto divide-y divide-white/5 rounded border border-white/10 bg-[#101214]">
               {loadingPlayers ? (
                 <div className="p-4 flex items-center justify-center gap-2 text-slate-400">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-400" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-prism" />
                   Loading players...
                 </div>
               ) : filteredPlayers.length === 0 ? (
@@ -310,11 +310,11 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleMember(p.id)}
-                          className="accent-teal-400"
+                          className="accent-prism"
                         />
                         <span className="font-medium text-slate-200 truncate">{p.ign}</span>
                         {isAnchor && (
-                          <span className="px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-300 font-mono text-[10px]">
+                          <span className="px-1.5 py-0.5 rounded bg-prism/20 text-prism-soft font-mono text-[10px]">
                             YOU
                           </span>
                         )}
@@ -324,7 +324,7 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
                           </span>
                         )}
                       </div>
-                      <span className="text-[10px] font-mono text-[#7a8296] shrink-0" title={`UID ${p.id}`}>
+                      <span className="text-[10px] font-mono text-[#6c7382] shrink-0" title={`UID ${p.id}`}>
                         …{p.id.slice(-6)} · {p.customCount}C/{p.matchesCount}M
                       </span>
                     </label>
@@ -340,7 +340,7 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
               <button
                 type="submit"
                 disabled={busy || !rosterName.trim()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-teal-500 text-slate-950 font-semibold hover:bg-teal-400 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-prism text-slate-950 font-semibold hover:bg-prism disabled:opacity-40"
               >
                 <Check className="w-3.5 h-3.5" />
                 {editingRosterId ? "Save & Use Roster" : "Create & Use Roster"}

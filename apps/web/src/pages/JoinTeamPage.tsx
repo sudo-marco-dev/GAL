@@ -1,5 +1,7 @@
 import React, { useState } from "react";
+import { motion } from "motion/react";
 import { KeyRound, Loader2, LogOut, Plus } from "lucide-react";
+import { TACTICAL_EASE, TacticalReticleBg } from "../components/MotionPrimitives";
 import { useAuth } from "../context/AuthContext";
 import { PrismLogoMark } from "./AuthGatePage";
 
@@ -40,11 +42,17 @@ export const JoinTeamPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#0b0d11] text-slate-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-xl border border-white/10 bg-[#12161d] p-7 space-y-6 shadow-2xl">
+    <div className="prism-grid-bg relative min-h-screen text-bone flex items-center justify-center p-4 overflow-hidden">
+      <TacticalReticleBg />
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.26, ease: TACTICAL_EASE }}
+        className="prism-ticks relative z-10 w-full max-w-md rounded-[10px] border border-white/[0.12] bg-surface p-7 space-y-6 shadow-2xl"
+      >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg border border-teal-500/40 bg-teal-500/15 flex items-center justify-center text-teal-400 shrink-0">
+            <div className="w-9 h-9 rounded-lg border border-prism/40 bg-prism/15 flex items-center justify-center text-prism shrink-0">
               <PrismLogoMark className="w-5 h-5" />
             </div>
             <div>
@@ -77,13 +85,13 @@ export const JoinTeamPage: React.FC = () => {
               value={inviteCode}
               onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
               placeholder="e.g. NER-MAIN5-8K2P"
-              className="w-full h-9 rounded-md border border-white/10 bg-[#0b0d11] px-3 text-xs font-mono tracking-wider text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-teal-500/60"
+              className="w-full h-9 rounded-md border border-white/10 bg-[#08090a] px-3 text-xs font-mono tracking-wider text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-prism/60"
             />
           </div>
           <button
             type="submit"
             disabled={busy !== null}
-            className="w-full h-9 rounded-md bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+            className="w-full h-9 rounded-md bg-bone hover:bg-white text-canvas text-xs font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.98] disabled:opacity-50"
           >
             {busy === "invite" ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -96,7 +104,7 @@ export const JoinTeamPage: React.FC = () => {
 
         {profile?.isPlatformAdmin && (
           <div className="pt-4 border-t border-white/10 space-y-3">
-            <div className="text-xs font-medium text-teal-300">
+            <div className="text-xs font-medium text-prism-soft">
               Platform Admin · Create Team Workspace
             </div>
             <form onSubmit={(e) => void handleCreate(e)} className="space-y-2.5">
@@ -107,7 +115,7 @@ export const JoinTeamPage: React.FC = () => {
                   value={teamName}
                   onChange={(e) => setTeamName(e.target.value)}
                   placeholder="Team name"
-                  className="col-span-2 h-9 rounded-md border border-white/10 bg-[#0b0d11] px-3 text-xs text-slate-100 focus:outline-none focus:border-teal-500/60"
+                  className="col-span-2 h-9 rounded-md border border-white/10 bg-[#08090a] px-3 text-xs text-slate-100 focus:outline-none focus:border-prism/60"
                 />
                 <input
                   type="text"
@@ -115,13 +123,13 @@ export const JoinTeamPage: React.FC = () => {
                   onChange={(e) => setClanTag(e.target.value)}
                   placeholder="Tag"
                   maxLength={16}
-                  className="h-9 rounded-md border border-white/10 bg-[#0b0d11] px-3 text-xs text-slate-100 focus:outline-none focus:border-teal-500/60"
+                  className="h-9 rounded-md border border-white/10 bg-[#08090a] px-3 text-xs text-slate-100 focus:outline-none focus:border-prism/60"
                 />
               </div>
               <button
                 type="submit"
                 disabled={busy !== null}
-                className="w-full h-9 rounded-md border border-teal-500/40 bg-teal-500/15 hover:bg-teal-500/25 text-teal-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                className="w-full h-9 rounded-md border border-prism/40 bg-prism/15 hover:bg-prism/25 text-prism-hi text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 {busy === "create" ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -139,7 +147,7 @@ export const JoinTeamPage: React.FC = () => {
             {errorMsg}
           </div>
         )}
-      </div>
+      </motion.div>
     </div>
   );
 };

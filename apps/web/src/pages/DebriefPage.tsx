@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { usePrismToast } from "../components/MotionPrimitives";
 import {
   AlertTriangle,
   Award,
@@ -144,8 +145,8 @@ const ReviewRadarChart: React.FC<{
       )}
       <polygon
         points={axes.map((a) => pt(a.val, a.angle)).join(" ")}
-        fill="rgba(20,184,166,0.26)"
-        stroke="#14b8a6"
+        fill="rgba(212, 255, 59,0.26)"
+        stroke="#d4ff3b"
         strokeWidth={2}
       />
       {axes.map((a) => {
@@ -170,6 +171,7 @@ const ReviewRadarChart: React.FC<{
 };
 
 export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
+  const pushToast = usePrismToast();
   const [focusSide, setFocusSide] = useState<"us" | "opponent">("us");
   const [sessions, setSessions] = useState<DebriefSessionItem[]>([]);
   const [selectedSessionKey, setSelectedSessionKey] = useState<string>("");
@@ -385,11 +387,11 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
     <div className={debrief && debrief.mapsCount > 0 ? "has-print-report" : ""}>
       <div className="print-screen-view space-y-5">
       {/* Header & Controls */}
-      <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-card">
+      <div className="prism-ticks rounded-[6px] border border-white/[0.08] bg-surface p-4 space-y-3 print-card">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-base font-semibold text-slate-100 flex items-center gap-2">
-              <Award className="w-4 h-4 text-teal-400" />
+              <Award className="w-4 h-4 text-prism" />
               Scrim &amp; Match Debrief
             </h1>
             <p className="text-xs text-slate-400 print-muted">
@@ -408,53 +410,54 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                 const text = formatDebriefDiscordBrief(data, { rosterName: debrief.focusTeamLabel });
                 void navigator.clipboard?.writeText(text).then(() => {
                   setCopiedBrief(true);
+                  pushToast("Copied Discord debrief brief");
                   window.setTimeout(() => setCopiedBrief(false), 2000);
                 });
               }}
-              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/[0.12] bg-[#13171f] text-[#eef0f5] hover:bg-[#1c212b] disabled:opacity-40 transition-colors"
+              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/[0.12] bg-[#101214] text-[#f4f5f7] hover:bg-[#171a1f] disabled:opacity-40 transition-colors"
               title="Copy formatted scrim debrief summary for Discord or group chat"
             >
-              {copiedBrief ? <Check className="w-3.5 h-3.5 text-teal-400" /> : <Copy className="w-3.5 h-3.5 text-[#a3a9b8]" />}
+              {copiedBrief ? <Check className="w-3.5 h-3.5 text-prism" /> : <Copy className="w-3.5 h-3.5 text-[#a0a6b2]" />}
               {copiedBrief ? "Copied" : "Copy Discord brief"}
             </button>
             <button
               type="button"
               disabled={!debrief || debrief.mapsCount === 0 || exportingPdf !== null}
               onClick={() => void handleExportPdf("one_page", "pdf")}
-              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-teal-500/40 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25 disabled:opacity-40"
+              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-prism/40 bg-prism/15 text-prism-hi hover:bg-prism/25 disabled:opacity-40"
               title="Download dark A4 1-page executive sheet PDF"
             >
-              <Printer className="w-3.5 h-3.5 text-teal-300" />
+              <Printer className="w-3.5 h-3.5 text-prism-soft" />
               {exportingPdf === "one_page:pdf" ? "Generating…" : "1-Page PDF"}
             </button>
             <button
               type="button"
               disabled={!debrief || debrief.mapsCount === 0 || exportingPdf !== null}
               onClick={() => void handleExportPdf("full", "pdf")}
-              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/[0.12] bg-[#171c25] text-slate-200 hover:text-white hover:border-teal-500/40 disabled:opacity-40"
+              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/[0.12] bg-[#171a1f] text-slate-200 hover:text-white hover:border-prism/40 disabled:opacity-40"
               title="Download dark full multi-page debrief PDF"
             >
-              <Printer className="w-3.5 h-3.5 text-teal-400" />
+              <Printer className="w-3.5 h-3.5 text-prism" />
               {exportingPdf === "full:pdf" ? "Generating…" : "Full PDF"}
             </button>
             <button
               type="button"
               disabled={!debrief || debrief.mapsCount === 0 || exportingPdf !== null}
               onClick={() => void handleExportPdf("one_page", "png")}
-              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-sky-500/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border border-white/[0.14] bg-raised text-bone hover:border-prism/45 disabled:opacity-40 transition-colors"
               title="Download dark 2x retina 1-page executive PNG image"
             >
-              <ImageIcon className="w-3.5 h-3.5 text-sky-300" />
+              <ImageIcon className="w-3.5 h-3.5 text-ink-2" />
               {exportingPdf === "one_page:png" ? "Rendering…" : "1-Page PNG"}
             </button>
             <button
               type="button"
               disabled={!debrief || debrief.mapsCount === 0 || exportingPdf !== null}
               onClick={() => void handleExportPdf("full", "png")}
-              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/[0.12] bg-[#171c25] text-slate-200 hover:text-white hover:border-sky-500/40 disabled:opacity-40"
+              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border border-white/[0.12] bg-raised text-ink-2 hover:text-bone hover:border-white/[0.24] disabled:opacity-40 transition-colors"
               title="Download full-length dark 2x retina debrief PNG image"
             >
-              <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
+              <ImageIcon className="w-3.5 h-3.5 text-ink-3" />
               {exportingPdf === "full:png" ? "Rendering…" : "Full PNG"}
             </button>
           </div>
@@ -470,7 +473,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                 setSelectedSessionKey(e.target.value);
                 void loadSessionsAndDebrief(e.target.value, focusPlayerId);
               }}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200"
             >
               {sessions.length === 0 ? (
                 <option value="">No matching sessions</option>
@@ -492,7 +495,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
               onChange={(e) => {
                 setFocusPlayerId(e.target.value);
               }}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200"
             >
               <option value="">Coach Team Overview (All Roster)</option>
               {(debrief?.availablePlayers ?? []).map((p) => (
@@ -519,7 +522,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
       </div>
 
       {toastMsg && (
-        <div className="rounded-md border border-teal-500/40 bg-teal-500/15 px-3 py-2 text-xs text-teal-200 flex items-center gap-2 no-print">
+        <div className="rounded-md border border-prism/40 bg-prism/15 px-3 py-2 text-xs text-prism-hi flex items-center gap-2 no-print">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{toastMsg}</span>
         </div>
@@ -540,7 +543,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           ))}
         </div>
       ) : !debrief || debrief.mapsCount === 0 ? (
-        <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-8 text-center text-xs text-slate-400">
+        <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-8 text-center text-xs text-slate-400">
           No custom scrim replays found yet. Import custom scrim `.bin` files in Matches to generate team and roster debriefs.
         </div>
       ) : (
@@ -554,13 +557,13 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                 label: "Match Rating",
                 value: debrief.kpis.rating.toFixed(2),
                 sub: formatDelta(debrief.kpis.ratingDelta, "", 2) ?? "1.00 = lobby avg",
-                accent: debrief.kpis.rating >= 1.05 ? "text-teal-300" : debrief.kpis.rating < 0.92 ? "text-rose-300" : "text-slate-100",
+                accent: debrief.kpis.rating >= 1.05 ? "text-prism-soft" : debrief.kpis.rating < 0.92 ? "text-rose-300" : "text-slate-100",
               },
               {
                 label: "K / D",
                 value: debrief.kpis.kd.toFixed(2),
                 sub: `${debrief.kpis.kills}K / ${debrief.kpis.deaths}D${debrief.kpis.kdDelta !== null ? ` (${debrief.kpis.kdDelta >= 0 ? "+" : ""}${debrief.kpis.kdDelta.toFixed(2)})` : ""}`,
-                accent: debrief.kpis.kd >= 1 ? "text-teal-300" : "text-amber-300",
+                accent: debrief.kpis.kd >= 1 ? "text-prism-soft" : "text-amber-300",
               },
               {
                 label: debrief.kpis.hasSnd && debrief.kpis.sndAdr !== null ? "S&D ADR" : "Dmg / Map",
@@ -585,7 +588,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                 label: "Deaths Traded",
                 value: debrief.kpis.deathsTradedPct !== null ? `${debrief.kpis.deathsTradedPct.toFixed(0)}%` : "—",
                 sub: `${debrief.whyYouDied.tradedPct.toFixed(0)}% lobby trade rate`,
-                accent: (debrief.kpis.deathsTradedPct ?? 0) >= 45 ? "text-teal-300" : "text-amber-300",
+                accent: (debrief.kpis.deathsTradedPct ?? 0) >= 45 ? "text-prism-soft" : "text-amber-300",
               },
               {
                 label: "Avg Alive / Life",
@@ -599,7 +602,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
             ].map((tile) => (
               <div
                 key={tile.label}
-                className="rounded-lg border border-white/[0.08] bg-[#12161d] p-3 print-card"
+                className="rounded-lg border border-white/[0.08] bg-[#101214] p-3 print-card"
               >
                 <div className="text-[11px] text-slate-400 print-muted">{tile.label}</div>
                 <div className={`text-xl font-bold tabular-nums mt-0.5 ${tile.accent}`}>{tile.value}</div>
@@ -631,7 +634,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
               ].map((m) => (
                 <div
                   key={m.label}
-                  className="rounded-lg border border-white/[0.08] bg-[#12161d] px-3 py-2"
+                  className="rounded-lg border border-white/[0.08] bg-[#101214] px-3 py-2"
                 >
                   <div className="text-[10px] text-slate-400">{m.label}</div>
                   <div className="text-sm font-semibold font-mono tabular-nums text-slate-100 mt-0.5">
@@ -643,7 +646,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           )}
 
           {/* Narrative Verdict + 9 Rating Factors */}
-          <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-card">
+          <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 print-card">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-100 flex items-center gap-2">
                 <Flame className="w-4 h-4 text-amber-400" />
@@ -656,7 +659,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
               </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 {debrief.verdict.bestFactor && (
-                  <span className="px-2 py-0.5 rounded bg-teal-500/15 border border-teal-500/40 text-teal-200">
+                  <span className="px-2 py-0.5 rounded bg-prism/15 border border-prism/40 text-prism-hi">
                     Peak: {debrief.verdict.bestFactor.label} {debrief.verdict.bestFactor.value.toFixed(2)}×
                   </span>
                 )}
@@ -673,10 +676,10 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                 const v = debrief.kpis.ratingFactors[key];
                 const tone =
                   v >= 1.15
-                    ? "border-teal-500/40 bg-teal-500/10 text-teal-200"
+                    ? "border-prism/40 bg-prism/10 text-prism-hi"
                     : v < 0.85
                       ? "border-rose-500/40 bg-rose-500/10 text-rose-200"
-                      : "border-white/[0.08] bg-[#0b0d11] text-slate-300";
+                      : "border-white/[0.08] bg-[#08090a] text-slate-300";
                 return (
                   <div key={key} className={`rounded border px-2 py-1 text-center ${tone}`}>
                     <div className="text-[10px] opacity-80">{label}</div>
@@ -689,8 +692,8 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
 
           {/* What Worked vs Focus Next */}
           <div className="grid grid-cols-1 lg:grid-cols-2 print:grid-cols-2 gap-4">
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2.5 print-card">
-              <div className="text-xs font-semibold text-teal-300 flex items-center gap-1.5">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-2.5 print-card">
+              <div className="text-xs font-semibold text-prism-soft flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4" />
                 What Worked
               </div>
@@ -701,12 +704,12 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                   {debrief.whatWorked.map((item, idx) => (
                     <div
                       key={idx}
-                      className="rounded border border-teal-500/20 bg-teal-500/[0.05] p-2.5 space-y-0.5"
+                      className="rounded border border-prism/20 bg-prism/[0.05] p-2.5 space-y-0.5"
                     >
                       <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-100">
                         <span>{item.title}</span>
                         {item.metric && (
-                          <span className="font-mono text-[11px] text-teal-300">{item.metric}</span>
+                          <span className="font-mono text-[11px] text-prism-soft">{item.metric}</span>
                         )}
                       </div>
                       <p className="text-[11px] text-slate-400 print-muted">{item.detail}</p>
@@ -716,7 +719,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
               )}
             </div>
 
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2.5 print-card">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-2.5 print-card">
               <div className="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4" />
                 Focus Next (Actionable VOD + Objectives)
@@ -749,7 +752,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                                 key={`${clip.replayId}-${clip.tMs}-${cIdx}`}
                                 type="button"
                                 onClick={() => onOpenReplay(clip.replayId, clip.tMs)}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0b0d11] border border-white/[0.1] text-[11px] text-teal-300 hover:border-teal-400"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#08090a] border border-white/[0.1] text-[11px] text-prism-soft hover:border-prism"
                               >
                                 <Play className="w-2.5 h-2.5 fill-current" />
                                 {clip.mapName} {clip.timeLabel}
@@ -762,7 +765,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                                 onClick={() => handleMakeObjective(idx, item.suggestObjective!)}
                                 className={`ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-medium ${
                                   alreadySaved
-                                    ? "border-teal-500/40 bg-teal-500/20 text-teal-200"
+                                    ? "border-prism/40 bg-prism/20 text-prism-hi"
                                     : "border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
                                 }`}
                               >
@@ -783,14 +786,14 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           {/* 3-Column Diagnostics: Why You Died | Your Fights | Hill Positioning */}
           <div className="grid grid-cols-1 lg:grid-cols-3 print:grid-cols-2 gap-4">
             {/* Why You Died */}
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-card">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 print-card">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
                   <Shield className="w-4 h-4 text-rose-400" />
                   Why You Died ({debrief.whyYouDied.totalDeaths})
                 </h2>
                 <span className="text-[11px] text-slate-400">
-                  Traded: <strong className="text-teal-300">{debrief.whyYouDied.tradedPct.toFixed(0)}%</strong>
+                  Traded: <strong className="text-prism-soft">{debrief.whyYouDied.tradedPct.toFixed(0)}%</strong>
                 </span>
               </div>
               <div className="space-y-2">
@@ -799,7 +802,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                     r.tone === "bad"
                       ? "bg-rose-500"
                       : r.tone === "ok"
-                        ? "bg-teal-500"
+                        ? "bg-prism"
                         : "bg-slate-500";
                   return (
                     <div key={r.key} className="space-y-1">
@@ -812,7 +815,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                           )}
                         </span>
                       </div>
-                      <div className="h-1.5 rounded bg-[#0b0d11] overflow-hidden">
+                      <div className="h-1.5 rounded bg-[#08090a] overflow-hidden">
                         <div
                           className={`h-full rounded ${barColor}`}
                           style={{ width: `${Math.min(100, Math.max(2, r.pct))}%` }}
@@ -826,7 +829,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                 <div className="pt-2 border-t border-white/[0.06] text-[11px] text-slate-400 flex flex-wrap gap-1.5">
                   <span className="text-slate-500">Killed mostly by:</span>
                   {debrief.whyYouDied.killedMostlyBy.map((k) => (
-                    <span key={k.category} className="px-1.5 py-0.5 rounded bg-[#0b0d11] text-slate-300">
+                    <span key={k.category} className="px-1.5 py-0.5 rounded bg-[#08090a] text-slate-300">
                       {k.category} ({k.count})
                     </span>
                   ))}
@@ -835,14 +838,14 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
             </div>
 
             {/* Your Fights */}
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-card">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 print-card">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                  <Crosshair className="w-4 h-4 text-teal-400" />
+                  <Crosshair className="w-4 h-4 text-prism" />
                   Your Fights (Distance W–L)
                 </h2>
                 {debrief.yourFights.topWeapon && (
-                  <span className="text-[11px] text-teal-300">
+                  <span className="text-[11px] text-prism-soft">
                     Top: {debrief.yourFights.topWeapon.name} ({debrief.yourFights.topWeapon.kills}K)
                   </span>
                 )}
@@ -856,14 +859,14 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                         <span className="text-slate-200 font-medium">{d.label} ({d.bucket})</span>
                         <span className="font-mono tabular-nums text-slate-300">
                           {d.wins}W – {d.losses}L ·{" "}
-                          <strong className={d.winPct >= 52 ? "text-teal-300" : d.winPct < 45 ? "text-rose-300" : "text-slate-200"}>
+                          <strong className={d.winPct >= 52 ? "text-prism-soft" : d.winPct < 45 ? "text-rose-300" : "text-slate-200"}>
                             {tot > 0 ? `${d.winPct.toFixed(0)}%` : "—"}
                           </strong>
                         </span>
                       </div>
-                      <div className="h-2 rounded bg-[#0b0d11] overflow-hidden flex">
+                      <div className="h-2 rounded bg-[#08090a] overflow-hidden flex">
                         <div
-                          className="h-full bg-teal-500"
+                          className="h-full bg-prism"
                           style={{ width: `${tot > 0 ? d.winPct : 0}%` }}
                         />
                         <div
@@ -880,7 +883,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                   {debrief.yourFights.killCategories.map((c) => (
                     <span
                       key={c.category}
-                      className="px-2 py-0.5 rounded bg-[#0b0d11] border border-white/[0.06] text-slate-300"
+                      className="px-2 py-0.5 rounded bg-[#08090a] border border-white/[0.06] text-slate-300"
                     >
                       {c.category}: {c.sharePct.toFixed(0)}%
                     </span>
@@ -890,16 +893,16 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
             </div>
 
             {/* Hill Positioning */}
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-card">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 print-card">
               <h2 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
                 <Target className="w-4 h-4 text-sky-400" />
                 Hill Positioning (Hardpoint)
               </h2>
               {debrief.hillPositioning ? (
                 <div className="space-y-3">
-                  <div className="h-4 rounded bg-[#0b0d11] overflow-hidden flex text-[10px] font-mono">
+                  <div className="h-4 rounded bg-[#08090a] overflow-hidden flex text-[10px] font-mono">
                     <div
-                      className="bg-teal-500 text-slate-950 font-semibold flex items-center justify-center"
+                      className="bg-prism text-slate-950 font-semibold flex items-center justify-center"
                       style={{ width: `${debrief.hillPositioning.onPct}%` }}
                       title={`On hill ${debrief.hillPositioning.onPct.toFixed(0)}%`}
                     >
@@ -921,19 +924,19 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
-                    <div className="rounded bg-[#0b0d11] p-2">
-                      <div className="text-teal-300 font-semibold tabular-nums">
+                    <div className="rounded bg-[#08090a] p-2">
+                      <div className="text-prism-soft font-semibold tabular-nums">
                         {debrief.hillPositioning.onPct.toFixed(1)}%
                       </div>
                       <div className="text-slate-400">On Hill</div>
                     </div>
-                    <div className="rounded bg-[#0b0d11] p-2">
+                    <div className="rounded bg-[#08090a] p-2">
                       <div className="text-sky-300 font-semibold tabular-nums">
                         {debrief.hillPositioning.edge8mPct.toFixed(1)}%
                       </div>
                       <div className="text-slate-400">Edge (&le;8m)</div>
                     </div>
-                    <div className="rounded bg-[#0b0d11] p-2">
+                    <div className="rounded bg-[#08090a] p-2">
                       <div className="text-slate-300 font-semibold tabular-nums">
                         {debrief.hillPositioning.awayPct.toFixed(1)}%
                       </div>
@@ -956,7 +959,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           </div>
 
           {/* Map-by-Map Breakdown + Expandable Rotation Grid */}
-          <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 print-section">
+          <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 print-section">
             <h2 className="text-xs font-semibold text-slate-100">Map-by-Map Session Log</h2>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left border-collapse">
@@ -1013,7 +1016,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                             <span
                               className={`px-1.5 py-0.5 rounded font-semibold text-[11px] ${
                                 m.outcome === "W"
-                                  ? "bg-teal-500/20 text-teal-300"
+                                  ? "bg-prism/20 text-prism-soft"
                                   : m.outcome === "L"
                                     ? "bg-rose-500/20 text-rose-300"
                                     : "bg-slate-600/30 text-slate-300"
@@ -1039,7 +1042,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                                 : "—"}
                           </td>
                           <td className="py-2 px-2 text-[11px] text-slate-400">
-                            {m.strongestFactor && <span className="text-teal-300">+{m.strongestFactor}</span>}
+                            {m.strongestFactor && <span className="text-prism-soft">+{m.strongestFactor}</span>}
                             {m.strongestFactor && m.weakestFactor ? " / " : ""}
                             {m.weakestFactor && <span className="text-rose-300">-{m.weakestFactor}</span>}
                           </td>
@@ -1047,7 +1050,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                             <button
                               type="button"
                               onClick={() => onOpenReplay(m.replayId)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0b0d11] border border-white/[0.1] text-[11px] text-teal-300 hover:border-teal-400"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#08090a] border border-white/[0.1] text-[11px] text-prism-soft hover:border-prism"
                             >
                               <Play className="w-2.5 h-2.5 fill-current" />
                               Watch
@@ -1055,7 +1058,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                           </td>
                         </tr>
                         {expanded && hasRot && (
-                          <tr className="bg-[#0b0d11]/80 border-b border-white/[0.06]">
+                          <tr className="bg-[#08090a]/80 border-b border-white/[0.06]">
                             <td colSpan={10} className="px-4 py-2.5">
                               <div className="text-[11px] text-slate-400 mb-1.5">
                                 Hardpoint Rotation Grid ({m.totalRotations - m.lateCount}/{m.totalRotations} on time)
@@ -1064,7 +1067,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                                 {m.rotationGrid.map((cell, cIdx) => {
                                   const cls =
                                     cell.status === "ok"
-                                      ? "bg-teal-500/20 border-teal-500/50 text-teal-200"
+                                      ? "bg-prism/20 border-prism/50 text-prism-hi"
                                       : cell.status === "late"
                                         ? "bg-amber-500/20 border-amber-500/50 text-amber-200"
                                         : cell.status === "died"
@@ -1103,7 +1106,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           />
 
           {/* Rate This Session + SVG Radar + Reviews Feed */}
-          <div className={`rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 ${reviews.length > 0 ? "print-section" : "no-print"}`}>
+          <div className={`rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 ${reviews.length > 0 ? "print-section" : "no-print"}`}>
             <button
               type="button"
               onClick={() => setReviewOpen((o) => !o)}
@@ -1134,7 +1137,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                       value={reviewerName}
                       onChange={(e) => setReviewerName(e.target.value)}
                       placeholder="Reviewer / Player Name"
-                      className="flex-1 rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
+                      className="flex-1 rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200"
                     />
                     <div className="flex items-center gap-1" aria-label="Star rating">
                       {[1, 2, 3, 4, 5].map((n) => (
@@ -1162,10 +1165,10 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                       { label: "Mental", val: mental, set: setMental },
                       { label: "Aim", val: aim, set: setAim },
                     ].map((axis) => (
-                      <div key={axis.label} className="rounded bg-[#0b0d11] p-2">
+                      <div key={axis.label} className="rounded bg-[#08090a] p-2">
                         <div className="flex justify-between text-[11px] text-slate-300 mb-1">
                           <span>{axis.label}</span>
-                          <span className="font-mono text-teal-300">{axis.val}/5</span>
+                          <span className="font-mono text-prism-soft">{axis.val}/5</span>
                         </div>
                         <input
                           type="range"
@@ -1174,7 +1177,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                           step={1}
                           value={axis.val}
                           onChange={(e) => axis.set(Number(e.target.value))}
-                          className="w-full accent-teal-400"
+                          className="w-full accent-prism"
                         />
                       </div>
                     ))}
@@ -1185,19 +1188,19 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                     placeholder="Key callout / discipline takeaways from this session..."
                     value={reviewNotes}
                     onChange={(e) => setReviewNotes(e.target.value)}
-                    className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
+                    className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200"
                   />
 
                   <button
                     type="submit"
                     disabled={savingReview || !reviewerName.trim()}
-                    className="px-3 py-1.5 rounded bg-teal-500 text-slate-950 font-semibold hover:bg-teal-400 disabled:opacity-50"
+                    className="px-3 py-1.5 rounded bg-prism text-slate-950 font-semibold hover:bg-prism disabled:opacity-50"
                   >
                     {savingReview ? "Saving..." : "Submit Session Review"}
                   </button>
                 </form>
 
-                <div className="lg:col-span-3 flex flex-col items-center justify-center rounded bg-[#0b0d11] p-3">
+                <div className="lg:col-span-3 flex flex-col items-center justify-center rounded bg-[#08090a] p-3">
                   <ReviewRadarChart
                     comms={comms}
                     teamwork={teamwork}
@@ -1212,12 +1215,12 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
 
                 <div className="lg:col-span-4 space-y-2 max-h-60 overflow-y-auto">
                   {reviews.length === 0 ? (
-                    <div className="text-xs text-slate-500 p-3 rounded bg-[#0b0d11]">
+                    <div className="text-xs text-slate-500 p-3 rounded bg-[#08090a]">
                       No reviews saved for this session yet.
                     </div>
                   ) : (
                     reviews.map((rev) => (
-                      <div key={rev.id} className="rounded bg-[#0b0d11] border border-white/[0.06] p-2.5 space-y-1">
+                      <div key={rev.id} className="rounded bg-[#08090a] border border-white/[0.06] p-2.5 space-y-1">
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-semibold text-slate-100">{rev.reviewerName}</span>
                           <div className="flex items-center gap-2">

@@ -79,7 +79,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
   return (
     <div
       data-testid="map-align-overlay"
-      className="absolute bottom-14 left-1/2 -translate-x-1/2 z-30 w-[min(95%,690px)] rounded-lg border border-rose-500/40 bg-[#12161d]/95 p-3 shadow-2xl backdrop-blur-md space-y-2.5 text-xs"
+      className="absolute bottom-14 left-1/2 -translate-x-1/2 z-30 w-[min(95%,690px)] rounded-lg border border-rose-500/40 bg-[#101214]/95 p-3 shadow-2xl backdrop-blur-md space-y-2.5 text-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -96,7 +96,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
             type="button"
             onClick={() => onRotate(-1)}
             title="Rotate -1°"
-            className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-white/25"
+            className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-white/10 bg-[#08090a] text-slate-200 hover:border-white/25"
           >
             <RotateCcw className="w-3 h-3" />
             1°
@@ -105,7 +105,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
             type="button"
             onClick={() => onRotate(1)}
             title="Rotate +1°"
-            className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-white/25"
+            className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-white/10 bg-[#08090a] text-slate-200 hover:border-white/25"
           >
             <RotateCw className="w-3 h-3" />
             1°
@@ -113,7 +113,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
           <button
             type="button"
             onClick={() => onRotate(90)}
-            className="px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-white/25"
+            className="px-2 py-1 rounded border border-white/10 bg-[#08090a] text-slate-200 hover:border-white/25"
           >
             90°
           </button>
@@ -123,8 +123,8 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
             title="Mirror the background map image horizontally"
             className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
               mirrorX
-                ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
-                : "border-white/10 bg-[#0b0d11] text-slate-200"
+                ? "border-prism/60 bg-prism/15 text-prism-soft"
+                : "border-white/10 bg-[#08090a] text-slate-200"
             }`}
           >
             <FlipHorizontal2 className="w-3 h-3" />
@@ -137,8 +137,8 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
               title="Flip the background map image vertically"
               className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
                 mirrorY
-                  ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
-                  : "border-white/10 bg-[#0b0d11] text-slate-200"
+                  ? "border-prism/60 bg-prism/15 text-prism-soft"
+                  : "border-white/10 bg-[#08090a] text-slate-200"
               }`}
             >
               <FlipVertical2 className="w-3 h-3" />
@@ -151,8 +151,8 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
             title="Mirror the replay overlay (players, zones, trails, kills) horizontally"
             className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
               mirrorReplayX
-                ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
-                : "border-white/10 bg-[#0b0d11] text-slate-200"
+                ? "border-prism/60 bg-prism/15 text-prism-soft"
+                : "border-white/10 bg-[#08090a] text-slate-200"
             }`}
           >
             <FlipHorizontal2 className="w-3 h-3" />
@@ -165,8 +165,8 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
               title="Flip the replay overlay vertically"
               className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
                 flipReplayY
-                  ? "border-teal-500/60 bg-teal-500/15 text-teal-300"
-                  : "border-white/10 bg-[#0b0d11] text-slate-200"
+                  ? "border-prism/60 bg-prism/15 text-prism-soft"
+                  : "border-white/10 bg-[#08090a] text-slate-200"
               }`}
             >
               <FlipVertical2 className="w-3 h-3" />
@@ -177,7 +177,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
             type="button"
             onClick={() => onScale(0.96)}
             aria-label="Shrink alignment map"
-            className="px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-200 font-mono"
+            className="px-2 py-1 rounded border border-white/10 bg-[#08090a] text-slate-200 font-mono"
           >
             −
           </button>
@@ -185,7 +185,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
             type="button"
             onClick={() => onScale(1.04)}
             aria-label="Enlarge alignment map"
-            className="px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-200 font-mono"
+            className="px-2 py-1 rounded border border-white/10 bg-[#08090a] text-slate-200 font-mono"
           >
             +
           </button>
@@ -198,7 +198,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
             aria-label="Assign map blueprint preset"
             value={activePresetSlug}
             onChange={(e) => onSelectPreset(e.target.value)}
-            className="rounded border border-white/10 bg-[#0b0d11] px-2 py-1 text-slate-200"
+            className="rounded border border-white/10 bg-[#08090a] px-2 py-1 text-slate-200"
           >
             {maps.map((m) => (
               <option key={m.slug} value={m.slug}>
@@ -207,14 +207,14 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
             ))}
           </select>
 
-          <div className="flex rounded border border-white/10 bg-[#0b0d11] p-0.5 text-[11px]">
+          <div className="flex rounded border border-white/10 bg-[#08090a] p-0.5 text-[11px]">
             {hasV2Map && (
               <button
                 type="button"
                 onClick={() => onSelectStyle("v2")}
                 className={`px-2 py-0.5 rounded ${
                   imageStyle === "v2"
-                    ? "bg-teal-500/20 text-teal-300 font-medium"
+                    ? "bg-prism/20 text-prism-soft font-medium"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -227,7 +227,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
                 onClick={() => onSelectStyle("v1")}
                 className={`px-2 py-0.5 rounded ${
                   imageStyle === "v1"
-                    ? "bg-teal-500/20 text-teal-300 font-medium"
+                    ? "bg-prism/20 text-prism-soft font-medium"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -240,7 +240,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
                 onClick={() => onSelectStyle("tactical")}
                 className={`px-2 py-0.5 rounded ${
                   imageStyle === "tactical"
-                    ? "bg-teal-500/20 text-teal-300 font-medium"
+                    ? "bg-prism/20 text-prism-soft font-medium"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -253,7 +253,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
                 onClick={() => onSelectStyle("ingame")}
                 className={`px-2 py-0.5 rounded ${
                   imageStyle === "ingame"
-                    ? "bg-teal-500/20 text-teal-300 font-medium"
+                    ? "bg-prism/20 text-prism-soft font-medium"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -265,7 +265,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
               onClick={() => onSelectStyle("blueprint")}
               className={`px-2 py-0.5 rounded ${
                 imageStyle === "blueprint"
-                  ? "bg-teal-500/20 text-teal-300 font-medium"
+                  ? "bg-prism/20 text-prism-soft font-medium"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
@@ -286,9 +286,9 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-teal-500/50"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#08090a] text-slate-200 hover:border-prism/50"
           >
-            <Upload className="w-3 h-3 text-teal-400" />
+            <Upload className="w-3 h-3 text-prism" />
             Custom
           </button>
         </div>
@@ -300,7 +300,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
             className={`px-2 py-1 rounded border font-medium ${
               editZonesMode
                 ? "border-amber-400/70 bg-amber-400/15 text-amber-300"
-                : "border-white/10 bg-[#0b0d11] text-slate-200 hover:border-white/25"
+                : "border-white/10 bg-[#08090a] text-slate-200 hover:border-white/25"
             }`}
           >
             Adjust P1–P4 Zones
@@ -312,7 +312,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
                 type="button"
                 aria-label="Shrink selected zone"
                 onClick={() => onResizeSelectedZone(-1)}
-                className="px-1.5 py-0.5 rounded border border-white/10 bg-[#0b0d11] text-slate-200"
+                className="px-1.5 py-0.5 rounded border border-white/10 bg-[#08090a] text-slate-200"
               >
                 −
               </button>
@@ -320,7 +320,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
                 type="button"
                 aria-label="Enlarge selected zone"
                 onClick={() => onResizeSelectedZone(1)}
-                className="px-1.5 py-0.5 rounded border border-white/10 bg-[#0b0d11] text-slate-200"
+                className="px-1.5 py-0.5 rounded border border-white/10 bg-[#08090a] text-slate-200"
               >
                 +
               </button>
@@ -349,7 +349,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
               step={0.05}
               value={contrast}
               onChange={(e) => onContrastChange(Number(e.target.value))}
-              className="w-16 accent-teal-400"
+              className="w-16 accent-prism"
             />
           </label>
         </div>
@@ -359,7 +359,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
         <button
           type="button"
           onClick={onReset}
-          className="px-2.5 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+          className="px-2.5 py-1 rounded border border-white/10 bg-[#08090a] text-slate-300 hover:text-white"
         >
           Reset
         </button>
@@ -375,7 +375,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:text-white"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-white/10 bg-[#08090a] text-slate-200 hover:text-white"
         >
           <X className="w-3.5 h-3.5" />
           Done

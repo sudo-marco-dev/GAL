@@ -6,7 +6,7 @@ export type DrawToolMode = "select" | "stroke" | "arrow" | "circle" | "eraser";
 export const TELESTRATOR_COLORS = [
   "#facc15", // Tactical yellow
   "#f8fafc", // Chalk white
-  "#14b8a6", // Teal
+  "#d4ff3b", // Teal
   "#ef4444", // Coral red
   "#38bdf8", // Sky blue
 ] as const;
@@ -55,7 +55,7 @@ export const TelestratorToolbar: React.FC<TelestratorToolbarProps> = ({
   return (
     <div
       data-testid="telestrator-popover"
-      className="absolute top-3 left-3 z-30 w-72 rounded-lg border border-white/10 bg-[#12161d]/95 p-3 shadow-2xl backdrop-blur-md space-y-2.5 text-xs"
+      className="absolute top-3 left-3 z-30 w-72 rounded-lg border border-white/10 bg-[#101214]/95 p-3 shadow-2xl backdrop-blur-md space-y-2.5 text-xs"
     >
       <div className="flex items-center justify-between">
         <span className="font-medium text-slate-200">Telestrator</span>
@@ -76,14 +76,14 @@ export const TelestratorToolbar: React.FC<TelestratorToolbarProps> = ({
       </div>
 
       {/* Tool Row */}
-      <div className="grid grid-cols-4 gap-1 rounded-md border border-white/10 bg-[#0b0d11] p-1">
+      <div className="grid grid-cols-4 gap-1 rounded-md border border-white/10 bg-[#08090a] p-1">
         <button
           type="button"
           onClick={() => onSelectTool("stroke")}
           aria-label="Pen draw tool"
           className={`flex items-center justify-center gap-1 py-1.5 rounded text-[11px] font-medium transition-colors ${
             tool === "stroke"
-              ? "bg-teal-500/20 text-teal-300"
+              ? "bg-prism/20 text-prism-soft"
               : "text-slate-400 hover:text-slate-100"
           }`}
         >
@@ -96,7 +96,7 @@ export const TelestratorToolbar: React.FC<TelestratorToolbarProps> = ({
           aria-label="Arrow draw tool"
           className={`flex items-center justify-center gap-1 py-1.5 rounded text-[11px] font-medium transition-colors ${
             tool === "arrow"
-              ? "bg-teal-500/20 text-teal-300"
+              ? "bg-prism/20 text-prism-soft"
               : "text-slate-400 hover:text-slate-100"
           }`}
         >
@@ -109,7 +109,7 @@ export const TelestratorToolbar: React.FC<TelestratorToolbarProps> = ({
           aria-label="Zone draw tool"
           className={`flex items-center justify-center gap-1 py-1.5 rounded text-[11px] font-medium transition-colors ${
             tool === "circle"
-              ? "bg-teal-500/20 text-teal-300"
+              ? "bg-prism/20 text-prism-soft"
               : "text-slate-400 hover:text-slate-100"
           }`}
         >
@@ -140,7 +140,7 @@ export const TelestratorToolbar: React.FC<TelestratorToolbarProps> = ({
             onClick={onUndo}
             aria-label="Undo stroke"
             title="Undo (Ctrl+Z)"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-white/25 disabled:opacity-35 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#08090a] text-slate-200 hover:border-white/25 disabled:opacity-35 disabled:cursor-not-allowed"
           >
             <Undo2 className="w-3.5 h-3.5" />
             Undo
@@ -151,7 +151,7 @@ export const TelestratorToolbar: React.FC<TelestratorToolbarProps> = ({
             onClick={onRedo}
             aria-label="Redo stroke"
             title="Redo (Ctrl+Y)"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-200 hover:border-white/25 disabled:opacity-35 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#08090a] text-slate-200 hover:border-white/25 disabled:opacity-35 disabled:cursor-not-allowed"
           >
             <Redo2 className="w-3.5 h-3.5" />
           </button>
@@ -162,7 +162,7 @@ export const TelestratorToolbar: React.FC<TelestratorToolbarProps> = ({
           disabled={strokeCount === 0}
           onClick={onClear}
           aria-label="Clear drawings"
-          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-300 hover:text-rose-300 disabled:opacity-35 disabled:cursor-not-allowed"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#08090a] text-slate-300 hover:text-rose-300 disabled:opacity-35 disabled:cursor-not-allowed"
         >
           <Trash2 className="w-3.5 h-3.5" />
           Clear
@@ -174,7 +174,7 @@ export const TelestratorToolbar: React.FC<TelestratorToolbarProps> = ({
         value={noteText}
         onChange={(e) => onNoteTextChange(e.target.value)}
         placeholder="Note for the team (optional)..."
-        className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-teal-500/60"
+        className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-prism/60"
       />
 
       <div className="flex items-center gap-1.5">
@@ -190,7 +190,7 @@ export const TelestratorToolbar: React.FC<TelestratorToolbarProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="px-2.5 py-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+          className="px-2.5 py-1.5 rounded border border-white/10 bg-[#08090a] text-slate-300 hover:text-white"
         >
           Done
         </button>

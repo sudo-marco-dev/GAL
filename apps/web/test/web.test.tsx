@@ -1769,17 +1769,17 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
 
     render(<ReplayPage replayId="rep-t1" />);
     const selectedCard = await screen.findByTestId("selected-player-broadcast-card");
-    // SelectedPlayerCard must show OurFocusStar (team 1 = Us) in teal, NOT rose!
+    // SelectedPlayerCard must show OurFocusStar (team 1 = Us) in prism lime, NOT rose!
     expect(selectedCard.textContent).toContain("OurFocusStar");
-    expect(selectedCard.innerHTML).toContain("bg-teal-400");
+    expect(selectedCard.innerHTML).toContain("bg-prism");
 
-    // Inspector Kills tab: OurFocusStar teal, OppLeader rose
+    // Inspector Kills tab: OurFocusStar prism lime, OppLeader rose
     fireEvent.click(screen.getByTestId("toggle-inspector-drawer"));
     const drawer = screen.getByTestId("replay-inspector-drawer");
     fireEvent.click(within(drawer).getByRole("button", { name: /^Kills$/i }));
     const killsBtn = await within(drawer).findByRole("button", { name: /OurFocusStar/i });
     const killerSpan = Array.from(killsBtn.querySelectorAll("span")).find((s) => s.textContent === "OurFocusStar");
-    expect(killerSpan?.className).toContain("text-teal-400");
+    expect(killerSpan?.className).toContain("text-prism");
 
     // Inspector Stuff tab "Us" filter selects Team 1 (Frag by OurFocusStar)
     fireEvent.click(within(drawer).getByRole("button", { name: /^Stuff$/i }));
@@ -1787,10 +1787,10 @@ describe("System Loading UX (Skeletons, Stage Checklist & Progress Modals)", () 
     expect(within(drawer).getByText(/Frag/)).toBeInTheDocument();
     expect(within(drawer).queryByText(/Smoke/)).not.toBeInTheDocument();
 
-    // Match Analysis: "Us (Team 2)" rendered in teal, Leaderboard OurFocusStar in teal
+    // Match Analysis: "Us (Team 2)" rendered in prism lime, Leaderboard OurFocusStar in prism lime
     fireEvent.click(screen.getByRole("button", { name: /Match Analysis & Debrief/i }));
     const usHeader = await screen.findByText("Us (Team 2)");
-    expect(usHeader.className).toContain("text-teal-400");
+    expect(usHeader.className).toContain("text-prism");
   });
 
   it("settles StatsPage loading bar on Player Profile and avoids double-fetching my-stats on mount", async () => {

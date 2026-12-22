@@ -104,7 +104,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
     const toX = (ms: number) => ((ms - windowStartMs) / dur) * w;
 
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = "#0b0d11";
+    ctx.fillStyle = "#08090a";
     ctx.fillRect(0, 0, w, h);
 
     // Track 1 (top 18px): Phase / Hill / Round blocks
@@ -118,12 +118,12 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
       const isWinner1 = r.winnerTeam === 1;
 
       ctx.fillStyle = isWinner0
-        ? "rgba(20, 184, 166, 0.20)"
+        ? "rgba(212, 255, 59, 0.20)"
         : isWinner1
           ? "rgba(239, 68, 68, 0.20)"
           : i % 2 === 0
-            ? "#161b24"
-            : "#1c222e";
+            ? "#171a1f"
+            : "#171a1f";
       ctx.fillRect(x0, 2, rw - 1, 16);
 
       ctx.strokeStyle = "rgba(255,255,255,0.08)";
@@ -139,14 +139,14 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
     }
 
     // Track 2 (y=21..38): Dual-team kill density ticks
-    ctx.fillStyle = "#11151d";
+    ctx.fillStyle = "#101214";
     ctx.fillRect(0, 21, w, 17);
 
     for (const ev of events) {
       if (ev.type !== "kill" || ev.tMs < windowStartMs) continue;
       const kx = Math.round(toX(ev.tMs));
       if (ev.team === 0) {
-        ctx.fillStyle = "rgba(20, 184, 166, 0.78)";
+        ctx.fillStyle = "rgba(212, 255, 59, 0.78)";
         ctx.fillRect(kx, 22, 2, 7);
       } else if (ev.team === 1) {
         ctx.fillStyle = "rgba(239, 68, 68, 0.78)";
@@ -213,7 +213,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
   };
 
   return (
-    <div className="border-t border-white/10 bg-[#12161d] px-3 py-2.5 space-y-2">
+    <div className="border-t border-white/10 bg-[#101214] px-3 py-2.5 space-y-2">
       {/* Multi-Track Canvas Scrubber */}
       <div ref={trackWrapRef} className="relative">
         <canvas
@@ -253,7 +253,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
           className="w-full h-10 rounded border border-white/10 block cursor-pointer select-none"
         />
         {hoverTimeMs !== null && (
-          <div className="pointer-events-none absolute -top-6 right-1 rounded bg-[#0b0d11]/95 border border-white/10 px-1.5 py-0.5 text-[10px] font-mono tabular-nums text-slate-200">
+          <div className="pointer-events-none absolute -top-6 right-1 rounded bg-[#08090a]/95 border border-white/10 px-1.5 py-0.5 text-[10px] font-mono tabular-nums text-slate-200">
             {hasPreMatch && !showPreMatch ? formatSignedMatchClockMs(hoverTimeMs, liveStartMs) : formatClockMs(hoverTimeMs)}
           </div>
         )}
@@ -267,7 +267,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
             onClick={onTogglePlay}
             aria-label={playing ? "Pause" : "Play"}
             title="Play / Pause (Space)"
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-rose-500 text-white font-medium hover:bg-rose-400 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[6px] bg-bone text-canvas font-semibold hover:bg-white active:scale-[0.98] transition-[background-color,transform]"
           >
             {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
             {playing ? "Pause" : "Play"}
@@ -278,7 +278,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
             onClick={() => onTimeChange(windowStartMs)}
             aria-label="Jump to start"
             title="Start (Home)"
-            className="p-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+            className="p-1.5 rounded border border-white/10 bg-[#08090a] text-slate-300 hover:text-white"
           >
             <SkipBack className="w-3.5 h-3.5" />
           </button>
@@ -287,7 +287,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
             onClick={() => onTimeChange(Math.max(0, timeMs - 1000))}
             aria-label="Step back 1s"
             title="Step Back 1s (←)"
-            className="p-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+            className="p-1.5 rounded border border-white/10 bg-[#08090a] text-slate-300 hover:text-white"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
@@ -296,7 +296,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
             onClick={() => onTimeChange(Math.min(durationMs, timeMs + 1000))}
             aria-label="Step forward 1s"
             title="Step Forward 1s (→)"
-            className="p-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+            className="p-1.5 rounded border border-white/10 bg-[#08090a] text-slate-300 hover:text-white"
           >
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
@@ -305,7 +305,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
             onClick={() => onTimeChange(durationMs)}
             aria-label="Jump to end"
             title="End"
-            className="p-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+            className="p-1.5 rounded border border-white/10 bg-[#08090a] text-slate-300 hover:text-white"
           >
             <SkipForward className="w-3.5 h-3.5" />
           </button>
@@ -316,7 +316,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
               onClick={() => onJumpRoundDelta(-1)}
               aria-label="Previous round"
               title="Previous Hill / Round ([)"
-              className="px-2 py-1 rounded border border-white/10 bg-[#0b0d11] font-mono text-[11px] text-slate-300 hover:text-white"
+              className="px-2 py-1 rounded border border-white/10 bg-[#08090a] font-mono text-[11px] text-slate-300 hover:text-white"
             >
               « P
             </button>
@@ -325,7 +325,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
               onClick={() => onJumpRoundDelta(1)}
               aria-label="Next round"
               title="Next Hill / Round (])"
-              className="px-2 py-1 rounded border border-white/10 bg-[#0b0d11] font-mono text-[11px] text-slate-300 hover:text-white"
+              className="px-2 py-1 rounded border border-white/10 bg-[#08090a] font-mono text-[11px] text-slate-300 hover:text-white"
             >
               P »
             </button>
@@ -333,7 +333,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
               type="button"
               onClick={() => onJumpKillDelta(-1)}
               title="Previous Kill (,)"
-              className="px-1.5 py-1 rounded border border-white/10 bg-[#0b0d11] font-mono text-[11px] text-slate-300 hover:text-white"
+              className="px-1.5 py-1 rounded border border-white/10 bg-[#08090a] font-mono text-[11px] text-slate-300 hover:text-white"
             >
               , Kill
             </button>
@@ -341,7 +341,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
               type="button"
               onClick={() => onJumpKillDelta(1)}
               title="Next Kill (.)"
-              className="px-1.5 py-1 rounded border border-white/10 bg-[#0b0d11] font-mono text-[11px] text-slate-300 hover:text-white"
+              className="px-1.5 py-1 rounded border border-white/10 bg-[#08090a] font-mono text-[11px] text-slate-300 hover:text-white"
             >
               Kill .
             </button>
@@ -367,7 +367,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
               className={`px-2 py-1 rounded border text-[11px] transition-colors ${
                 showPreMatch
                   ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
-                  : "border-white/10 bg-[#0b0d11] text-slate-400 hover:text-slate-200"
+                  : "border-white/10 bg-[#08090a] text-slate-400 hover:text-slate-200"
               }`}
               title="Toggle pre-match setup countdown before -0:03"
             >
@@ -377,14 +377,14 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
           <button
             type="button"
             onClick={onShareTimestamp}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#08090a] text-slate-300 hover:text-white"
             title="Copy deep-link at current time"
           >
-            <Link2 className="w-3.5 h-3.5 text-teal-400" />
+            <Link2 className="w-3.5 h-3.5 text-prism" />
             {copiedLink ? "Copied ?t=" : "Share"}
           </button>
 
-          <div className="flex items-center gap-0.5 rounded border border-white/10 bg-[#0b0d11] p-0.5">
+          <div className="flex items-center gap-0.5 rounded border border-white/10 bg-[#08090a] p-0.5">
             {SPEEDS.map((s) => (
               <button
                 key={s}
@@ -392,8 +392,8 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
                 onClick={() => onSpeedChange(s)}
                 className={`px-1.5 py-0.5 rounded text-[11px] font-mono tabular-nums transition-colors ${
                   speed === s
-                    ? "bg-rose-500/20 text-rose-300 font-semibold"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-prism/15 text-prism font-semibold"
+                    : "text-ink-2 hover:text-bone"
                 }`}
               >
                 {s}×

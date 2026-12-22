@@ -90,7 +90,7 @@ export function buildPointStudioSvg(params: StudioExportParams): string {
   const mapTransform = buildMapTransformAttr(viewRotateSteps, mapMirrorX, mapMirrorY);
   const lines: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 2000" width="2000" height="2000" data-slug="${escapeXml(slug)}" data-style="${escapeXml(bgStyle)}">`,
-    `  <rect x="0" y="0" width="2000" height="2000" fill="#0b0d11" />`,
+    `  <rect x="0" y="0" width="2000" height="2000" fill="#08090a" />`,
   ];
 
   const metaPayload = {
@@ -128,7 +128,7 @@ export function buildPointStudioSvg(params: StudioExportParams): string {
     for (const g of binGuidePolygons) {
       if (g.pixelPolygon.length < 3) continue;
       const ptsStr = g.pixelPolygon.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
-      const col = g.kind === "bomb_site" ? "#fb7185" : "#2dd4bf";
+      const col = g.kind === "bomb_site" ? "#fb7185" : "#d4ff3b";
       lines.push(
         `    <polygon points="${ptsStr}" stroke="${col}" fill="${col}" fill-opacity="0.08" data-bin-label="${escapeXml(g.label)}" />`,
       );
@@ -149,11 +149,11 @@ export function buildPointStudioSvg(params: StudioExportParams): string {
     );
     for (const pt of pxPoly) {
       lines.push(
-        `    <circle cx="${pt.x.toFixed(2)}" cy="${pt.y.toFixed(2)}" r="7" fill="${col}" stroke="#0b0d11" stroke-width="2" />`,
+        `    <circle cx="${pt.x.toFixed(2)}" cy="${pt.y.toFixed(2)}" r="7" fill="${col}" stroke="#08090a" stroke-width="2" />`,
       );
     }
     lines.push(
-      `    <rect x="${(ctr.x - pillW / 2).toFixed(2)}" y="${(ctr.y - 18).toFixed(2)}" width="${pillW}" height="36" rx="6" fill="#0b0d11" fill-opacity="0.92" stroke="${col}" stroke-width="2.5" />`,
+      `    <rect x="${(ctr.x - pillW / 2).toFixed(2)}" y="${(ctr.y - 18).toFixed(2)}" width="${pillW}" height="36" rx="6" fill="#08090a" fill-opacity="0.92" stroke="${col}" stroke-width="2.5" />`,
       `    <text x="${ctr.x.toFixed(2)}" y="${(ctr.y + 7).toFixed(2)}" fill="${col}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700" text-anchor="middle">${escapeXml(s.label)}</text>`,
     );
   }
@@ -164,17 +164,17 @@ export function buildPointStudioSvg(params: StudioExportParams): string {
     const col = colorByLabel.get(pin.label) ?? "#facc15";
     const pillW = Math.max(64, pin.label.length * 13 + 22);
     lines.push(
-      `    <circle cx="${pin.pixel.x.toFixed(2)}" cy="${pin.pixel.y.toFixed(2)}" r="16" fill="#0b0d11" fill-opacity="0.9" stroke="${col}" stroke-width="4" data-pin-label="${escapeXml(pin.label)}" data-kind="${escapeXml(pin.kind)}" data-pixel="${escapeXml(JSON.stringify(pin.pixel))}" />`,
+      `    <circle cx="${pin.pixel.x.toFixed(2)}" cy="${pin.pixel.y.toFixed(2)}" r="16" fill="#08090a" fill-opacity="0.9" stroke="${col}" stroke-width="4" data-pin-label="${escapeXml(pin.label)}" data-kind="${escapeXml(pin.kind)}" data-pixel="${escapeXml(JSON.stringify(pin.pixel))}" />`,
       `    <circle cx="${pin.pixel.x.toFixed(2)}" cy="${pin.pixel.y.toFixed(2)}" r="6" fill="#ffffff" />`,
       `    <rect x="${(pin.pixel.x - pillW / 2).toFixed(2)}" y="${(pin.pixel.y - 48).toFixed(2)}" width="${pillW}" height="26" rx="4" fill="${col}" />`,
-      `    <text x="${pin.pixel.x.toFixed(2)}" y="${(pin.pixel.y - 30).toFixed(2)}" fill="#0b0d11" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" text-anchor="middle">${escapeXml(pin.label)}</text>`,
+      `    <text x="${pin.pixel.x.toFixed(2)}" y="${(pin.pixel.y - 30).toFixed(2)}" fill="#08090a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" text-anchor="middle">${escapeXml(pin.label)}</text>`,
     );
   }
   lines.push(`  </g>`);
 
   lines.push(
     `  <g id="studio-badge">`,
-    `    <rect x="24" y="24" width="540" height="44" rx="8" fill="#12161d" fill-opacity="0.9" stroke="#334155" stroke-width="2" />`,
+    `    <rect x="24" y="24" width="540" height="44" rx="8" fill="#101214" fill-opacity="0.9" stroke="#334155" stroke-width="2" />`,
     `    <text x="42" y="53" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">${escapeXml(displayName.toUpperCase())} (${escapeXml(bgStyle)}) · ${shapes.length} shapes · ${pins.length} pins</text>`,
     `  </g>`,
     `</svg>`,
@@ -216,7 +216,7 @@ export async function renderPointStudioPngBlob(params: StudioPngExportParams): P
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  ctx.fillStyle = "#0b0d11";
+  ctx.fillStyle = "#08090a";
   ctx.fillRect(0, 0, 2000, 2000);
 
   if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
@@ -232,7 +232,7 @@ export async function renderPointStudioPngBlob(params: StudioPngExportParams): P
 
   if (binPointsPx.length > 0) {
     ctx.save();
-    ctx.fillStyle = "rgba(45, 212, 191, 0.30)";
+    ctx.fillStyle = "rgba(212, 255, 59, 0.30)";
     for (const pt of binPointsPx) {
       ctx.fillRect(pt.x - 2, pt.y - 2, 4, 4);
     }
@@ -245,9 +245,9 @@ export async function renderPointStudioPngBlob(params: StudioPngExportParams): P
     ctx.lineWidth = 3;
     for (const g of binGuidePolygons) {
       if (g.pixelPolygon.length < 3) continue;
-      const col = g.kind === "bomb_site" ? "rgba(251, 113, 133, 0.9)" : "rgba(45, 212, 191, 0.85)";
+      const col = g.kind === "bomb_site" ? "rgba(251, 113, 133, 0.9)" : "rgba(212, 255, 59, 0.85)";
       ctx.strokeStyle = col;
-      ctx.fillStyle = g.kind === "bomb_site" ? "rgba(251, 113, 133, 0.1)" : "rgba(45, 212, 191, 0.08)";
+      ctx.fillStyle = g.kind === "bomb_site" ? "rgba(251, 113, 133, 0.1)" : "rgba(212, 255, 59, 0.08)";
       ctx.beginPath();
       g.pixelPolygon.forEach((p, idx) => {
         if (idx === 0) ctx.moveTo(p.x, p.y);
@@ -280,7 +280,7 @@ export async function renderPointStudioPngBlob(params: StudioPngExportParams): P
 
     for (const pt of pxPoly) {
       ctx.fillStyle = col;
-      ctx.strokeStyle = "#0b0d11";
+      ctx.strokeStyle = "#08090a";
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
@@ -325,7 +325,7 @@ export async function renderPointStudioPngBlob(params: StudioPngExportParams): P
     const pw = Math.max(64, tw + 20);
     ctx.fillStyle = col;
     ctx.fillRect(pin.pixel.x - pw / 2, pin.pixel.y - 48, pw, 26);
-    ctx.fillStyle = "#0b0d11";
+    ctx.fillStyle = "#08090a";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(pin.label, pin.pixel.x, pin.pixel.y - 35);

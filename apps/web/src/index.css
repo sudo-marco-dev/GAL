@@ -1,23 +1,54 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Inter Tight", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Obsidian Zero (O3 Classic) semantic color palette */
+  --color-canvas: #08090a;
+  --color-sidebar: #0c0e11;
+  --color-surface: #101214;
+  --color-raised: #171a1f;
+  --color-inset: #050607;
+  --color-bone: #f4f5f7;
+  --color-ink-2: #a0a6b2;
+  --color-ink-3: #6c7382;
+  --color-prism: #d4ff3b;
+  --color-prism-soft: #e2ff70;
+  --color-prism-hi: #f0ffba;
+  --color-prism-ink: #08090a;
+  --color-opp: #fb7185;
 }
 
 @layer base {
   :root {
     color-scheme: dark;
-    --bg-canvas: #0b0d11;
-    --bg-sidebar: #0e1116;
-    --bg-surface: #13171f;
-    --bg-raised: #1c212b;
-    --border-hairline: rgba(238, 240, 245, 0.08);
-    --text-primary: #eef0f5;
-    --text-secondary: #a3a9b8;
-    --text-muted: #7a8296;
-    --accent-signal: #2dd4bf;
-    --ease-tactical: cubic-bezier(0.22, 1, 0.36, 1);
+    --bg-canvas: #08090a;
+    --bg-sidebar: #0c0e11;
+    --bg-surface: #101214;
+    --bg-raised: #171a1f;
+    --bg-inset: #050607;
+    --border-hairline: rgba(244, 245, 247, 0.08);
+    --border-strong: rgba(244, 245, 247, 0.16);
+    --text-primary: #f4f5f7;
+    --text-secondary: #a0a6b2;
+    --text-muted: #6c7382;
+    --accent-signal: #d4ff3b;
+    --accent-ink: #08090a;
+    --accent-soft: rgba(212, 255, 59, 0.10);
+    --accent-border: rgba(212, 255, 59, 0.36);
+    --radius-ctrl: 6px;
+    --radius-card: 6px;
+    --radius-panel: 10px;
+    --ease-tactical: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
   }
 
   body {
@@ -35,7 +66,7 @@
   }
 
   :focus-visible {
-    outline: 1.5px solid rgba(45, 212, 191, 0.65);
+    outline: 1.5px solid rgba(212, 255, 59, 0.72);
     outline-offset: 2px;
   }
 }
@@ -44,10 +75,40 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Signature tactical hairline inset on active navigation & primary controls */
+/* Signature Obsidian Zero hairline inset + left acid-lime detent */
 .prism-active-surface {
   background-color: var(--bg-raised);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 2px 0 0 var(--accent-signal);
+}
+
+/* Subtle crosshair corner ticks reserved for focal cards, auth gates & modals */
+.prism-ticks {
+  position: relative;
+}
+
+.prism-ticks::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    linear-gradient(var(--accent-signal), var(--accent-signal)) top left / 9px 1px no-repeat,
+    linear-gradient(var(--accent-signal), var(--accent-signal)) top left / 1px 9px no-repeat,
+    linear-gradient(var(--border-strong), var(--border-strong)) bottom right / 9px 1px no-repeat,
+    linear-gradient(var(--border-strong), var(--border-strong)) bottom right / 1px 9px no-repeat;
+  opacity: 0.72;
+}
+
+/* Calibration grid backdrop for Auth / Onboarding gates */
+.prism-grid-bg {
+  background-color: var(--bg-canvas);
+  background-image:
+    linear-gradient(rgba(244, 245, 247, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(244, 245, 247, 0.035) 1px, transparent 1px);
+  background-size: 64px 64px;
 }
 
 @keyframes loading-bar-slide {
@@ -60,7 +121,16 @@
 }
 
 .loading-bar-slide {
-  animation: loading-bar-slide 1.2s var(--ease-tactical) infinite;
+  animation: loading-bar-slide 1.15s var(--ease-tactical) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .loading-bar-slide {
+    animation-duration: 2.4s;
+  }
 }
 
 .print-report-sheet {
@@ -71,7 +141,7 @@
   @page {
     size: A4 portrait;
     margin: 0;
-    background: #0b0d11;
+    background: #08090a;
   }
   :root {
     color-scheme: dark !important;
@@ -81,8 +151,8 @@
   #root,
   #root > div,
   main {
-    background: #0b0d11 !important;
-    color: #eef0f5 !important;
+    background: #08090a !important;
+    color: #f4f5f7 !important;
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
@@ -108,31 +178,31 @@
     width: 100% !important;
     min-height: 100% !important;
     padding: 8mm 9mm !important;
-    background: #0b0d11 !important;
-    color: #eef0f5 !important;
+    background: #08090a !important;
+    color: #f4f5f7 !important;
     font-family: var(--font-sans) !important;
   }
   .print-report-sheet :is(.bg-white, .bg-slate-50) {
-    background-color: #13171f !important;
-    border-color: rgba(238, 240, 245, 0.1) !important;
+    background-color: #101214 !important;
+    border-color: rgba(244, 245, 247, 0.1) !important;
   }
   .print-report-sheet .bg-slate-100 {
-    background-color: #1c212b !important;
-    border-color: rgba(238, 240, 245, 0.1) !important;
+    background-color: #171a1f !important;
+    border-color: rgba(244, 245, 247, 0.1) !important;
   }
   .print-report-sheet :is(.text-slate-900, .text-slate-800) {
-    color: #eef0f5 !important;
+    color: #f4f5f7 !important;
   }
   .print-report-sheet :is(.text-slate-700, .text-slate-600) {
-    color: #c5cbd8 !important;
+    color: #c5cbd6 !important;
   }
   .print-report-sheet :is(.border-slate-300, .border-slate-900) {
-    border-color: rgba(238, 240, 245, 0.14) !important;
+    border-color: rgba(244, 245, 247, 0.14) !important;
   }
-  .print-report-sheet :is(.bg-teal-50, [class*="bg-teal-50/"]) {
-    background-color: rgba(45, 212, 191, 0.12) !important;
-    border-color: rgba(45, 212, 191, 0.4) !important;
-    color: #99f6e4 !important;
+  .print-report-sheet :is(.bg-teal-50, [class*="bg-teal-50/"], .bg-prism\/10, [class*="bg-prism/"]) {
+    background-color: rgba(212, 255, 59, 0.12) !important;
+    border-color: rgba(212, 255, 59, 0.42) !important;
+    color: #e2ff70 !important;
   }
   .print-report-sheet :is(.bg-amber-50, [class*="bg-amber-50/"]) {
     background-color: rgba(245, 158, 11, 0.12) !important;
@@ -153,16 +223,16 @@
     page-break-before: always;
   }
   .print-section {
-    background: #13171f !important;
-    border-color: rgba(238, 240, 245, 0.1) !important;
-    color: #eef0f5 !important;
+    background: #101214 !important;
+    border-color: rgba(244, 245, 247, 0.1) !important;
+    color: #f4f5f7 !important;
     box-shadow: none !important;
     break-inside: auto;
   }
   .print-card {
-    background: #13171f !important;
-    border-color: rgba(238, 240, 245, 0.1) !important;
-    color: #eef0f5 !important;
+    background: #101214 !important;
+    border-color: rgba(244, 245, 247, 0.1) !important;
+    color: #f4f5f7 !important;
     box-shadow: none !important;
     break-inside: avoid;
     page-break-inside: avoid;
@@ -175,14 +245,14 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #0b0d11;
+  background: #08090a;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #232a36;
+  background: #23272f;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #313b4b;
+  background: #333944;
 }

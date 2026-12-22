@@ -43,9 +43,9 @@ const PlayerSlotCard: React.FC<{
 
   const accentBorder = selected
     ? isUs
-      ? "border-teal-400 ring-1 ring-teal-400/50 bg-[#131d27]"
+      ? "border-prism ring-1 ring-prism/50 bg-[#141910]"
       : "border-rose-400 ring-1 ring-rose-400/50 bg-[#1d141b]"
-    : "border-white/10 bg-[#10141b]/95 hover:border-white/25";
+    : "border-white/10 bg-[#101214]/95 hover:border-white/25";
 
   const opState = snap.operatorSkill.state;
   const opPct = snap.operatorSkill.chargePct;
@@ -56,7 +56,7 @@ const PlayerSlotCard: React.FC<{
       onClick={onClick}
       data-testid={`broadcast-player-card-${snap.player.id}`}
       title={`${snap.ign} · ${snap.weaponName} · OS: ${snap.operatorSkill.name}${opPct !== null ? ` (${opPct}%)` : ""}`}
-      className={`group relative flex flex-col justify-between rounded border px-2 py-1.5 text-left transition-all min-w-0 overflow-hidden ${accentBorder} ${
+      className={`group relative flex flex-col justify-between rounded-[6px] border px-2 py-1.5 text-left transition-[border-color,background-color,opacity] duration-150 min-w-0 overflow-hidden ${accentBorder} ${
         dead ? "opacity-60" : ""
       }`}
     >
@@ -64,7 +64,7 @@ const PlayerSlotCard: React.FC<{
       <div className="flex items-center gap-1.5 w-full">
         <span
           className={`inline-flex items-center justify-center w-4 h-4 rounded text-[10px] font-mono font-bold shrink-0 ${
-            isUs ? "bg-teal-500/20 text-teal-300 border border-teal-500/40" : "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+            isUs ? "bg-prism/20 text-prism-soft border border-prism/40" : "bg-rose-500/20 text-rose-300 border border-rose-500/40"
           }`}
         >
           {displaySlot}
@@ -78,7 +78,7 @@ const PlayerSlotCard: React.FC<{
                 ? "bg-slate-600"
                 : hpPct > 55
                   ? isUs
-                    ? "bg-teal-400"
+                    ? "bg-prism"
                     : "bg-rose-400"
                   : hpPct >= 28
                     ? "bg-amber-400"
@@ -124,7 +124,7 @@ const PlayerSlotCard: React.FC<{
             opState === "active"
               ? "text-amber-300"
               : isUs
-                ? "text-teal-300/90"
+                ? "text-prism-soft/90"
                 : "text-rose-300/90"
           }`}
         />
@@ -175,10 +175,10 @@ const PlayerSlotCard: React.FC<{
                   st.state === "active"
                     ? "border-amber-400 bg-amber-400/20 text-amber-200"
                     : st.state === "ready"
-                      ? "border-teal-400 bg-teal-400/20 text-teal-200"
+                      ? "border-prism bg-prism/20 text-prism-hi"
                       : st.state === "used"
                         ? "border-white/10 bg-white/5 text-slate-500 opacity-50"
-                        : "border-white/10 bg-[#0b0d11] text-slate-500"
+                        : "border-white/10 bg-[#08090a] text-slate-500"
                 }`}
               >
                 <ScorestreakIcon itemId={st.itemId} className="w-2.5 h-2.5" />
@@ -213,7 +213,7 @@ export const BroadcastTopBar: React.FC<BroadcastTopBarProps> = ({
   return (
     <div
       data-testid="broadcast-top-bar"
-      className="grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] gap-2 items-stretch rounded-lg border border-white/10 bg-[#0b0d11]/95 p-2 shadow-lg max-w-full overflow-hidden"
+      className="grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] gap-2 items-stretch rounded-lg border border-white/10 bg-[#08090a]/95 p-2 shadow-lg max-w-full overflow-hidden"
     >
       {/* Top-Left: Team A (5 Player Cards) */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 min-w-0">
@@ -234,22 +234,22 @@ export const BroadcastTopBar: React.FC<BroadcastTopBarProps> = ({
       </div>
 
       {/* Top-Center: Broadcast Scoreboard */}
-      <div className="flex flex-col items-center justify-center rounded-md border border-white/10 bg-[#13171f] px-3 sm:px-4 py-1.5 min-w-0 lg:min-w-[210px] shrink-0">
-        <div className="text-[10px] font-mono text-[#a3a9b8] tabular-nums">
+      <div className="flex flex-col items-center justify-center rounded-md border border-white/10 bg-[#101214] px-3 sm:px-4 py-1.5 min-w-0 lg:min-w-[210px] shrink-0">
+        <div className="text-[10px] font-mono text-[#a0a6b2] tabular-nums">
           Match time {formatSignedMatchClockMs(timeMs, liveStartMs)} · {modeLabel}
         </div>
         <div className="mt-0.5 flex items-center justify-center gap-3 w-full">
           <div className="text-center min-w-[38px]">
-            <span className="text-xl font-bold font-mono tabular-nums text-teal-400">
+            <span className="text-xl font-bold font-mono tabular-nums text-prism">
               {usScore}
             </span>
             {usLives !== undefined && (
-              <div className="text-[9px] font-mono text-teal-300/80">{usLives}♥</div>
+              <div className="text-[9px] font-mono text-prism-soft/80">{usLives}♥</div>
             )}
           </div>
 
           <div className="flex flex-col items-center px-2 border-x border-white/10">
-            <span className="text-[9px] font-mono text-[#a3a9b8]">
+            <span className="text-[9px] font-mono text-[#a0a6b2]">
               Target
             </span>
             <span className="text-xs font-mono font-bold text-slate-100 tabular-nums">

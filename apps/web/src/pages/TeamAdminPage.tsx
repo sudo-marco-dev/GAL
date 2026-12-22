@@ -58,12 +58,12 @@ function actionTone(action: string): string {
     return "border-rose-500/30 bg-rose-500/10 text-rose-200";
   }
   if (action.endsWith(".import") || action.endsWith(".merge_pov") || action.endsWith(".join")) {
-    return "border-teal-500/30 bg-teal-500/10 text-teal-200";
+    return "border-prism/30 bg-prism/10 text-prism-hi";
   }
   if (action.includes("alias")) {
     return "border-amber-500/30 bg-amber-500/10 text-amber-200";
   }
-  return "border-white/10 bg-[#1c212b] text-[#a3a9b8]";
+  return "border-white/10 bg-[#171a1f] text-[#a0a6b2]";
 }
 
 export const TeamAdminPage: React.FC = () => {
@@ -314,7 +314,7 @@ export const TeamAdminPage: React.FC = () => {
 
   if (!authEnabled || !activeTeam) {
     return (
-      <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-6 text-xs text-[#a3a9b8]">
+      <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-6 text-xs text-[#a0a6b2]">
         Team accounts and invite codes are active when connected to Supabase cloud mode.
       </div>
     );
@@ -324,8 +324,8 @@ export const TeamAdminPage: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight text-[#eef0f5] flex items-center gap-2 flex-wrap">
-            <Users className="w-5 h-5 text-teal-400 shrink-0" />
+          <h1 className="text-lg font-semibold tracking-tight text-[#f4f5f7] flex items-center gap-2 flex-wrap">
+            <Users className="w-5 h-5 text-prism shrink-0" />
             <span>
               {activeTeam.clanTag ? `[${activeTeam.clanTag}] ` : ""}
               {activeTeam.name}
@@ -340,19 +340,19 @@ export const TeamAdminPage: React.FC = () => {
                 }}
                 aria-label="Edit team name and clan tag"
                 title="Edit team name and clan tag"
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-white/10 bg-[#13171f] text-[11px] font-medium text-[#a3a9b8] hover:text-teal-300"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-white/10 bg-[#101214] text-[11px] font-medium text-[#a0a6b2] hover:text-prism-soft"
               >
                 <Pencil className="w-3 h-3" />
                 Edit
               </button>
             )}
           </h1>
-          <p className="text-xs text-[#a3a9b8] mt-1">
-            Role: <span className="text-teal-300 font-medium capitalize">{activeTeam.role}</span> · Manage members, canonical player IGNs, and immutable audit trail
+          <p className="text-xs text-[#a0a6b2] mt-1">
+            Role: <span className="text-prism-soft font-medium capitalize">{activeTeam.role}</span> · Manage members, canonical player IGNs, and immutable audit trail
           </p>
         </div>
 
-        <div className="flex flex-wrap rounded-md border border-white/10 bg-[#0e1116] p-0.5 text-xs gap-0.5">
+        <div className="flex flex-wrap rounded-md border border-white/10 bg-[#0c0e11] p-0.5 text-xs gap-0.5">
           {[
             { id: "roster" as TeamTab, label: "Roster & Invites", Icon: Users },
             {
@@ -370,11 +370,11 @@ export const TeamAdminPage: React.FC = () => {
                 onClick={() => setTab(id)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium transition-colors ${
                   active
-                    ? "prism-active-surface text-[#eef0f5]"
-                    : "text-[#a3a9b8] hover:text-[#eef0f5]"
+                    ? "prism-active-surface text-[#f4f5f7]"
+                    : "text-[#a0a6b2] hover:text-[#f4f5f7]"
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 ${active ? "text-teal-400" : "text-[#7a8296]"}`} />
+                <Icon className={`w-3.5 h-3.5 ${active ? "text-prism" : "text-[#6c7382]"}`} />
                 {label}
               </button>
             );
@@ -388,12 +388,12 @@ export const TeamAdminPage: React.FC = () => {
         </div>
       )}
       {statusMsg && (
-        <div className="rounded-md border border-teal-500/30 bg-teal-500/10 px-3 py-2 text-xs text-teal-200 flex items-center justify-between">
+        <div className="rounded-md border border-prism/30 bg-prism/10 px-3 py-2 text-xs text-prism-hi flex items-center justify-between">
           <span>{statusMsg}</span>
           <button
             type="button"
             onClick={() => setStatusMsg(null)}
-            className="text-teal-300/70 hover:text-teal-200 text-[11px]"
+            className="text-prism-soft/70 hover:text-prism-hi text-[11px]"
           >
             Dismiss
           </button>
@@ -403,12 +403,12 @@ export const TeamAdminPage: React.FC = () => {
       {tab === "roster" && (
         <>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#13171f] p-4 space-y-3">
+            <div className="lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-medium text-[#eef0f5]">
+                <h2 className="text-sm font-medium text-[#f4f5f7]">
                   Team Members ({members.length})
                 </h2>
-                {loading && <Loader2 className="w-3.5 h-3.5 text-teal-400 animate-spin" />}
+                {loading && <Loader2 className="w-3.5 h-3.5 text-prism animate-spin" />}
               </div>
               <div className="divide-y divide-white/[0.06]">
                 {members.map((m) => {
@@ -416,15 +416,15 @@ export const TeamAdminPage: React.FC = () => {
                   return (
                     <div key={m.user_id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                       <div className="min-w-0">
-                        <div className="font-medium text-[#eef0f5] truncate flex items-center gap-2">
+                        <div className="font-medium text-[#f4f5f7] truncate flex items-center gap-2">
                           <span>{m.display_name}</span>
                           {m.codm_player_uid && (
-                            <span className="font-mono text-[10px] text-[#7a8296] px-1.5 py-0.5 rounded bg-[#0b0d11] border border-white/[0.06]">
+                            <span className="font-mono text-[10px] text-[#6c7382] px-1.5 py-0.5 rounded bg-[#08090a] border border-white/[0.06]">
                               UID …{m.codm_player_uid.slice(-6)}
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-[#7a8296] truncate">{m.email ?? m.user_id}</div>
+                        <div className="text-[11px] text-[#6c7382] truncate">{m.email ?? m.user_id}</div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {isCaptainOrAdmin && !isSelf ? (
@@ -435,7 +435,7 @@ export const TeamAdminPage: React.FC = () => {
                               onChange={(e) =>
                                 void handleRoleChange(m.user_id, e.target.value as "captain" | "coach" | "player")
                               }
-                              className="h-7 rounded border border-white/10 bg-[#0b0d11] px-2 text-[11px] text-[#eef0f5]"
+                              className="h-7 rounded border border-white/10 bg-[#08090a] px-2 text-[11px] text-[#f4f5f7]"
                             >
                               <option value="player">Player</option>
                               <option value="coach">Coach</option>
@@ -445,14 +445,14 @@ export const TeamAdminPage: React.FC = () => {
                               type="button"
                               onClick={() => void handleRemoveMember(m)}
                               title={`Remove ${m.display_name}`}
-                              className="p-1.5 rounded border border-white/10 text-[#7a8296] hover:text-rose-300 hover:border-rose-500/40 transition-colors"
+                              className="p-1.5 rounded border border-white/10 text-[#6c7382] hover:text-rose-300 hover:border-rose-500/40 transition-colors"
                             >
                               <UserMinus className="w-3.5 h-3.5" />
                             </button>
                           </>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded border border-white/10 bg-[#0b0d11] px-2 py-0.5 text-[11px] text-[#a3a9b8] capitalize">
-                            {m.role === "captain" && <Shield className="w-3 h-3 text-teal-400" />}
+                          <span className="inline-flex items-center gap-1 rounded border border-white/10 bg-[#08090a] px-2 py-0.5 text-[11px] text-[#a0a6b2] capitalize">
+                            {m.role === "captain" && <Shield className="w-3 h-3 text-prism" />}
                             {m.role}
                           </span>
                         )}
@@ -464,12 +464,12 @@ export const TeamAdminPage: React.FC = () => {
             </div>
 
             <div className="lg:col-span-5 space-y-4">
-              <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-4 space-y-3">
-                <h2 className="text-sm font-medium text-[#eef0f5] flex items-center gap-1.5">
-                  <Link2 className="w-4 h-4 text-teal-400" />
+              <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
+                <h2 className="text-sm font-medium text-[#f4f5f7] flex items-center gap-1.5">
+                  <Link2 className="w-4 h-4 text-prism" />
                   Link My CODM Player UID
                 </h2>
-                <p className="text-xs text-[#a3a9b8]">
+                <p className="text-xs text-[#a0a6b2]">
                   Links your account to your permanent in-game UID so My Stats opens straight to you and you can update your own current IGN.
                 </p>
                 <div className="flex gap-2">
@@ -477,7 +477,7 @@ export const TeamAdminPage: React.FC = () => {
                     aria-label="My CODM player UID"
                     value={selectedOwnUid}
                     onChange={(e) => setSelectedOwnUid(e.target.value)}
-                    className="flex-1 min-w-0 h-8 rounded-md border border-white/10 bg-[#0b0d11] px-2.5 text-xs text-[#eef0f5]"
+                    className="flex-1 min-w-0 h-8 rounded-md border border-white/10 bg-[#08090a] px-2.5 text-xs text-[#f4f5f7]"
                   >
                     <option value="">Not linked</option>
                     {players.map((p) => (
@@ -490,16 +490,16 @@ export const TeamAdminPage: React.FC = () => {
                     type="button"
                     disabled={linkingUid}
                     onClick={() => void handleSaveOwnUid()}
-                    className="h-8 px-3 rounded-md bg-[#eef0f5] hover:bg-white text-[#0b0d11] text-xs font-semibold shrink-0 disabled:opacity-50"
+                    className="h-8 px-3 rounded-md bg-[#f4f5f7] hover:bg-white text-[#08090a] text-xs font-semibold shrink-0 disabled:opacity-50"
                   >
                     {linkingUid ? "Saving..." : "Save"}
                   </button>
                 </div>
               </div>
 
-              <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-4 space-y-3">
-                <h2 className="text-sm font-medium text-[#eef0f5] flex items-center gap-1.5">
-                  <KeyRound className="w-4 h-4 text-teal-400" />
+              <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
+                <h2 className="text-sm font-medium text-[#f4f5f7] flex items-center gap-1.5">
+                  <KeyRound className="w-4 h-4 text-prism" />
                   Join Another Team
                 </h2>
                 <form onSubmit={(e) => void handleJoinAnother(e)} className="flex gap-2">
@@ -508,18 +508,18 @@ export const TeamAdminPage: React.FC = () => {
                     value={joinCode}
                     onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                     placeholder="CLAN-XXXX-XXXX"
-                    className="flex-1 h-8 rounded-md border border-white/10 bg-[#0b0d11] px-2.5 text-xs font-mono text-[#eef0f5] placeholder:text-[#7a8296] focus:outline-none focus:border-teal-400/60"
+                    className="flex-1 h-8 rounded-md border border-white/10 bg-[#08090a] px-2.5 text-xs font-mono text-[#f4f5f7] placeholder:text-[#6c7382] focus:outline-none focus:border-prism/60"
                   />
                   <button
                     type="submit"
                     disabled={joining || !joinCode.trim()}
-                    className="h-8 px-3 rounded-md border border-white/10 bg-[#1c212b] hover:bg-[#252b38] text-[#eef0f5] text-xs font-medium disabled:opacity-50"
+                    className="h-8 px-3 rounded-md border border-white/10 bg-[#171a1f] hover:bg-[#252b38] text-[#f4f5f7] text-xs font-medium disabled:opacity-50"
                   >
                     {joining ? "Joining..." : "Join"}
                   </button>
                 </form>
                 {joinFeedback && (
-                  <div className={`text-xs ${joinFeedback.kind === "ok" ? "text-teal-300" : "text-rose-300"}`}>
+                  <div className={`text-xs ${joinFeedback.kind === "ok" ? "text-prism-soft" : "text-rose-300"}`}>
                     {joinFeedback.text}
                   </div>
                 )}
@@ -528,11 +528,11 @@ export const TeamAdminPage: React.FC = () => {
           </div>
 
           {canManage && (
-            <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-4 space-y-4">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-medium text-[#eef0f5]">Team Invite Codes</h2>
-                  <p className="text-xs text-[#a3a9b8]">
+                  <h2 className="text-sm font-medium text-[#f4f5f7]">Team Invite Codes</h2>
+                  <p className="text-xs text-[#a0a6b2]">
                     Share an invite code with teammates or coaches to grant scoped access to this team only.
                   </p>
                 </div>
@@ -540,11 +540,11 @@ export const TeamAdminPage: React.FC = () => {
 
               <form onSubmit={(e) => void handleCreateInvite(e)} className="flex flex-wrap items-end gap-2.5">
                 <div className="space-y-1">
-                  <label className="text-[11px] text-[#a3a9b8] block">Role</label>
+                  <label className="text-[11px] text-[#a0a6b2] block">Role</label>
                   <select
                     value={newRole}
                     onChange={(e) => setNewRole(e.target.value as "player" | "coach" | "captain")}
-                    className="h-8 rounded-md border border-white/10 bg-[#0b0d11] px-2.5 text-xs text-[#eef0f5]"
+                    className="h-8 rounded-md border border-white/10 bg-[#08090a] px-2.5 text-xs text-[#f4f5f7]"
                   >
                     <option value="player">Player</option>
                     <option value="coach">Coach</option>
@@ -552,31 +552,31 @@ export const TeamAdminPage: React.FC = () => {
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] text-[#a3a9b8] block">Max Uses</label>
+                  <label className="text-[11px] text-[#a0a6b2] block">Max Uses</label>
                   <input
                     type="number"
                     min={1}
                     max={100}
                     value={newMaxUses}
                     onChange={(e) => setNewMaxUses(e.target.value)}
-                    className="w-20 h-8 rounded-md border border-white/10 bg-[#0b0d11] px-2.5 text-xs text-[#eef0f5]"
+                    className="w-20 h-8 rounded-md border border-white/10 bg-[#08090a] px-2.5 text-xs text-[#f4f5f7]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] text-[#a3a9b8] block">Expires (days)</label>
+                  <label className="text-[11px] text-[#a0a6b2] block">Expires (days)</label>
                   <input
                     type="number"
                     min={1}
                     max={365}
                     value={newDays}
                     onChange={(e) => setNewDays(e.target.value)}
-                    className="w-24 h-8 rounded-md border border-white/10 bg-[#0b0d11] px-2.5 text-xs text-[#eef0f5]"
+                    className="w-24 h-8 rounded-md border border-white/10 bg-[#08090a] px-2.5 text-xs text-[#f4f5f7]"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="h-8 px-3 rounded-md bg-[#eef0f5] hover:bg-white text-[#0b0d11] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  className="h-8 px-3 rounded-md bg-[#f4f5f7] hover:bg-white text-[#08090a] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
                   {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
                   Generate Code
@@ -585,7 +585,7 @@ export const TeamAdminPage: React.FC = () => {
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="text-[11px] text-[#a3a9b8] border-b border-white/[0.08]">
+                  <thead className="text-[11px] text-[#a0a6b2] border-b border-white/[0.08]">
                     <tr>
                       <th className="py-2 pr-3 font-medium">Code</th>
                       <th className="py-2 pr-3 font-medium">Role</th>
@@ -597,7 +597,7 @@ export const TeamAdminPage: React.FC = () => {
                   <tbody className="divide-y divide-white/[0.06]">
                     {invites.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-4 text-[#7a8296]">
+                        <td colSpan={5} className="py-4 text-[#6c7382]">
                           No invite codes yet.
                         </td>
                       </tr>
@@ -608,9 +608,9 @@ export const TeamAdminPage: React.FC = () => {
                         const active = !inv.revoked && !expired && !exhausted;
                         return (
                           <tr key={inv.id}>
-                            <td className="py-2 pr-3 font-mono text-[#eef0f5]">{inv.code}</td>
-                            <td className="py-2 pr-3 capitalize text-[#a3a9b8]">{inv.role}</td>
-                            <td className="py-2 pr-3 font-mono tabular-nums text-[#a3a9b8]">
+                            <td className="py-2 pr-3 font-mono text-[#f4f5f7]">{inv.code}</td>
+                            <td className="py-2 pr-3 capitalize text-[#a0a6b2]">{inv.role}</td>
+                            <td className="py-2 pr-3 font-mono tabular-nums text-[#a0a6b2]">
                               {inv.uses_count}
                               {inv.max_uses !== null ? `/${inv.max_uses}` : ""}
                             </td>
@@ -618,8 +618,8 @@ export const TeamAdminPage: React.FC = () => {
                               <span
                                 className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium border ${
                                   active
-                                    ? "bg-teal-500/10 border-teal-500/30 text-teal-300"
-                                    : "bg-white/5 border-white/10 text-[#7a8296]"
+                                    ? "bg-prism/10 border-prism/30 text-prism-soft"
+                                    : "bg-white/5 border-white/10 text-[#6c7382]"
                                 }`}
                               >
                                 {inv.revoked ? "Revoked" : expired ? "Expired" : exhausted ? "Full" : "Active"}
@@ -629,9 +629,9 @@ export const TeamAdminPage: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => void handleCopy(inv.code)}
-                                className="inline-flex items-center gap-1 rounded border border-white/10 bg-[#1c212b] px-2 py-1 text-[11px] text-[#eef0f5] hover:bg-[#252b38]"
+                                className="inline-flex items-center gap-1 rounded border border-white/10 bg-[#171a1f] px-2 py-1 text-[11px] text-[#f4f5f7] hover:bg-[#252b38]"
                               >
-                                {copiedCode === inv.code ? <Check className="w-3 h-3 text-teal-400" /> : <Copy className="w-3 h-3" />}
+                                {copiedCode === inv.code ? <Check className="w-3 h-3 text-prism" /> : <Copy className="w-3 h-3" />}
                                 {copiedCode === inv.code ? "Copied" : "Copy"}
                               </button>
                               {!inv.revoked && (
@@ -657,31 +657,31 @@ export const TeamAdminPage: React.FC = () => {
       )}
 
       {tab === "igns" && (
-        <div className="rounded-lg border border-white/[0.08] bg-[#13171f] overflow-hidden">
+        <div className="rounded-lg border border-white/[0.08] bg-[#101214] overflow-hidden">
           <div className="border-b border-white/[0.08] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-medium text-[#eef0f5]">
+              <h2 className="text-sm font-medium text-[#f4f5f7]">
                 Player UIDs &amp; Current IGNs ({players.length})
               </h2>
-              <p className="text-xs text-[#a3a9b8]">
+              <p className="text-xs text-[#a0a6b2]">
                 Every player has a permanent 64-bit CODM UID. Players with multiple names appear first so you can pick their current IGN.
               </p>
             </div>
             <div className="relative w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 text-[#7a8296] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[#6c7382] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={ignSearch}
                 onChange={(e) => setIgnSearch(e.target.value)}
                 placeholder="Search IGN or UID"
-                className="w-full h-8 rounded-md border border-white/10 bg-[#0b0d11] pl-8 pr-2.5 text-xs text-[#eef0f5] placeholder:text-[#7a8296] focus:outline-none focus:border-teal-400/60"
+                className="w-full h-8 rounded-md border border-white/10 bg-[#08090a] pl-8 pr-2.5 text-xs text-[#f4f5f7] placeholder:text-[#6c7382] focus:outline-none focus:border-prism/60"
               />
             </div>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-white/[0.08] bg-[#0e1116] text-[#a3a9b8]">
+              <thead className="border-b border-white/[0.08] bg-[#0c0e11] text-[#a0a6b2]">
                 <tr>
                   <th className="px-4 py-2.5 font-medium">Current IGN</th>
                   <th className="px-3 py-2.5 font-medium">Permanent UID</th>
@@ -697,11 +697,11 @@ export const TeamAdminPage: React.FC = () => {
                   const hasMultiple = p.allIgns.length > 1;
                   return (
                     <tr key={p.id} className="hover:bg-white/[0.02]">
-                      <td className="px-4 py-2.5 font-medium text-[#eef0f5]">
+                      <td className="px-4 py-2.5 font-medium text-[#f4f5f7]">
                         <div className="flex items-center gap-2">
                           <span>{p.ign}</span>
                           {p.aliasOverride && (
-                            <span className="px-1.5 py-0.5 rounded bg-teal-500/10 border border-teal-500/30 text-[10px] font-mono text-teal-300">
+                            <span className="px-1.5 py-0.5 rounded bg-prism/10 border border-prism/30 text-[10px] font-mono text-prism-soft">
                               Custom
                             </span>
                           )}
@@ -712,11 +712,11 @@ export const TeamAdminPage: React.FC = () => {
                           )}
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 font-mono text-[11px] text-[#7a8296]">{p.id}</td>
-                      <td className="px-3 py-2.5 text-[#a3a9b8]">
+                      <td className="px-3 py-2.5 font-mono text-[11px] text-[#6c7382]">{p.id}</td>
+                      <td className="px-3 py-2.5 text-[#a0a6b2]">
                         {p.allIgns.join(" · ")}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[#a3a9b8]">
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[#a0a6b2]">
                         {p.matchesCount}
                       </td>
                       <td className="px-4 py-2.5 text-right">
@@ -724,13 +724,13 @@ export const TeamAdminPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setAliasTarget(p)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-white/10 bg-[#1c212b] hover:bg-[#252b38] text-[11px] text-[#eef0f5] transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-white/10 bg-[#171a1f] hover:bg-[#252b38] text-[11px] text-[#f4f5f7] transition-colors"
                           >
                             <Pencil className="w-3 h-3" />
                             Edit IGN
                           </button>
                         ) : (
-                          <span className="text-[11px] text-[#7a8296]">Staff only</span>
+                          <span className="text-[11px] text-[#6c7382]">Staff only</span>
                         )}
                       </td>
                     </tr>
@@ -743,14 +743,14 @@ export const TeamAdminPage: React.FC = () => {
       )}
 
       {tab === "audit" && canManage && (
-        <div className="rounded-lg border border-white/[0.08] bg-[#13171f] overflow-hidden">
+        <div className="rounded-lg border border-white/[0.08] bg-[#101214] overflow-hidden">
           <div className="border-b border-white/[0.08] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-medium text-[#eef0f5] flex items-center gap-2">
-                <History className="w-4 h-4 text-teal-400" />
+              <h2 className="text-sm font-medium text-[#f4f5f7] flex items-center gap-2">
+                <History className="w-4 h-4 text-prism" />
                 Immutable Team Audit Trail ({auditTotal})
               </h2>
-              <p className="text-xs text-[#a3a9b8]">
+              <p className="text-xs text-[#a0a6b2]">
                 Append-only log of imports, POV merges, deletions, edits, IGN changes, invites, and roster changes.
               </p>
             </div>
@@ -759,7 +759,7 @@ export const TeamAdminPage: React.FC = () => {
                 aria-label="Filter audit category"
                 value={auditEntityFilter}
                 onChange={(e) => setAuditEntityFilter(e.target.value)}
-                className="h-8 rounded-md border border-white/10 bg-[#0b0d11] px-2.5 text-xs text-[#eef0f5]"
+                className="h-8 rounded-md border border-white/10 bg-[#08090a] px-2.5 text-xs text-[#f4f5f7]"
               >
                 <option value="">All Actions</option>
                 {Object.entries(ACTION_GROUP_LABELS).map(([k, lbl]) => (
@@ -769,19 +769,19 @@ export const TeamAdminPage: React.FC = () => {
                 ))}
               </select>
               <div className="relative w-48">
-                <Search className="w-3.5 h-3.5 text-[#7a8296] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-[#6c7382] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={auditSearch}
                   onChange={(e) => setAuditSearch(e.target.value)}
                   placeholder="Search user or event"
-                  className="w-full h-8 rounded-md border border-white/10 bg-[#0b0d11] pl-8 pr-2.5 text-xs text-[#eef0f5] placeholder:text-[#7a8296]"
+                  className="w-full h-8 rounded-md border border-white/10 bg-[#08090a] pl-8 pr-2.5 text-xs text-[#f4f5f7] placeholder:text-[#6c7382]"
                 />
               </div>
               <button
                 type="button"
                 onClick={() => void loadAuditLogs()}
-                className="h-8 px-2.5 rounded-md border border-white/10 bg-[#1c212b] hover:bg-[#252b38] text-xs text-[#eef0f5]"
+                className="h-8 px-2.5 rounded-md border border-white/10 bg-[#171a1f] hover:bg-[#252b38] text-xs text-[#f4f5f7]"
               >
                 Refresh
               </button>
@@ -790,12 +790,12 @@ export const TeamAdminPage: React.FC = () => {
 
           <div className="divide-y divide-white/[0.06]">
             {auditLoading ? (
-              <div className="p-6 flex items-center justify-center gap-2 text-xs text-[#a3a9b8]">
-                <Loader2 className="w-4 h-4 animate-spin text-teal-400" />
+              <div className="p-6 flex items-center justify-center gap-2 text-xs text-[#a0a6b2]">
+                <Loader2 className="w-4 h-4 animate-spin text-prism" />
                 Loading audit history...
               </div>
             ) : auditLogs.length === 0 ? (
-              <div className="p-6 text-center text-xs text-[#7a8296]">
+              <div className="p-6 text-center text-xs text-[#6c7382]">
                 No audit events recorded yet for this filter.
               </div>
             ) : (
@@ -810,23 +810,23 @@ export const TeamAdminPage: React.FC = () => {
                           <span className={`px-1.5 py-0.5 rounded border font-mono text-[10px] ${actionTone(log.action)}`}>
                             {log.action}
                           </span>
-                          <span className="font-medium text-[#eef0f5]">{log.summary}</span>
+                          <span className="font-medium text-[#f4f5f7]">{log.summary}</span>
                         </div>
-                        <div className="text-[11px] text-[#7a8296]">
-                          By <span className="text-[#a3a9b8]">{log.actorName}</span>
+                        <div className="text-[11px] text-[#6c7382]">
+                          By <span className="text-[#a0a6b2]">{log.actorName}</span>
                           {log.actorEmail ? ` (${log.actorEmail})` : ""} · role:{" "}
                           <span className="capitalize">{log.actorRole}</span>
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono text-[11px] text-[#7a8296] tabular-nums">
+                        <span className="font-mono text-[11px] text-[#6c7382] tabular-nums">
                           {new Date(log.createdAt).toLocaleString()}
                         </span>
                         {hasMeta && (
                           <button
                             type="button"
                             onClick={() => setExpandedAuditId(expanded ? null : log.id)}
-                            className="text-[11px] text-teal-400 hover:text-teal-300"
+                            className="text-[11px] text-prism hover:text-prism-soft"
                           >
                             {expanded ? "Hide" : "Details"}
                           </button>
@@ -834,7 +834,7 @@ export const TeamAdminPage: React.FC = () => {
                       </div>
                     </div>
                     {expanded && hasMeta && (
-                      <pre className="mt-2 rounded-md border border-white/[0.06] bg-[#0b0d11] p-2.5 text-[11px] font-mono text-[#a3a9b8] overflow-x-auto">
+                      <pre className="mt-2 rounded-md border border-white/[0.06] bg-[#08090a] p-2.5 text-[11px] font-mono text-[#a0a6b2] overflow-x-auto">
                         {JSON.stringify(log.metadata, null, 2)}
                       </pre>
                     )}
@@ -876,43 +876,43 @@ export const TeamAdminPage: React.FC = () => {
                 setSavingTeam(false);
               }
             }}
-            className="w-full max-w-sm rounded-xl border border-white/10 bg-[#13171f] p-5 space-y-4 shadow-2xl text-xs"
+            className="w-full max-w-sm rounded-xl border border-white/10 bg-[#101214] p-5 space-y-4 shadow-2xl text-xs"
           >
-            <h2 className="text-sm font-semibold text-[#eef0f5]">Edit team workspace</h2>
+            <h2 className="text-sm font-semibold text-[#f4f5f7]">Edit team workspace</h2>
             <label className="block space-y-1">
-              <span className="text-[#a3a9b8]">Team name</span>
+              <span className="text-[#a0a6b2]">Team name</span>
               <input
                 type="text"
                 required
                 minLength={2}
                 value={teamNameDraft}
                 onChange={(e) => setTeamNameDraft(e.target.value)}
-                className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
               />
             </label>
             <label className="block space-y-1">
-              <span className="text-[#a3a9b8]">Clan tag (optional)</span>
+              <span className="text-[#a0a6b2]">Clan tag (optional)</span>
               <input
                 type="text"
                 maxLength={16}
                 value={teamTagDraft}
                 onChange={(e) => setTeamTagDraft(e.target.value)}
                 placeholder="e.g. NER"
-                className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 font-mono text-[#eef0f5]"
+                className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 font-mono text-[#f4f5f7]"
               />
             </label>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setEditTeamOpen(false)}
-                className="px-3 py-1.5 rounded border border-white/10 text-[#a3a9b8]"
+                className="px-3 py-1.5 rounded border border-white/10 text-[#a0a6b2]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingTeam || teamNameDraft.trim().length < 2}
-                className="px-3.5 py-1.5 rounded bg-[#eef0f5] text-[#0b0d11] font-semibold disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded bg-[#f4f5f7] text-[#08090a] font-semibold disabled:opacity-50"
               >
                 {savingTeam ? "Saving..." : "Save changes"}
               </button>

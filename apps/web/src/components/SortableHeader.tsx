@@ -57,18 +57,18 @@ export function SortableHeader<K extends string>({
         type="button"
         onClick={() => onSort(sortKey)}
         className={`inline-flex items-center gap-1 text-xs font-medium transition-colors ${
-          active ? "text-[#eef0f5]" : "text-[#a3a9b8] hover:text-[#eef0f5]"
+          active ? "text-[#f4f5f7]" : "text-[#a0a6b2] hover:text-[#f4f5f7]"
         } ${align === "right" ? "flex-row-reverse" : ""}`}
       >
         {tip ? <StatTooltip label={label} tip={tip} /> : <span>{label}</span>}
         {active ? (
           sort.dir === "asc" ? (
-            <ChevronUp className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+            <ChevronUp className="w-3.5 h-3.5 text-prism shrink-0" />
           ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+            <ChevronDown className="w-3.5 h-3.5 text-prism shrink-0" />
           )
         ) : (
-          <ChevronsUpDown className="w-3 h-3 text-[#7a8296] shrink-0" />
+          <ChevronsUpDown className="w-3 h-3 text-[#6c7382] shrink-0" />
         )}
       </button>
     </th>

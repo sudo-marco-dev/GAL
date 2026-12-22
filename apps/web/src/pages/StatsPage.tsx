@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
+import { TACTICAL_EASE } from "../components/MotionPrimitives";
 import {
   applyAffine,
   type AffineMatrix,
@@ -755,7 +757,7 @@ export const StatsPage: React.FC = () => {
     };
 
     ctx.clearRect(0, 0, cw, ch);
-    ctx.fillStyle = "#0b0d11";
+    ctx.fillStyle = "#08090a";
     ctx.fillRect(0, 0, cw, ch);
 
     if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
@@ -786,14 +788,14 @@ export const StatsPage: React.FC = () => {
         ctx.arc(pt.cx, pt.cy, r, 0, Math.PI * 2);
         ctx.fillStyle =
           appliedHeatmap.kind === "kills"
-            ? "rgba(20, 184, 166, 0.24)"
+            ? "rgba(212, 255, 59, 0.24)"
             : appliedHeatmap.kind === "positions"
               ? "rgba(16, 185, 129, 0.22)"
               : "rgba(239, 68, 68, 0.26)";
         ctx.fill();
         ctx.strokeStyle =
           appliedHeatmap.kind === "kills"
-            ? "#14b8a6"
+            ? "#d4ff3b"
             : appliedHeatmap.kind === "positions"
               ? "#10b981"
               : "#ef4444";
@@ -841,7 +843,7 @@ export const StatsPage: React.FC = () => {
     };
 
     ctx.clearRect(0, 0, cw, ch);
-    ctx.fillStyle = "#0b0d11";
+    ctx.fillStyle = "#08090a";
     ctx.fillRect(0, 0, cw, ch);
     if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
       ctx.drawImage(bgImg, ox, oy, mapW * scale, mapH * scale);
@@ -856,9 +858,9 @@ export const StatsPage: React.FC = () => {
       const isT0 = c.team0Count >= c.team1Count;
       ctx.beginPath();
       ctx.arc(pt.cx, pt.cy, r, 0, Math.PI * 2);
-      ctx.fillStyle = isT0 ? "rgba(20, 184, 166, 0.22)" : "rgba(239, 68, 68, 0.22)";
+      ctx.fillStyle = isT0 ? "rgba(212, 255, 59, 0.22)" : "rgba(239, 68, 68, 0.22)";
       ctx.fill();
-      ctx.strokeStyle = isT0 ? "#14b8a6" : "#ef4444";
+      ctx.strokeStyle = isT0 ? "#d4ff3b" : "#ef4444";
       ctx.lineWidth = c.rank <= 5 ? 2 : 1.25;
       ctx.stroke();
     }
@@ -896,7 +898,7 @@ export const StatsPage: React.FC = () => {
       placedBoxes.push(chosen);
       const isT0 = c.team0Count >= c.team1Count;
       ctx.fillStyle = "rgba(11, 13, 17, 0.88)";
-      ctx.strokeStyle = isT0 ? "rgba(20, 184, 166, 0.65)" : "rgba(239, 68, 68, 0.65)";
+      ctx.strokeStyle = isT0 ? "rgba(212, 255, 59, 0.65)" : "rgba(239, 68, 68, 0.65)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.roundRect(chosen.x0, chosen.y0, pw, ph, 4);
@@ -1087,7 +1089,7 @@ export const StatsPage: React.FC = () => {
     };
 
     ctx.clearRect(0, 0, cw, ch);
-    ctx.fillStyle = "#0b0d11";
+    ctx.fillStyle = "#08090a";
     ctx.fillRect(0, 0, cw, ch);
     if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
       ctx.drawImage(bgImg, ox, oy, mapW * scale, mapH * scale);
@@ -1118,7 +1120,7 @@ export const StatsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Sub-navigation bar */}
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.08] bg-[#12161d] p-2 text-xs font-medium">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.08] bg-[#101214] p-2 text-xs font-medium">
         {(
           [
             { id: "overview", label: "Team Overview", Icon: BarChart3 },
@@ -1128,21 +1130,31 @@ export const StatsPage: React.FC = () => {
             { id: "spawns", label: "HP Spawns", Icon: Target },
             { id: "scouting", label: "Opponent Scouting", Icon: Compass },
           ] as const
-        ).map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setSubTab(id)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded border transition-colors ${
-              subTab === id
-                ? "bg-teal-500/15 border-teal-500/60 text-teal-300"
-                : "bg-[#171c25] border-white/[0.08] text-slate-300 hover:text-white"
-            }`}
-          >
-            <Icon className="w-3.5 h-3.5" />
-            {label}
-          </button>
-        ))}
+        ).map(({ id, label, Icon }) => {
+          const active = subTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setSubTab(id)}
+              className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border transition-colors ${
+                active
+                  ? "border-transparent text-prism-soft"
+                  : "bg-raised border-white/[0.08] text-ink-2 hover:text-bone hover:border-white/[0.16]"
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="prism-stats-subtab"
+                  transition={{ duration: 0.2, ease: TACTICAL_EASE }}
+                  className="absolute inset-0 rounded-[6px] bg-prism/12 border border-prism/50 pointer-events-none"
+                />
+              )}
+              <Icon className="relative z-10 w-3.5 h-3.5" />
+              <span className="relative z-10">{label}</span>
+            </button>
+          );
+        })}
         {(loadingOverview || loadingSubTab) && (
           <div className="ml-auto">
             <UpdatingBadge />
@@ -1172,14 +1184,14 @@ export const StatsPage: React.FC = () => {
       {(subTab === "overview" || subTab === "heatmaps") && (
         <>
       {/* Filters Bar */}
-      <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
+      <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-              <Filter className="w-4 h-4 text-teal-400" />
+              <Filter className="w-4 h-4 text-prism" />
               Multi-Match Filters
             </h2>
-            <span className="px-2.5 py-1 rounded border bg-teal-500/20 border-teal-500/50 text-teal-200 font-medium text-xs">
+            <span className="px-2.5 py-1 rounded border bg-prism/20 border-prism/50 text-prism-hi font-medium text-xs">
               Custom Rooms (Scrims){overview?.roomCounts ? ` · ${overview.roomCounts.custom}` : ""}
             </span>
           </div>
@@ -1203,7 +1215,7 @@ export const StatsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="px-2.5 py-1 rounded border border-white/[0.08] bg-[#0b0d11] text-slate-300 hover:text-white"
+                className="px-2.5 py-1 rounded border border-white/[0.08] bg-[#08090a] text-slate-300 hover:text-white"
               >
                 Reset
               </button>
@@ -1213,8 +1225,8 @@ export const StatsPage: React.FC = () => {
               onClick={handleApplyFilters}
               className={`inline-flex items-center gap-1 px-3 py-1 rounded font-semibold transition-colors ${
                 isFiltersDirty
-                  ? "bg-teal-500 text-slate-950 hover:bg-teal-400"
-                  : "border border-white/[0.08] bg-[#171c25] text-slate-300 hover:text-white"
+                  ? "bg-prism text-prism-ink hover:bg-prism-soft"
+                  : "border border-white/[0.08] bg-[#171a1f] text-slate-300 hover:text-white"
               }`}
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -1230,7 +1242,7 @@ export const StatsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setRosterModalOpen(true)}
-                className="text-[10px] text-teal-300 hover:text-teal-200 underline"
+                className="text-[10px] text-prism-soft hover:text-prism-hi underline"
               >
                 {perspective.playerId || rosters.length > 0 ? "Edit IGN/Roster" : "Set My IGN"}
               </button>
@@ -1239,7 +1251,7 @@ export const StatsPage: React.FC = () => {
               aria-label="Filter by team"
               value={draftFilters.teamTag}
               onChange={(e) => setDraftFilters((prev) => ({ ...prev, teamTag: e.target.value }))}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
             >
               <option value="">All Teams</option>
               {(rosters ?? []).length > 0 && (
@@ -1269,7 +1281,7 @@ export const StatsPage: React.FC = () => {
               aria-label="Filter by map"
               value={draftFilters.mapId}
               onChange={(e) => setDraftFilters((prev) => ({ ...prev, mapId: e.target.value }))}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
             >
               <option value="">All Maps</option>
               {mapOptions.map((m) => (
@@ -1286,7 +1298,7 @@ export const StatsPage: React.FC = () => {
               aria-label="Filter by mode"
               value={draftFilters.mode}
               onChange={(e) => setDraftFilters((prev) => ({ ...prev, mode: e.target.value }))}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
             >
               <option value="">All Modes</option>
               <option value="hardpoint">Hardpoint</option>
@@ -1301,7 +1313,7 @@ export const StatsPage: React.FC = () => {
               aria-label="Filter by scrim"
               value={draftFilters.scrimId}
               onChange={(e) => setDraftFilters((prev) => ({ ...prev, scrimId: e.target.value }))}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
             >
               <option value="">All Scrims</option>
               {scrims.map((s) => (
@@ -1319,27 +1331,27 @@ export const StatsPage: React.FC = () => {
               placeholder="Team tag..."
               value={draftFilters.opponent}
               onChange={(e) => setDraftFilters((prev) => ({ ...prev, opponent: e.target.value }))}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
             />
           </label>
 
-          <label className="space-y-1">
+          <label className="space-y-1 min-w-0">
             <span className="text-slate-400">From Date</span>
             <input
               type="date"
               value={draftFilters.fromDate}
               onChange={(e) => setDraftFilters((prev) => ({ ...prev, fromDate: e.target.value }))}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200 font-mono"
+              className="w-full min-w-0 rounded border border-white/[0.08] bg-[#08090a] px-1.5 py-1.5 text-[11px] text-slate-200 font-mono"
             />
           </label>
 
-          <label className="space-y-1">
+          <label className="space-y-1 min-w-0">
             <span className="text-slate-400">To Date</span>
             <input
               type="date"
               value={draftFilters.toDate}
               onChange={(e) => setDraftFilters((prev) => ({ ...prev, toDate: e.target.value }))}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200 font-mono"
+              className="w-full min-w-0 rounded border border-white/[0.08] bg-[#08090a] px-1.5 py-1.5 text-[11px] text-slate-200 font-mono"
             />
           </label>
         </div>
@@ -1362,39 +1374,39 @@ export const StatsPage: React.FC = () => {
         ) : (
           <>
         <div className="lg:col-span-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-4">
-            <div className="text-xs text-[#a3a9b8]">Matches</div>
-            <div className="text-2xl font-bold font-mono tabular-nums text-[#eef0f5] mt-1">
+          <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4">
+            <div className="text-xs text-[#a0a6b2]">Matches</div>
+            <div className="text-2xl font-bold font-mono tabular-nums text-[#f4f5f7] mt-1">
               {overview?.matchCount ?? 0}
             </div>
           </div>
-          <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-4">
-            <div className="text-xs text-[#a3a9b8]">Win rate</div>
-            <div className="text-2xl font-bold font-mono tabular-nums text-teal-400 mt-1">
+          <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4">
+            <div className="text-xs text-[#a0a6b2]">Win rate</div>
+            <div className="text-2xl font-bold font-mono tabular-nums text-prism mt-1">
               {(overview?.winRate ?? 0).toFixed(1)}%
             </div>
           </div>
-          <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-4">
-            <div className="text-xs text-[#a3a9b8]">W – L – D</div>
-            <div className="text-base font-bold font-mono tabular-nums whitespace-nowrap text-[#eef0f5] mt-2">
+          <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4">
+            <div className="text-xs text-[#a0a6b2]">W – L – D</div>
+            <div className="text-base font-bold font-mono tabular-nums whitespace-nowrap text-[#f4f5f7] mt-2">
               {overview?.wins ?? 0}–{overview?.losses ?? 0}–{overview?.draws ?? 0}
             </div>
           </div>
         </div>
 
-        <div className="lg:col-span-4 rounded-lg border border-white/[0.08] bg-[#13171f] p-4 space-y-2">
-          <div className="text-xs font-semibold text-[#eef0f5] flex items-center gap-1.5">
-            <BarChart3 className="w-3.5 h-3.5 text-teal-400" />
+        <div className="lg:col-span-4 rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-2">
+          <div className="text-xs font-semibold text-[#f4f5f7] flex items-center gap-1.5">
+            <BarChart3 className="w-3.5 h-3.5 text-prism" />
             Mode breakdown
           </div>
           {(overview?.modeBreakdown ?? []).length === 0 ? (
-            <div className="text-xs text-[#7a8296]">No matches in filter</div>
+            <div className="text-xs text-[#6c7382]">No matches in filter</div>
           ) : (
             <div className="space-y-1.5 text-xs">
               {overview!.modeBreakdown.map((m) => (
                 <div key={m.mode} className="flex items-center justify-between font-mono tabular-nums">
-                  <span className="text-[#eef0f5]">{formatModeLabel(m.mode)}</span>
-                  <span className="text-[#a3a9b8]">
+                  <span className="text-[#f4f5f7]">{formatModeLabel(m.mode)}</span>
+                  <span className="text-[#a0a6b2]">
                     {m.wins}/{m.matches} ({m.winRate.toFixed(1)}%)
                   </span>
                 </div>
@@ -1403,19 +1415,19 @@ export const StatsPage: React.FC = () => {
           )}
         </div>
 
-        <div className="lg:col-span-4 rounded-lg border border-white/[0.08] bg-[#13171f] p-4 space-y-2">
-          <div className="text-xs font-semibold text-[#eef0f5] flex items-center gap-1.5">
+        <div className="lg:col-span-4 rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-2">
+          <div className="text-xs font-semibold text-[#f4f5f7] flex items-center gap-1.5">
             <BarChart3 className="w-3.5 h-3.5 text-amber-400" />
             Map breakdown
           </div>
           {(overview?.mapBreakdown ?? []).length === 0 ? (
-            <div className="text-xs text-[#7a8296]">No maps in filter</div>
+            <div className="text-xs text-[#6c7382]">No maps in filter</div>
           ) : (
             <div className="space-y-1.5 text-xs">
               {overview!.mapBreakdown.map((m) => (
                 <div key={m.mapId} className="flex items-center justify-between font-mono tabular-nums">
-                  <span className="text-[#eef0f5] truncate max-w-[160px]">{m.mapName}</span>
-                  <span className="text-[#a3a9b8]">
+                  <span className="text-[#f4f5f7] truncate max-w-[160px]">{m.mapName}</span>
+                  <span className="text-[#a0a6b2]">
                     {m.wins}/{m.matches} ({m.winRate.toFixed(1)}%)
                   </span>
                 </div>
@@ -1428,11 +1440,11 @@ export const StatsPage: React.FC = () => {
       </div>
 
       {/* Player Stats Table */}
-      <div className={`rounded-lg border border-white/[0.08] bg-[#13171f] overflow-hidden transition-opacity ${overview && loadingOverview ? "opacity-60" : ""}`}>
-        <div className="border-b border-white/[0.08] bg-[#171c25] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="text-sm font-semibold text-[#eef0f5]">
+      <div className={`rounded-lg border border-white/[0.08] bg-[#101214] overflow-hidden transition-opacity ${overview && loadingOverview ? "opacity-60" : ""}`}>
+        <div className="border-b border-white/[0.08] bg-[#171a1f] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="text-sm font-semibold text-[#f4f5f7]">
             Player Stats{" "}
-            <span className="font-mono text-xs font-normal text-[#7a8296]">
+            <span className="font-mono text-xs font-normal text-[#6c7382]">
               ({visiblePlayers.length}
               {visiblePlayers.length !== (overview?.players.length ?? 0)
                 ? ` of ${overview?.players.length ?? 0}`
@@ -1442,23 +1454,23 @@ export const StatsPage: React.FC = () => {
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#7a8296] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[#6c7382] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={playerSearch}
                 onChange={(e) => setPlayerSearch(e.target.value)}
                 placeholder="Search player or UID..."
                 aria-label="Search player stats"
-                className="w-48 pl-7 pr-2.5 py-1 rounded border border-white/10 bg-[#0b0d11] text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-teal-400/60"
+                className="w-48 pl-7 pr-2.5 py-1 rounded border border-white/10 bg-[#08090a] text-xs text-[#f4f5f7] placeholder-[#6c7382] focus:outline-none focus:border-prism/60"
               />
             </div>
             {rosterPlayerIdSet.size > 0 && (
-              <div className="inline-flex rounded border border-white/10 bg-[#0b0d11] p-0.5">
+              <div className="inline-flex rounded border border-white/10 bg-[#08090a] p-0.5">
                 <button
                   type="button"
                   onClick={() => setRosterOnly(false)}
                   className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
-                    !rosterOnly ? "bg-white/10 text-[#eef0f5]" : "text-[#7a8296] hover:text-[#eef0f5]"
+                    !rosterOnly ? "bg-white/10 text-[#f4f5f7]" : "text-[#6c7382] hover:text-[#f4f5f7]"
                   }`}
                 >
                   All Lobby
@@ -1467,7 +1479,7 @@ export const StatsPage: React.FC = () => {
                   type="button"
                   onClick={() => setRosterOnly(true)}
                   className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
-                    rosterOnly ? "bg-teal-500/20 text-teal-300" : "text-[#7a8296] hover:text-[#eef0f5]"
+                    rosterOnly ? "bg-prism/20 text-prism-soft" : "text-[#6c7382] hover:text-[#f4f5f7]"
                   }`}
                 >
                   My Roster
@@ -1478,17 +1490,17 @@ export const StatsPage: React.FC = () => {
               type="button"
               onClick={handleCopyOverviewBrief}
               disabled={!overview || overview.players.length === 0}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-white/10 bg-[#0b0d11] text-[#eef0f5] hover:bg-white/[0.06] disabled:opacity-40 transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-white/10 bg-[#08090a] text-[#f4f5f7] hover:bg-white/[0.06] disabled:opacity-40 transition-colors"
               title="Copy formatted stats summary for Discord"
             >
               {copiedBrief ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-teal-400" />
-                  <span className="text-teal-300">Copied brief</span>
+                  <Check className="w-3.5 h-3.5 text-prism" />
+                  <span className="text-prism-soft">Copied brief</span>
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5 text-[#a3a9b8]" />
+                  <Copy className="w-3.5 h-3.5 text-[#a0a6b2]" />
                   <span>Copy Discord brief</span>
                 </>
               )}
@@ -1497,14 +1509,14 @@ export const StatsPage: React.FC = () => {
         </div>
         {/* Mobile player cards (< 640px) */}
         <div className="sm:hidden divide-y divide-white/[0.06]">
-          <div className="px-3 py-2 flex items-center justify-between gap-2 bg-[#0e1116] text-xs">
+          <div className="px-3 py-2 flex items-center justify-between gap-2 bg-[#0c0e11] text-xs">
             <select
               aria-label="Sort player stats on mobile"
               value={playerSort.key}
               onChange={(e) =>
                 setPlayerSort((prev) => ({ key: e.target.value as PlayerSortKey, dir: prev.dir }))
               }
-              className="rounded border border-white/10 bg-[#13171f] px-2 py-1 text-[11px] text-[#eef0f5]"
+              className="rounded border border-white/10 bg-[#101214] px-2 py-1 text-[11px] text-[#f4f5f7]"
             >
               <option value="rating">Sort: Rating</option>
               <option value="matches">Sort: Matches</option>
@@ -1523,7 +1535,7 @@ export const StatsPage: React.FC = () => {
               onClick={() =>
                 setPlayerSort((prev) => ({ ...prev, dir: prev.dir === "desc" ? "asc" : "desc" }))
               }
-              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#13171f] text-[11px] text-[#a3a9b8]"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#101214] text-[11px] text-[#a0a6b2]"
             >
               {playerSort.dir === "desc" ? <ArrowDown className="w-3 h-3" /> : <ArrowUp className="w-3 h-3" />}
               {playerSort.dir === "desc" ? "Desc" : "Asc"}
@@ -1535,7 +1547,7 @@ export const StatsPage: React.FC = () => {
               <SkeletonBlock className="h-24 w-full" />
             </div>
           ) : visiblePlayers.length === 0 ? (
-            <div className="px-4 py-6 text-center text-xs text-[#7a8296]">
+            <div className="px-4 py-6 text-center text-xs text-[#6c7382]">
               {(overview?.players ?? []).length === 0
                 ? "No player stats for the active filters."
                 : `No players match "${playerSearch}"${rosterOnly ? " in My Roster" : ""}.`}
@@ -1550,9 +1562,9 @@ export const StatsPage: React.FC = () => {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-medium text-sm text-[#eef0f5] truncate">{p.ign}</span>
+                        <span className="font-medium text-sm text-[#f4f5f7] truncate">{p.ign}</span>
                         {hasMultipleIgns && (
-                          <span className="px-1 py-0.5 rounded bg-white/[0.06] font-mono text-[10px] text-[#7a8296]">
+                          <span className="px-1 py-0.5 rounded bg-white/[0.06] font-mono text-[10px] text-[#6c7382]">
                             {kp!.allIgns.length} IGNs
                           </span>
                         )}
@@ -1569,46 +1581,46 @@ export const StatsPage: React.FC = () => {
                               })
                             }
                             aria-label={`Edit IGN for ${p.ign}`}
-                            className="p-0.5 text-[#7a8296] hover:text-teal-300"
+                            className="p-0.5 text-[#6c7382] hover:text-prism-soft"
                           >
                             <Pencil className="w-3 h-3" />
                           </button>
                         )}
                       </div>
-                      <div className="text-[11px] font-mono tabular-nums text-[#7a8296]">
+                      <div className="text-[11px] font-mono tabular-nums text-[#6c7382]">
                         {p.matches} maps · {p.kills}/{p.deaths}/{p.assists}
                       </div>
                     </div>
                     <div className="text-right font-mono tabular-nums shrink-0">
                       <div className="text-sm font-semibold text-amber-300">{(p.avgRating ?? 0).toFixed(2)}</div>
-                      <div className="text-[10px] text-[#7a8296]">Rating</div>
+                      <div className="text-[10px] text-[#6c7382]">Rating</div>
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono tabular-nums">
-                    <div className="rounded bg-[#0b0d11] px-2 py-1">
-                      <div className="text-[9px] font-sans text-[#7a8296]">K/D</div>
-                      <div className="text-teal-300">{p.kd.toFixed(2)}</div>
+                    <div className="rounded bg-[#08090a] px-2 py-1">
+                      <div className="text-[9px] font-sans text-[#6c7382]">K/D</div>
+                      <div className="text-prism-soft">{p.kd.toFixed(2)}</div>
                     </div>
-                    <div className="rounded bg-[#0b0d11] px-2 py-1">
-                      <div className="text-[9px] font-sans text-[#7a8296]">ADR</div>
-                      <div className="text-[#eef0f5]">{Math.round(p.adr)}</div>
+                    <div className="rounded bg-[#08090a] px-2 py-1">
+                      <div className="text-[9px] font-sans text-[#6c7382]">ADR</div>
+                      <div className="text-[#f4f5f7]">{Math.round(p.adr)}</div>
                     </div>
-                    <div className="rounded bg-[#0b0d11] px-2 py-1">
-                      <div className="text-[9px] font-sans text-[#7a8296]">HS%</div>
-                      <div className="text-[#eef0f5]">{(p.headshotPct ?? 0).toFixed(1)}%</div>
+                    <div className="rounded bg-[#08090a] px-2 py-1">
+                      <div className="text-[9px] font-sans text-[#6c7382]">HS%</div>
+                      <div className="text-[#f4f5f7]">{(p.headshotPct ?? 0).toFixed(1)}%</div>
                     </div>
-                    <div className="rounded bg-[#0b0d11] px-2 py-1">
-                      <div className="text-[9px] font-sans text-[#7a8296]">Hill / Ctrl</div>
-                      <div className="text-[#a3a9b8]">
+                    <div className="rounded bg-[#08090a] px-2 py-1">
+                      <div className="text-[9px] font-sans text-[#6c7382]">Hill / Ctrl</div>
+                      <div className="text-[#a0a6b2]">
                         {((p.hillTimeMs ?? 0) / 60000).toFixed(1)}m · {(p.avgMapControlPct ?? 0).toFixed(1)}%
                       </div>
                     </div>
-                    <div className="rounded bg-[#0b0d11] px-2 py-1">
-                      <div className="text-[9px] font-sans text-[#7a8296]">Trades</div>
+                    <div className="rounded bg-[#08090a] px-2 py-1">
+                      <div className="text-[9px] font-sans text-[#6c7382]">Trades</div>
                       <div className="text-emerald-300">{p.trades}</div>
                     </div>
-                    <div className="rounded bg-[#0b0d11] px-2 py-1">
-                      <div className="text-[9px] font-sans text-[#7a8296]">Untraded</div>
+                    <div className="rounded bg-[#08090a] px-2 py-1">
+                      <div className="text-[9px] font-sans text-[#6c7382]">Untraded</div>
                       <div className="text-rose-300">{p.untradedIsolatedDeaths}</div>
                     </div>
                   </div>
@@ -1621,7 +1633,7 @@ export const StatsPage: React.FC = () => {
         {/* Tablet & Desktop player table (>= 640px) */}
         <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-white/[0.08] bg-[#0e1116]">
+            <thead className="border-b border-white/[0.08] bg-[#0c0e11]">
               <tr>
                 <SortableHeader
                   label="Player"
@@ -1708,7 +1720,7 @@ export const StatsPage: React.FC = () => {
                 <TableSkeletonRows rows={5} cols={11} />
               ) : visiblePlayers.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-6 text-center text-[#7a8296]">
+                  <td colSpan={11} className="px-4 py-6 text-center text-[#6c7382]">
                     {(overview?.players ?? []).length === 0
                       ? "No player stats for the active filters."
                       : `No players match "${playerSearch}"${rosterOnly ? " in My Roster" : ""}.`}
@@ -1721,12 +1733,12 @@ export const StatsPage: React.FC = () => {
                   const hasMultipleIgns = (kp?.allIgns.length ?? 0) > 1;
                   return (
                     <tr key={p.playerId} className="group hover:bg-white/[0.03] transition-colors">
-                      <td className="px-4 py-2 font-medium text-[#eef0f5] whitespace-nowrap">
+                      <td className="px-4 py-2 font-medium text-[#f4f5f7] whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <span title={`UID ${p.playerId}`}>{p.ign}</span>
                           {hasMultipleIgns && (
                             <span
-                              className="px-1 py-0.5 rounded bg-white/[0.06] font-mono text-[10px] text-[#7a8296]"
+                              className="px-1 py-0.5 rounded bg-white/[0.06] font-mono text-[10px] text-[#6c7382]"
                               title={`Seen IGNs: ${kp!.allIgns.join(", ")}`}
                             >
                               {kp!.allIgns.length} IGNs
@@ -1746,35 +1758,35 @@ export const StatsPage: React.FC = () => {
                               }
                               aria-label={`Edit IGN for ${p.ign}`}
                               title="Edit player display IGN"
-                              className="opacity-60 group-hover:opacity-100 p-0.5 rounded text-[#7a8296] hover:text-teal-300 transition-opacity"
+                              className="opacity-60 group-hover:opacity-100 p-0.5 rounded text-[#6c7382] hover:text-prism-soft transition-opacity"
                             >
                               <Pencil className="w-3 h-3" />
                             </button>
                           )}
                         </div>
                       </td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a3a9b8]">
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a0a6b2]">
                         {p.matches}
                       </td>
                       <td className="px-3 py-2 text-right font-mono tabular-nums text-amber-300 font-semibold">
                         {(p.avgRating ?? 0).toFixed(2)}
                       </td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#eef0f5]">
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#f4f5f7]">
                         {p.kills} / {p.deaths} / {p.assists}
                       </td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums text-teal-300">
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-prism-soft">
                         {p.kd.toFixed(2)}
                       </td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#eef0f5]">
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#f4f5f7]">
                         {Math.round(p.adr)}
                       </td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a3a9b8]">
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a0a6b2]">
                         {p.shotsHit ?? 0} ({(p.headshotPct ?? 0).toFixed(1)}%)
                       </td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a3a9b8]">
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a0a6b2]">
                         {((p.hillTimeMs ?? 0) / 60000).toFixed(1)}m
                       </td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a3a9b8]">
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a0a6b2]">
                         {(p.avgMapControlPct ?? 0).toFixed(1)}%
                       </td>
                       <td className="px-3 py-2 text-right font-mono tabular-nums text-emerald-300">
@@ -1798,17 +1810,17 @@ export const StatsPage: React.FC = () => {
       <>
       {/* Zone W-L % Breakdown (Hardpoint P1-P4 / Control Zone A-B) */}
       {(overview?.zoneBreakdown ?? []).length > 0 && (
-        <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3">
+        <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3">
           <div className="text-sm font-semibold text-slate-100">
             Zone Win Rate by Map ({overview!.zoneBreakdown!.length} zones)
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2 text-xs font-mono">
             {overview!.zoneBreakdown!.map((z) => (
-              <div key={`${z.mapId}-${z.mode}-${z.zoneLabel}`} className="rounded border border-white/[0.08] bg-[#0b0d11] p-2.5">
+              <div key={`${z.mapId}-${z.mode}-${z.zoneLabel}`} className="rounded border border-white/[0.08] bg-[#08090a] p-2.5">
                 <div className="text-[11px] font-sans text-slate-400 truncate">{z.mapName}</div>
                 <div className="flex items-center justify-between mt-1">
                   <span className="font-semibold text-slate-100">{z.zoneLabel}</span>
-                  <span className={z.winRate >= 50 ? "text-teal-400" : "text-rose-400"}>{z.winRate}%</span>
+                  <span className={z.winRate >= 50 ? "text-prism" : "text-rose-400"}>{z.winRate}%</span>
                 </div>
                 <div className="text-[10px] text-slate-500 mt-0.5">{z.wins}W–{z.losses}L</div>
               </div>
@@ -1818,7 +1830,7 @@ export const StatsPage: React.FC = () => {
       )}
 
       {/* Multi-Match Heatmap Explorer */}
-      <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-4">
+      <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
           <div className="flex items-center gap-2">
             <Flame className="w-4 h-4 text-rose-400" />
@@ -1832,7 +1844,7 @@ export const StatsPage: React.FC = () => {
               aria-label="Heatmap map"
               value={draftHeatmap.mapId}
               onChange={(e) => setDraftHeatmap((prev) => ({ ...prev, mapId: e.target.value }))}
-              className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200"
+              className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200"
             >
               {mapOptions.map((m) => (
                 <option key={m.mapId} value={m.mapId}>
@@ -1849,7 +1861,7 @@ export const StatsPage: React.FC = () => {
                     placeholder="Name this map..."
                     value={renameMapInput}
                     onChange={(e) => setRenameMapInput(e.target.value)}
-                    className="rounded border border-white/[0.1] bg-[#0b0d11] px-2 py-1 text-slate-200 w-32"
+                    className="rounded border border-white/[0.1] bg-[#08090a] px-2 py-1 text-slate-200 w-32"
                   />
                   <button
                     type="button"
@@ -1868,14 +1880,14 @@ export const StatsPage: React.FC = () => {
                         setSavingMapName(false);
                       }
                     }}
-                    className="px-2 py-1 rounded bg-teal-500/20 text-teal-200 border border-teal-500/40 hover:bg-teal-500/30 disabled:opacity-40"
+                    className="px-2 py-1 rounded bg-prism/20 text-prism-hi border border-prism/40 hover:bg-prism/30 disabled:opacity-40"
                   >
                     Save Name
                   </button>
                 </div>
               )}
 
-            <div className="flex rounded border border-white/[0.08] bg-[#0b0d11] p-0.5">
+            <div className="flex rounded border border-white/[0.08] bg-[#08090a] p-0.5">
               {(["deaths", "kills", "positions"] as const).map((k) => (
                 <button
                   key={k}
@@ -1883,7 +1895,7 @@ export const StatsPage: React.FC = () => {
                   onClick={() => setDraftHeatmap((prev) => ({ ...prev, kind: k }))}
                   className={`px-2.5 py-1 rounded capitalize ${
                     draftHeatmap.kind === k
-                      ? "bg-teal-500/20 text-teal-300 font-semibold"
+                      ? "bg-prism/20 text-prism-soft font-semibold"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
@@ -1898,7 +1910,7 @@ export const StatsPage: React.FC = () => {
               onChange={(e) =>
                 setDraftHeatmap((prev) => ({ ...prev, team: e.target.value as "" | "0" | "1" }))
               }
-              className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200"
+              className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200"
             >
               <option value="">All Teams</option>
               <option value="0">Us (Teal)</option>
@@ -1921,7 +1933,7 @@ export const StatsPage: React.FC = () => {
                   setAppliedHeatmap(draftHeatmap);
                 }
               }}
-              className="px-3 py-1 rounded bg-teal-500 text-slate-950 font-semibold hover:bg-teal-400 disabled:opacity-50"
+              className="px-3 py-1 rounded bg-prism text-slate-950 font-semibold hover:bg-prism disabled:opacity-50"
             >
               {loadingHeatmap ? "Computing..." : "Update Heatmap"}
             </button>
@@ -1929,7 +1941,7 @@ export const StatsPage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          <div className="relative lg:col-span-8 rounded border border-white/[0.08] bg-[#0b0d11] overflow-hidden">
+          <div className="relative lg:col-span-8 rounded border border-white/[0.08] bg-[#08090a] overflow-hidden">
             <canvas
               ref={heatmapCanvasRef}
               width={680}
@@ -1938,8 +1950,8 @@ export const StatsPage: React.FC = () => {
               className="w-full h-auto block"
             />
             {loadingHeatmap && (
-              <div className="absolute inset-0 bg-[#0b0d11]/60 backdrop-blur-xs flex items-center justify-center">
-                <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-[#12161d] px-3.5 py-2 text-xs font-medium text-teal-300 shadow-lg">
+              <div className="absolute inset-0 bg-[#08090a]/60 backdrop-blur-xs flex items-center justify-center">
+                <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-[#101214] px-3.5 py-2 text-xs font-medium text-prism-soft shadow-lg">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   Computing spatial clusters...
                 </div>
@@ -1948,14 +1960,14 @@ export const StatsPage: React.FC = () => {
           </div>
 
           <div className="lg:col-span-4 space-y-2 text-xs">
-            <div className="rounded border border-white/[0.08] bg-[#171c25] p-3 font-mono tabular-nums space-y-1">
+            <div className="rounded border border-white/[0.08] bg-[#171a1f] p-3 font-mono tabular-nums space-y-1">
               <div className="flex justify-between">
                 <span className="text-slate-400">Total Samples:</span>
                 <span className="text-slate-100">{heatmapResult?.totalPoints ?? 0}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Clustered:</span>
-                <span className="text-teal-300">{heatmapResult?.clusteredPoints ?? 0}</span>
+                <span className="text-prism-soft">{heatmapResult?.clusteredPoints ?? 0}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Hotspot Clusters:</span>
@@ -1967,7 +1979,7 @@ export const StatsPage: React.FC = () => {
               {(heatmapResult?.clusters ?? []).map((c) => (
                 <div
                   key={c.id}
-                  className="rounded border border-white/[0.08] bg-[#171c25] px-3 py-2 flex items-center justify-between font-mono tabular-nums"
+                  className="rounded border border-white/[0.08] bg-[#171a1f] px-3 py-2 flex items-center justify-between font-mono tabular-nums"
                 >
                   <div>
                     <div className="text-slate-200 font-semibold">Cluster #{c.id}</div>
@@ -1976,7 +1988,7 @@ export const StatsPage: React.FC = () => {
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="text-teal-300 font-semibold">{c.count} pts</div>
+                    <div className="text-prism-soft font-semibold">{c.count} pts</div>
                     <div className="text-[11px] text-slate-400">{c.totalSharePct}%</div>
                   </div>
                 </div>
@@ -2009,32 +2021,32 @@ export const StatsPage: React.FC = () => {
           ) : (
             <>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-3">
-              <div className="text-[11px] text-[#a3a9b8]">Replays analyzed</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-[#eef0f5] mt-1">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-3">
+              <div className="text-[11px] text-[#a0a6b2]">Replays analyzed</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#f4f5f7] mt-1">
                 {utilityMeta?.replaysAnalyzed ?? 0}
               </div>
             </div>
-            <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-3">
-              <div className="text-[11px] text-[#a3a9b8]">Total throws</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-teal-300 mt-1">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-3">
+              <div className="text-[11px] text-[#a0a6b2]">Total throws</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-prism-soft mt-1">
                 {utilityMeta?.totalProjectiles ?? 0}
               </div>
             </div>
-            <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-3">
-              <div className="text-[11px] text-[#a3a9b8]">Pressure %</div>
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-3">
+              <div className="text-[11px] text-[#a0a6b2]">Pressure %</div>
               <div className="text-xl font-bold font-mono tabular-nums text-emerald-300 mt-1">
                 {(utilityMeta?.pressurePct ?? 0).toFixed(1)}%
               </div>
             </div>
-            <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-3">
-              <div className="text-[11px] text-[#a3a9b8]">Trophy denials</div>
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-3">
+              <div className="text-[11px] text-[#a0a6b2]">Trophy denials</div>
               <div className="text-xl font-bold font-mono tabular-nums text-amber-300 mt-1">
                 {utilityMeta?.trophyInterceptsTotal ?? 0}
               </div>
             </div>
-            <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-3">
-              <div className="text-[11px] text-[#a3a9b8]">Wasted utility</div>
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-3">
+              <div className="text-[11px] text-[#a0a6b2]">Wasted utility</div>
               <div className="text-xl font-bold font-mono tabular-nums text-rose-300 mt-1">
                 {utilityMeta?.wastedTotal ?? 0}
               </div>
@@ -2042,13 +2054,13 @@ export const StatsPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-5 rounded-lg border border-white/[0.08] bg-[#13171f] p-4 space-y-2 text-xs">
-              <div className="font-semibold text-[#eef0f5]">Primary Weapon Meta</div>
+            <div className="lg:col-span-5 rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-2 text-xs">
+              <div className="font-semibold text-[#f4f5f7]">Primary Weapon Meta</div>
               <div className="space-y-1.5">
                 {(utilityMeta?.loadoutMeta.primaryWeapons ?? []).slice(0, 10).map((w) => (
                   <div key={w.itemId} className="flex justify-between font-mono tabular-nums border-b border-white/[0.06] pb-1">
-                    <span className="text-[#eef0f5]">{w.name}</span>
-                    <span className="text-[#a3a9b8]">
+                    <span className="text-[#f4f5f7]">{w.name}</span>
+                    <span className="text-[#a0a6b2]">
                       {w.kills} kills · {w.picks} picks ({w.sharePct.toFixed(1)}%)
                     </span>
                   </div>
@@ -2056,33 +2068,33 @@ export const StatsPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#13171f] overflow-hidden text-xs">
-              <div className="border-b border-white/[0.08] bg-[#171c25] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="font-semibold text-[#eef0f5]">
+            <div className="lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#101214] overflow-hidden text-xs">
+              <div className="border-b border-white/[0.08] bg-[#171a1f] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-[#f4f5f7]">
                   Utility Specialists ({visibleThrowers.length})
                 </div>
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[#7a8296] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-3.5 h-3.5 text-[#6c7382] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     value={utilSearch}
                     onChange={(e) => setUtilSearch(e.target.value)}
                     placeholder="Search player..."
                     aria-label="Search utility specialists"
-                    className="w-40 pl-7 pr-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-teal-400/60"
+                    className="w-40 pl-7 pr-2 py-1 rounded border border-white/10 bg-[#08090a] text-xs text-[#f4f5f7] placeholder-[#6c7382] focus:outline-none focus:border-prism/60"
                   />
                 </div>
               </div>
         {/* Mobile utility cards (< 640px) */}
         <div className="sm:hidden divide-y divide-white/[0.06]">
-          <div className="px-3 py-2 flex items-center justify-between gap-2 bg-[#0e1116] text-xs">
+          <div className="px-3 py-2 flex items-center justify-between gap-2 bg-[#0c0e11] text-xs">
             <select
               aria-label="Sort utility specialists on mobile"
               value={utilSort.key}
               onChange={(e) =>
                 setUtilSort((prev) => ({ key: e.target.value as UtilSortKey, dir: prev.dir }))
               }
-              className="rounded border border-white/10 bg-[#13171f] px-2 py-1 text-[11px] text-[#eef0f5]"
+              className="rounded border border-white/10 bg-[#101214] px-2 py-1 text-[11px] text-[#f4f5f7]"
             >
               <option value="pressurePct">Sort: Eff %</option>
               <option value="throws">Sort: Throws</option>
@@ -2097,26 +2109,26 @@ export const StatsPage: React.FC = () => {
               onClick={() =>
                 setUtilSort((prev) => ({ ...prev, dir: prev.dir === "desc" ? "asc" : "desc" }))
               }
-              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#13171f] text-[11px] text-[#a3a9b8]"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#101214] text-[11px] text-[#a0a6b2]"
             >
               {utilSort.dir === "desc" ? <ArrowDown className="w-3 h-3" /> : <ArrowUp className="w-3 h-3" />}
               {utilSort.dir === "desc" ? "Desc" : "Asc"}
             </button>
           </div>
           {visibleThrowers.length === 0 ? (
-            <div className="px-3 py-5 text-center text-[#7a8296]">No utility specialists match.</div>
+            <div className="px-3 py-5 text-center text-[#6c7382]">No utility specialists match.</div>
           ) : (
             visibleThrowers.map((p) => (
               <div key={p.playerId} className="p-3 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-[#eef0f5] truncate">{p.ign}</span>
+                  <span className="font-medium text-[#f4f5f7] truncate">{p.ign}</span>
                   <span className="font-mono tabular-nums text-emerald-300 font-medium">
                     {p.pressurePct.toFixed(1)}% eff
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono tabular-nums text-[11px] text-[#a3a9b8]">
+                <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono tabular-nums text-[11px] text-[#a0a6b2]">
                   <span>{p.throws} throws</span>
-                  <span className="text-teal-300">{p.direct} direct</span>
+                  <span className="text-prism-soft">{p.direct} direct</span>
                   <span>{p.pressure} press</span>
                   <span className="text-rose-300">{p.wasted} wasted</span>
                   <span className="text-amber-300">{p.trophyIntercepts} trophy</span>
@@ -2128,7 +2140,7 @@ export const StatsPage: React.FC = () => {
 
               <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-white/[0.08] bg-[#0e1116]">
+                  <thead className="border-b border-white/[0.08] bg-[#0c0e11]">
                     <tr>
                       <SortableHeader
                         label="Player"
@@ -2182,17 +2194,17 @@ export const StatsPage: React.FC = () => {
                   <tbody className="divide-y divide-white/[0.06]">
                     {visibleThrowers.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="px-3 py-5 text-center text-[#7a8296]">
+                        <td colSpan={7} className="px-3 py-5 text-center text-[#6c7382]">
                           No utility specialists match.
                         </td>
                       </tr>
                     ) : (
                       visibleThrowers.map((p) => (
                         <tr key={p.playerId} className="hover:bg-white/[0.03] transition-colors">
-                          <td className="px-3 py-2 font-medium text-[#eef0f5] whitespace-nowrap">{p.ign}</td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a3a9b8]">{p.throws}</td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums text-teal-300">{p.direct}</td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums text-[#eef0f5]">{p.pressure}</td>
+                          <td className="px-3 py-2 font-medium text-[#f4f5f7] whitespace-nowrap">{p.ign}</td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a0a6b2]">{p.throws}</td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums text-prism-soft">{p.direct}</td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums text-[#f4f5f7]">{p.pressure}</td>
                           <td className="px-3 py-2 text-right font-mono tabular-nums text-emerald-300">{p.pressurePct.toFixed(1)}%</td>
                           <td className="px-3 py-2 text-right font-mono tabular-nums text-rose-300">{p.wasted}</td>
                           <td className="px-3 py-2 text-right font-mono tabular-nums text-amber-300">{p.trophyIntercepts}</td>
@@ -2210,10 +2222,10 @@ export const StatsPage: React.FC = () => {
       )}
 
       {subTab === "spawns" && (
-        <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-4">
+        <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="font-semibold text-slate-100 flex items-center gap-2">
-              <Target className="w-4 h-4 text-teal-400" />
+              <Target className="w-4 h-4 text-prism" />
               Hardpoint Spawn Probability Map
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -2221,7 +2233,7 @@ export const StatsPage: React.FC = () => {
                 aria-label="Spawn map"
                 value={draftHeatmap.mapId}
                 onChange={(e) => setDraftHeatmap((prev) => ({ ...prev, mapId: e.target.value }))}
-                className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200"
+                className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200"
               >
                 {mapOptions.map((m) => (
                   <option key={m.mapId} value={m.mapId}>
@@ -2233,7 +2245,7 @@ export const StatsPage: React.FC = () => {
                 aria-label="Spawn hill filter"
                 value={draftSpawn.hillFilter}
                 onChange={(e) => setDraftSpawn((prev) => ({ ...prev, hillFilter: e.target.value }))}
-                className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200"
+                className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200"
               >
                 <option value="">All Hills</option>
                 {(spawnAnalysis?.availableHills ?? [1, 2, 3, 4]).map((h) => (
@@ -2248,7 +2260,7 @@ export const StatsPage: React.FC = () => {
                 onChange={(e) =>
                   setDraftSpawn((prev) => ({ ...prev, timing: e.target.value as SpawnTimingBucket }))
                 }
-                className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200"
+                className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200"
               >
                 <option value="all">Full Hill</option>
                 <option value="first_15s">First 15s</option>
@@ -2267,7 +2279,7 @@ export const StatsPage: React.FC = () => {
                   setAppliedHeatmap((prev) => ({ ...prev, mapId: draftHeatmap.mapId }));
                   setAppliedSpawn(draftSpawn);
                 }}
-                className="px-2.5 py-1 rounded bg-teal-500 text-slate-950 font-semibold hover:bg-teal-400 disabled:opacity-50"
+                className="px-2.5 py-1 rounded bg-prism text-slate-950 font-semibold hover:bg-prism disabled:opacity-50"
               >
                 Apply Spawns
               </button>
@@ -2275,7 +2287,7 @@ export const StatsPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            <div className="relative lg:col-span-8 rounded border border-white/[0.08] bg-[#0b0d11] overflow-hidden">
+            <div className="relative lg:col-span-8 rounded border border-white/[0.08] bg-[#08090a] overflow-hidden">
               <canvas
                 ref={spawnCanvasRef}
                 width={680}
@@ -2284,8 +2296,8 @@ export const StatsPage: React.FC = () => {
                 className="w-full h-auto block"
               />
               {loadingSubTab && (
-                <div className="absolute inset-0 bg-[#0b0d11]/60 backdrop-blur-xs flex items-center justify-center">
-                  <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-[#12161d] px-3.5 py-2 text-xs font-medium text-teal-300 shadow-lg">
+                <div className="absolute inset-0 bg-[#08090a]/60 backdrop-blur-xs flex items-center justify-center">
+                  <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-[#101214] px-3.5 py-2 text-xs font-medium text-prism-soft shadow-lg">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     Loading spawn clusters...
                   </div>
@@ -2293,7 +2305,7 @@ export const StatsPage: React.FC = () => {
               )}
             </div>
             <div className="lg:col-span-4 space-y-2 text-xs">
-              <div className="rounded border border-white/[0.08] bg-[#171c25] p-3 font-mono tabular-nums">
+              <div className="rounded border border-white/[0.08] bg-[#171a1f] p-3 font-mono tabular-nums">
                 <div>HP Replays: {spawnAnalysis?.replayCount ?? 0}</div>
                 <div>Filtered Spawns: {spawnAnalysis?.totalSpawns ?? 0}</div>
               </div>
@@ -2301,7 +2313,7 @@ export const StatsPage: React.FC = () => {
                 {(spawnAnalysis?.clusters ?? []).map((c) => (
                   <div
                     key={c.rank}
-                    className="rounded border border-white/[0.08] bg-[#171c25] px-3 py-2 flex justify-between font-mono tabular-nums"
+                    className="rounded border border-white/[0.08] bg-[#171a1f] px-3 py-2 flex justify-between font-mono tabular-nums"
                   >
                     <div>
                       <div className="text-slate-100 font-semibold">Spawn Pad #{c.rank}</div>
@@ -2310,7 +2322,7 @@ export const StatsPage: React.FC = () => {
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-teal-300 font-semibold">{c.totalPct}%</div>
+                      <div className="text-prism-soft font-semibold">{c.totalPct}%</div>
                       <div className="text-[11px] text-slate-400">{c.count} spawns</div>
                     </div>
                   </div>
@@ -2323,7 +2335,7 @@ export const StatsPage: React.FC = () => {
 
       {subTab === "scouting" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#101214] p-4 text-xs">
             <div className="font-semibold text-slate-100 flex items-center gap-2">
               <Shield className="w-4 h-4 text-amber-400" />
               Opponent Scouting Engine
@@ -2332,7 +2344,7 @@ export const StatsPage: React.FC = () => {
               aria-label="Select opponent squad"
               value={activeOpponent?.opponentKey ?? ""}
               onChange={(e) => setSelectedOpponentKey(e.target.value)}
-              className="rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
+              className="rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200"
             >
               {(scouting?.opponents ?? []).map((o) => (
                 <option key={o.opponentKey} value={o.opponentKey}>
@@ -2351,18 +2363,18 @@ export const StatsPage: React.FC = () => {
               <SkeletonBlock className="h-28 w-full" />
             </div>
           ) : !activeOpponent ? (
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-6 text-center text-xs text-slate-400">
+            <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-6 text-center text-xs text-slate-400">
               No non-training opponent matches analyzed yet.
             </div>
           ) : (
             <>
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                <div className="lg:col-span-6 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 text-xs">
+                <div className="lg:col-span-6 rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 text-xs">
                   <div className="flex items-center justify-between">
                     <div className="text-sm font-semibold text-slate-100">
                       {activeOpponent.displayName} · {activeOpponent.focusWins}-{activeOpponent.focusLosses} ({activeOpponent.focusWinRatePct}% WR)
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-teal-500/15 text-teal-300 font-mono text-[10px]">
+                    <span className="px-2 py-0.5 rounded bg-prism/15 text-prism-soft font-mono text-[10px]">
                       {activeOpponent.confidence.replace("_", " ")}
                     </span>
                   </div>
@@ -2371,14 +2383,14 @@ export const StatsPage: React.FC = () => {
                       3-line game plan
                     </div>
                     {activeOpponent.threeLineGamePlan.map((line, idx) => (
-                      <div key={idx} className="rounded border border-white/[0.08] bg-[#171c25] p-2 text-slate-200">
+                      <div key={idx} className="rounded border border-white/[0.08] bg-[#171a1f] p-2 text-slate-200">
                         {idx + 1}. {line}
                       </div>
                     ))}
                   </div>
                 </div>
 
-                <div className="lg:col-span-6 rounded-lg border border-white/[0.08] bg-[#12161d] p-3 space-y-2 text-xs">
+                <div className="lg:col-span-6 rounded-lg border border-white/[0.08] bg-[#101214] p-3 space-y-2 text-xs">
                   <div className="font-semibold text-slate-200">
                     Opening 25s Opponent Routes ({activeOpponent.opening25sRoutes.length})
                   </div>
@@ -2392,21 +2404,21 @@ export const StatsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-4 space-y-3 text-xs">
+              <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-semibold text-[#eef0f5]">
+                  <div className="font-semibold text-[#f4f5f7]">
                     Standout Enemy Players &amp; Loadouts ({visibleStandouts.length})
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-[#7a8296] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Search className="w-3.5 h-3.5 text-[#6c7382] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="search"
                         value={scoutSearch}
                         onChange={(e) => setScoutSearch(e.target.value)}
                         placeholder="Search player or weapon..."
                         aria-label="Search standout enemy players"
-                        className="w-44 pl-7 pr-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-teal-400/60"
+                        className="w-44 pl-7 pr-2 py-1 rounded border border-white/10 bg-[#08090a] text-xs text-[#f4f5f7] placeholder-[#6c7382] focus:outline-none focus:border-prism/60"
                       />
                     </div>
                     <select
@@ -2418,7 +2430,7 @@ export const StatsPage: React.FC = () => {
                           dir: prev.dir,
                         }))
                       }
-                      className="rounded border border-white/10 bg-[#0b0d11] px-2 py-1 text-xs text-[#eef0f5]"
+                      className="rounded border border-white/10 bg-[#08090a] px-2 py-1 text-xs text-[#f4f5f7]"
                     >
                       <option value="avgRating">Sort: Rating</option>
                       <option value="matches">Sort: Matches</option>
@@ -2436,7 +2448,7 @@ export const StatsPage: React.FC = () => {
                       }
                       aria-label={scoutSort.dir === "desc" ? "Sort ascending" : "Sort descending"}
                       title={scoutSort.dir === "desc" ? "Highest first (click for lowest)" : "Lowest first (click for highest)"}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-[#a3a9b8] hover:text-[#eef0f5]"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#08090a] text-[#a0a6b2] hover:text-[#f4f5f7]"
                     >
                       {scoutSort.dir === "desc" ? (
                         <ArrowDown className="w-3.5 h-3.5" />
@@ -2449,32 +2461,32 @@ export const StatsPage: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                   {visibleStandouts.map((sp) => (
-                    <div key={sp.playerId} className="rounded border border-white/[0.08] bg-[#171c25] p-2.5 font-mono">
+                    <div key={sp.playerId} className="rounded border border-white/[0.08] bg-[#171a1f] p-2.5 font-mono">
                       <div className="flex items-center justify-between gap-2">
                         <div className="font-sans font-semibold text-amber-300 truncate">{sp.ign}</div>
                         <div className="flex items-center gap-1 shrink-0 text-[9px]">
                           {sp.accountBind && sp.accountBind !== "none" && (
-                            <span className="px-1 rounded bg-white/10 text-[#a3a9b8]">
+                            <span className="px-1 rounded bg-white/10 text-[#a0a6b2]">
                               {sp.accountBind === "facebook" ? "FB" : sp.accountBind}
                             </span>
                           )}
                           {sp.mpRankPoints !== undefined && (
-                            <span className="text-teal-300">{sp.mpRankPoints} RP</span>
+                            <span className="text-prism-soft">{sp.mpRankPoints} RP</span>
                           )}
                         </div>
                       </div>
-                      <div className="text-[11px] text-[#eef0f5] tabular-nums">
+                      <div className="text-[11px] text-[#f4f5f7] tabular-nums">
                         Rating {sp.avgRating.toFixed(2)} · K/D {sp.kd.toFixed(2)} ({sp.kills}/{sp.deaths}) · {sp.matches}m
                       </div>
                       {(sp.deviceModel || sp.minPingMs !== undefined || sp.clan) && (
-                        <div className="text-[10px] text-[#7a8296] mt-0.5 truncate">
+                        <div className="text-[10px] text-[#6c7382] mt-0.5 truncate">
                           {[sp.clan ? `[${sp.clan}]` : null, sp.deviceModel, sp.osVersion, sp.minPingMs !== undefined ? `${sp.minPingMs}ms` : null]
                             .filter(Boolean)
                             .join(" · ")}
                         </div>
                       )}
                       {sp.primaryWeapons.length > 0 && (
-                        <div className="text-[10px] text-[#a3a9b8] mt-1">
+                        <div className="text-[10px] text-[#a0a6b2] mt-1">
                           Weapons: {sp.primaryWeapons.join(", ")}
                         </div>
                       )}

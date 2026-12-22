@@ -81,17 +81,17 @@ export const PlayerAliasModal: React.FC<PlayerAliasModalProps> = ({
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-xl border border-white/10 bg-[#13171f] p-6 space-y-5 shadow-2xl">
+      <div className="w-full max-w-md rounded-xl border border-white/10 bg-[#101214] p-6 space-y-5 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg border border-teal-500/30 bg-teal-500/10 flex items-center justify-center text-teal-400 shrink-0">
+            <div className="w-8 h-8 rounded-lg border border-prism/30 bg-prism/10 flex items-center justify-center text-prism shrink-0">
               <Tag className="w-4 h-4" />
             </div>
             <div>
-              <h2 id="prism-alias-modal-title" className="text-sm font-semibold text-[#eef0f5] leading-none">
+              <h2 id="prism-alias-modal-title" className="text-sm font-semibold text-[#f4f5f7] leading-none">
                 Set Player Current IGN
               </h2>
-              <p className="text-[11px] font-mono text-[#7a8296] mt-1 leading-none">
+              <p className="text-[11px] font-mono text-[#6c7382] mt-1 leading-none">
                 UID {playerUid}
               </p>
             </div>
@@ -101,7 +101,7 @@ export const PlayerAliasModal: React.FC<PlayerAliasModalProps> = ({
             disabled={busy}
             onClick={onClose}
             aria-label="Close IGN editor"
-            className="text-[#7a8296] hover:text-[#eef0f5] transition-colors"
+            className="text-[#6c7382] hover:text-[#f4f5f7] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -109,7 +109,7 @@ export const PlayerAliasModal: React.FC<PlayerAliasModalProps> = ({
 
         {uniqueSeen.length > 0 && (
           <div className="space-y-1.5">
-            <div className="text-xs text-[#a3a9b8]">Seen names for this UID (click to select)</div>
+            <div className="text-xs text-[#a0a6b2]">Seen names for this UID (click to select)</div>
             <div className="flex flex-wrap gap-1.5">
               {uniqueSeen.map((ign) => {
                 const selected = nameInput.trim() === ign;
@@ -120,11 +120,11 @@ export const PlayerAliasModal: React.FC<PlayerAliasModalProps> = ({
                     onClick={() => setNameInput(ign)}
                     className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                       selected
-                        ? "border-teal-400/60 bg-teal-400/15 text-teal-200"
-                        : "border-white/10 bg-[#0b0d11] text-[#a3a9b8] hover:text-[#eef0f5] hover:border-white/20"
+                        ? "border-prism/60 bg-prism/15 text-prism-hi"
+                        : "border-white/10 bg-[#08090a] text-[#a0a6b2] hover:text-[#f4f5f7] hover:border-white/20"
                     }`}
                   >
-                    {selected && <Check className="w-3 h-3 text-teal-300" />}
+                    {selected && <Check className="w-3 h-3 text-prism-soft" />}
                     <span>{ign}</span>
                   </button>
                 );
@@ -135,7 +135,7 @@ export const PlayerAliasModal: React.FC<PlayerAliasModalProps> = ({
 
         <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <div className="space-y-1">
-            <label htmlFor="prism-canonical-ign" className="text-xs text-[#a3a9b8]">
+            <label htmlFor="prism-canonical-ign" className="text-xs text-[#a0a6b2]">
               Current display IGN (applies team-wide)
             </label>
             <input
@@ -145,9 +145,9 @@ export const PlayerAliasModal: React.FC<PlayerAliasModalProps> = ({
               value={nameInput}
               onChange={(e) => setNameInput(e.target.value)}
               placeholder="Enter current IGN"
-              className="w-full h-9 rounded-md border border-white/10 bg-[#0b0d11] px-3 text-xs text-[#eef0f5] placeholder:text-[#7a8296] focus:outline-none focus:border-teal-400/60"
+              className="w-full h-9 rounded-md border border-white/10 bg-[#08090a] px-3 text-xs text-[#f4f5f7] placeholder:text-[#6c7382] focus:outline-none focus:border-prism/60"
             />
-            <p className="text-[11px] text-[#7a8296]">
+            <p className="text-[11px] text-[#6c7382]">
               Historical match stats remain merged under UID {playerUid}.
             </p>
           </div>
@@ -164,7 +164,7 @@ export const PlayerAliasModal: React.FC<PlayerAliasModalProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => void handleReset()}
-                className="h-8 px-2.5 rounded-md border border-white/10 bg-[#0b0d11] text-xs text-[#a3a9b8] hover:text-[#eef0f5] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                className="h-8 px-2.5 rounded-md border border-white/10 bg-[#08090a] text-xs text-[#a0a6b2] hover:text-[#f4f5f7] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
                 title={latestIgn ? `Revert to latest seen IGN (${latestIgn})` : "Revert to latest seen IGN"}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -179,14 +179,14 @@ export const PlayerAliasModal: React.FC<PlayerAliasModalProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={onClose}
-                className="h-8 px-3 rounded-md border border-white/10 bg-[#1c212b] hover:bg-[#252b38] text-xs text-[#eef0f5] transition-colors disabled:opacity-50"
+                className="h-8 px-3 rounded-md border border-white/10 bg-[#171a1f] hover:bg-[#252b38] text-xs text-[#f4f5f7] transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={busy}
-                className="h-8 px-3.5 rounded-md bg-[#eef0f5] hover:bg-white text-[#0b0d11] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                className="h-8 px-3.5 rounded-md bg-[#f4f5f7] hover:bg-white text-[#08090a] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Save IGN

@@ -39,7 +39,7 @@ import {
   type StratRecord,
 } from "../lib/api";
 
-const COLORS = ["#14b8a6", "#ef4444", "#eab308", "#38bdf8"] as const;
+const COLORS = ["#d4ff3b", "#ef4444", "#eab308", "#38bdf8"] as const;
 
 export const PlaybookPage: React.FC = () => {
   const staticMaps = useMemo(() => listTacticalMaps(), []);
@@ -77,7 +77,7 @@ export const PlaybookPage: React.FC = () => {
     notes: "",
   });
   const [editingCallout, setEditingCallout] = useState<CalloutRecord | null>(null);
-  const [calloutEditDraft, setCalloutEditDraft] = useState({ name: "", color: "#14b8a6" });
+  const [calloutEditDraft, setCalloutEditDraft] = useState({ name: "", color: "#d4ff3b" });
   const [savingEdit, setSavingEdit] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const mapDataAbortRef = useRef<AbortController | null>(null);
@@ -310,7 +310,7 @@ export const PlaybookPage: React.FC = () => {
     };
 
     ctx.clearRect(0, 0, cw, ch);
-    ctx.fillStyle = "#0b0d11";
+    ctx.fillStyle = "#08090a";
     ctx.fillRect(0, 0, cw, ch);
 
     if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
@@ -334,22 +334,22 @@ export const PlaybookPage: React.FC = () => {
 
     for (const co of callouts) {
       const p = toCanvas(co.x, co.z);
-      ctx.fillStyle = co.color ?? "#14b8a6";
+      ctx.fillStyle = co.color ?? "#d4ff3b";
       ctx.beginPath();
       ctx.arc(p.cx, p.cy, 4.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.font = "700 11px ui-sans-serif, system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillStyle = "#0b0d11";
+      ctx.fillStyle = "#08090a";
       const w = ctx.measureText(co.name).width + 10;
       ctx.fillRect(p.cx - w / 2, p.cy - 22, w, 15);
-      ctx.fillStyle = co.color ?? "#14b8a6";
+      ctx.fillStyle = co.color ?? "#d4ff3b";
       ctx.fillText(co.name, p.cx, p.cy - 11);
     }
 
     // Saved/Active strokes
     for (const g of strokes) {
-      ctx.strokeStyle = ("color" in g && g.color ? g.color : null) ?? "#14b8a6";
+      ctx.strokeStyle = ("color" in g && g.color ? g.color : null) ?? "#d4ff3b";
       ctx.lineWidth = 2.5;
       ctx.lineCap = "round";
       if ((g.type === "arrow" || g.type === "line") && g.from && g.to) {
@@ -584,10 +584,10 @@ export const PlaybookPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#12161d] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#101214] px-4 py-3">
         <div>
           <h1 className="text-base font-semibold text-slate-100 flex items-center gap-2">
-            <MapIcon className="w-4 h-4 text-teal-400" />
+            <MapIcon className="w-4 h-4 text-prism" />
             Playbook &amp; Callouts
           </h1>
           <p className="text-xs text-slate-400">
@@ -604,7 +604,7 @@ export const PlaybookPage: React.FC = () => {
               setSelectedMapId(e.target.value);
               setCamera({ zoom: 1, panX: 0, panY: 0 });
             }}
-            className="rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
+            className="rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200"
           >
             {staticMaps.map((m) => (
               <option key={m.mapId} value={String(m.mapId)}>
@@ -623,16 +623,16 @@ export const PlaybookPage: React.FC = () => {
               setStrokes([]);
               setNotes("");
             }}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-white/[0.08] bg-[#171c25] text-slate-200 hover:border-teal-500/60"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-white/[0.08] bg-[#171a1f] text-slate-200 hover:border-prism/60"
           >
-            <Plus className="w-3.5 h-3.5 text-teal-400" />
+            <Plus className="w-3.5 h-3.5 text-prism" />
             New Strat
           </button>
         </div>
       </div>
 
       {banner && (
-        <div className="rounded border border-teal-500/40 bg-teal-500/10 px-3 py-2 text-xs text-teal-200 flex justify-between">
+        <div className="rounded border border-prism/40 bg-prism/10 px-3 py-2 text-xs text-prism-hi flex justify-between">
           <span>{banner}</span>
           <button type="button" onClick={() => setBanner(null)} className="text-slate-400 hover:text-white">
             Dismiss
@@ -641,14 +641,14 @@ export const PlaybookPage: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        <div className="xl:col-span-8 rounded-lg border border-white/[0.08] bg-[#12161d] overflow-hidden relative">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#171c25] px-3 py-2 text-xs">
+        <div className="xl:col-span-8 rounded-lg border border-white/[0.08] bg-[#101214] overflow-hidden relative">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#171a1f] px-3 py-2 text-xs">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setTool("arrow")}
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
-                  tool === "arrow" ? "bg-teal-500/20 border-teal-500/60 text-teal-300" : "bg-[#12161d] border-white/[0.08] text-slate-300"
+                  tool === "arrow" ? "bg-prism/20 border-prism/60 text-prism-soft" : "bg-[#101214] border-white/[0.08] text-slate-300"
                 }`}
               >
                 <MoveUpRight className="w-3.5 h-3.5" />
@@ -658,7 +658,7 @@ export const PlaybookPage: React.FC = () => {
                 type="button"
                 onClick={() => setTool("stroke")}
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
-                  tool === "stroke" ? "bg-teal-500/20 border-teal-500/60 text-teal-300" : "bg-[#12161d] border-white/[0.08] text-slate-300"
+                  tool === "stroke" ? "bg-prism/20 border-prism/60 text-prism-soft" : "bg-[#101214] border-white/[0.08] text-slate-300"
                 }`}
               >
                 <Pencil className="w-3.5 h-3.5" />
@@ -669,7 +669,7 @@ export const PlaybookPage: React.FC = () => {
                 aria-label="Eraser tool"
                 onClick={() => setTool("eraser")}
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
-                  tool === "eraser" ? "bg-rose-500/20 border-rose-500/60 text-rose-300" : "bg-[#12161d] border-white/[0.08] text-slate-300"
+                  tool === "eraser" ? "bg-rose-500/20 border-rose-500/60 text-rose-300" : "bg-[#101214] border-white/[0.08] text-slate-300"
                 }`}
               >
                 <Eraser className="w-3.5 h-3.5" />
@@ -679,7 +679,7 @@ export const PlaybookPage: React.FC = () => {
                 type="button"
                 onClick={() => setTool("callout")}
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
-                  tool === "callout" ? "bg-amber-500/20 border-amber-500/60 text-amber-200" : "bg-[#12161d] border-white/[0.08] text-slate-300"
+                  tool === "callout" ? "bg-amber-500/20 border-amber-500/60 text-amber-200" : "bg-[#101214] border-white/[0.08] text-slate-300"
                 }`}
               >
                 <MapPin className="w-3.5 h-3.5" />
@@ -691,7 +691,7 @@ export const PlaybookPage: React.FC = () => {
                   placeholder="Callout name (e.g. Tin, P2 Anchor)"
                   value={calloutInput}
                   onChange={(e) => setCalloutInput(e.target.value)}
-                  className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1 text-slate-200 w-44"
+                  className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200 w-44"
                 />
               )}
             </div>
@@ -710,7 +710,7 @@ export const PlaybookPage: React.FC = () => {
                 aria-label="Undo stroke"
                 disabled={undoStack.length === 0}
                 onClick={handleUndo}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.08] bg-[#12161d] text-slate-300 hover:text-white disabled:opacity-40"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.08] bg-[#101214] text-slate-300 hover:text-white disabled:opacity-40"
               >
                 <Undo2 className="w-3.5 h-3.5" />
                 Undo
@@ -720,7 +720,7 @@ export const PlaybookPage: React.FC = () => {
                 aria-label="Redo stroke"
                 disabled={redoStack.length === 0}
                 onClick={handleRedo}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.08] bg-[#12161d] text-slate-300 hover:text-white disabled:opacity-40"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.08] bg-[#101214] text-slate-300 hover:text-white disabled:opacity-40"
               >
                 <Redo2 className="w-3.5 h-3.5" />
               </button>
@@ -729,7 +729,7 @@ export const PlaybookPage: React.FC = () => {
                 onClick={() => {
                   if (strokes.length > 0) commitStrokes(() => []);
                 }}
-                className="px-2 py-1 rounded border border-white/[0.08] bg-[#12161d] text-slate-300 hover:text-rose-300"
+                className="px-2 py-1 rounded border border-white/[0.08] bg-[#101214] text-slate-300 hover:text-rose-300"
               >
                 Clear Canvas
               </button>
@@ -759,7 +759,7 @@ export const PlaybookPage: React.FC = () => {
             className="w-full h-auto block cursor-crosshair"
           />
 
-          <div className="flex items-center justify-between px-3 py-1.5 border-t border-white/[0.08] bg-[#0b0d11] text-[11px] text-slate-400">
+          <div className="flex items-center justify-between px-3 py-1.5 border-t border-white/[0.08] bg-[#08090a] text-[11px] text-slate-400">
             <span>Wheel to zoom · Shift+Drag to pan</span>
             <div className="flex items-center gap-1 font-mono tabular-nums">
               <button
@@ -794,9 +794,9 @@ export const PlaybookPage: React.FC = () => {
         </div>
 
         <div className="xl:col-span-4 space-y-4">
-          <form onSubmit={handleSaveStrat} className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-3 text-xs">
+          <form onSubmit={handleSaveStrat} className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 text-xs">
             <div className="font-semibold text-slate-100 flex items-center gap-1.5">
-              <BookmarkPlus className="w-4 h-4 text-teal-400" />
+              <BookmarkPlus className="w-4 h-4 text-prism" />
               Save Strat Play
             </div>
             <input
@@ -804,13 +804,13 @@ export const PlaybookPage: React.FC = () => {
               placeholder="Strat title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200"
             />
             <div className="grid grid-cols-2 gap-2">
               <select
                 value={modeFilter}
                 onChange={(e) => setModeFilter(e.target.value as typeof modeFilter)}
-                className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+                className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
               >
                 <option value="snd">S&amp;D</option>
                 <option value="hardpoint">Hardpoint</option>
@@ -822,7 +822,7 @@ export const PlaybookPage: React.FC = () => {
                 placeholder="Side / Phase (ATK, P2)"
                 value={side}
                 onChange={(e) => setSide(e.target.value)}
-                className="rounded border border-white/[0.08] bg-[#0b0d11] px-2 py-1.5 text-slate-200"
+                className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
               />
             </div>
             <input
@@ -830,19 +830,19 @@ export const PlaybookPage: React.FC = () => {
               placeholder="Tags (comma-separated)"
               value={tagsText}
               onChange={(e) => setTagsText(e.target.value)}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] px-2.5 py-1.5 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200"
             />
             <textarea
               rows={3}
               placeholder="Execution steps, smokes, trophy timing..."
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full rounded border border-white/[0.08] bg-[#0b0d11] p-2 text-slate-200"
+              className="w-full rounded border border-white/[0.08] bg-[#08090a] p-2 text-slate-200"
             />
             <button
               type="submit"
               disabled={savingStrat || !title.trim()}
-              className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded bg-teal-500 text-slate-950 font-semibold hover:bg-teal-400 disabled:opacity-50"
+              className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded bg-prism text-slate-950 font-semibold hover:bg-prism disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
               {savingStrat ? "Saving Strat..." : `Save Strat (${strokes.length} strokes)`}
@@ -857,7 +857,7 @@ export const PlaybookPage: React.FC = () => {
             />
           )}
 
-          <div className={`rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2 text-xs transition-opacity ${hasLoadedMapData && loadingMapData ? "opacity-60" : ""}`}>
+          <div className={`rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-2 text-xs transition-opacity ${hasLoadedMapData && loadingMapData ? "opacity-60" : ""}`}>
             <div className="font-semibold text-slate-200">Saved Strats ({strats.length})</div>
             {!hasLoadedMapData && loadingMapData ? (
               <div className="space-y-2">
@@ -873,8 +873,8 @@ export const PlaybookPage: React.FC = () => {
                     key={s.id}
                     className={`flex items-center justify-between rounded border px-2.5 py-1.5 ${
                       activeStratId === s.id
-                        ? "border-teal-500/60 bg-teal-500/10"
-                        : "border-white/[0.08] bg-[#171c25]"
+                        ? "border-prism/60 bg-prism/10"
+                        : "border-white/[0.08] bg-[#171a1f]"
                     }`}
                   >
                     <button type="button" onClick={() => loadStrat(s)} className="text-left min-w-0 flex-1">
@@ -898,7 +898,7 @@ export const PlaybookPage: React.FC = () => {
                         }}
                         aria-label={`Edit strat ${s.title}`}
                         title="Edit strat details"
-                        className="text-slate-500 hover:text-teal-300"
+                        className="text-slate-500 hover:text-prism-soft"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
@@ -922,7 +922,7 @@ export const PlaybookPage: React.FC = () => {
             )}
           </div>
 
-          <div className={`rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2 text-xs transition-opacity ${hasLoadedMapData && loadingMapData ? "opacity-60" : ""}`}>
+          <div className={`rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-2 text-xs transition-opacity ${hasLoadedMapData && loadingMapData ? "opacity-60" : ""}`}>
             <div className="font-semibold text-slate-200">Custom Callouts ({callouts.length})</div>
             {!hasLoadedMapData && loadingMapData ? (
               <div className="flex gap-2">
@@ -936,19 +936,19 @@ export const PlaybookPage: React.FC = () => {
                 {callouts.map((c) => (
                   <span
                     key={c.id}
-                    className="inline-flex items-center gap-1.5 rounded border border-white/[0.08] bg-[#171c25] px-2 py-1 text-slate-200"
+                    className="inline-flex items-center gap-1.5 rounded border border-white/[0.08] bg-[#171a1f] px-2 py-1 text-slate-200"
                   >
-                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: c.color ?? "#14b8a6" }} />
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: c.color ?? "#d4ff3b" }} />
                     {c.name}
                     <button
                       type="button"
                       onClick={() => {
                         setEditingCallout(c);
-                        setCalloutEditDraft({ name: c.name, color: c.color ?? "#14b8a6" });
+                        setCalloutEditDraft({ name: c.name, color: c.color ?? "#d4ff3b" });
                       }}
                       aria-label={`Edit callout ${c.name}`}
                       title="Edit callout"
-                      className="text-slate-500 hover:text-teal-300"
+                      className="text-slate-500 hover:text-prism-soft"
                     >
                       <Pencil className="w-2.5 h-2.5" />
                     </button>
@@ -1006,28 +1006,28 @@ export const PlaybookPage: React.FC = () => {
                 setSavingEdit(false);
               }
             }}
-            className="w-full max-w-md rounded-xl border border-white/10 bg-[#13171f] p-5 space-y-4 shadow-2xl text-xs"
+            className="w-full max-w-md rounded-xl border border-white/10 bg-[#101214] p-5 space-y-4 shadow-2xl text-xs"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[#eef0f5]">Edit playbook strat</h2>
-              <button type="button" onClick={() => setEditingStrat(null)} className="text-[#7a8296] hover:text-[#eef0f5]">
+              <h2 className="text-sm font-semibold text-[#f4f5f7]">Edit playbook strat</h2>
+              <button type="button" onClick={() => setEditingStrat(null)} className="text-[#6c7382] hover:text-[#f4f5f7]">
                 ×
               </button>
             </div>
             <div className="space-y-2.5">
               <label className="block space-y-1">
-                <span className="text-[#a3a9b8]">Title</span>
+                <span className="text-[#a0a6b2]">Title</span>
                 <input
                   type="text"
                   required
                   value={stratEditDraft.title}
                   onChange={(e) => setStratEditDraft((d) => ({ ...d, title: e.target.value }))}
-                  className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                  className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
                 />
               </label>
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block space-y-1">
-                  <span className="text-[#a3a9b8]">Mode</span>
+                  <span className="text-[#a0a6b2]">Mode</span>
                   <select
                     value={stratEditDraft.mode}
                     onChange={(e) =>
@@ -1036,7 +1036,7 @@ export const PlaybookPage: React.FC = () => {
                         mode: e.target.value as "hardpoint" | "snd" | "control" | "general",
                       }))
                     }
-                    className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                    className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
                   >
                     <option value="snd">S&amp;D</option>
                     <option value="hardpoint">Hardpoint</option>
@@ -1045,23 +1045,23 @@ export const PlaybookPage: React.FC = () => {
                   </select>
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-[#a3a9b8]">Side</span>
+                  <span className="text-[#a0a6b2]">Side</span>
                   <input
                     type="text"
                     value={stratEditDraft.side}
                     onChange={(e) => setStratEditDraft((d) => ({ ...d, side: e.target.value }))}
                     placeholder="ATK / DEF"
-                    className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                    className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
                   />
                 </label>
               </div>
               <label className="block space-y-1">
-                <span className="text-[#a3a9b8]">Notes</span>
+                <span className="text-[#a0a6b2]">Notes</span>
                 <textarea
                   rows={3}
                   value={stratEditDraft.notes}
                   onChange={(e) => setStratEditDraft((d) => ({ ...d, notes: e.target.value }))}
-                  className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                  className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
                 />
               </label>
             </div>
@@ -1069,14 +1069,14 @@ export const PlaybookPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setEditingStrat(null)}
-                className="px-3 py-1.5 rounded border border-white/10 text-[#a3a9b8]"
+                className="px-3 py-1.5 rounded border border-white/10 text-[#a0a6b2]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingEdit || !stratEditDraft.title.trim()}
-                className="px-3.5 py-1.5 rounded bg-[#eef0f5] text-[#0b0d11] font-semibold disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded bg-[#f4f5f7] text-[#08090a] font-semibold disabled:opacity-50"
               >
                 {savingEdit ? "Saving..." : "Save changes"}
               </button>
@@ -1112,26 +1112,26 @@ export const PlaybookPage: React.FC = () => {
                 setSavingEdit(false);
               }
             }}
-            className="w-full max-w-sm rounded-xl border border-white/10 bg-[#13171f] p-5 space-y-4 shadow-2xl text-xs"
+            className="w-full max-w-sm rounded-xl border border-white/10 bg-[#101214] p-5 space-y-4 shadow-2xl text-xs"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[#eef0f5]">Edit callout</h2>
-              <button type="button" onClick={() => setEditingCallout(null)} className="text-[#7a8296] hover:text-[#eef0f5]">
+              <h2 className="text-sm font-semibold text-[#f4f5f7]">Edit callout</h2>
+              <button type="button" onClick={() => setEditingCallout(null)} className="text-[#6c7382] hover:text-[#f4f5f7]">
                 ×
               </button>
             </div>
             <label className="block space-y-1">
-              <span className="text-[#a3a9b8]">Label</span>
+              <span className="text-[#a0a6b2]">Label</span>
               <input
                 type="text"
                 required
                 value={calloutEditDraft.name}
                 onChange={(e) => setCalloutEditDraft((d) => ({ ...d, name: e.target.value }))}
-                className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
               />
             </label>
             <div className="space-y-1">
-              <span className="text-[#a3a9b8]">Color</span>
+              <span className="text-[#a0a6b2]">Color</span>
               <div className="flex gap-2">
                 {COLORS.map((c) => (
                   <button
@@ -1139,7 +1139,7 @@ export const PlaybookPage: React.FC = () => {
                     type="button"
                     onClick={() => setCalloutEditDraft((d) => ({ ...d, color: c }))}
                     className={`w-6 h-6 rounded-full border-2 ${
-                      calloutEditDraft.color === c ? "border-[#eef0f5]" : "border-transparent"
+                      calloutEditDraft.color === c ? "border-[#f4f5f7]" : "border-transparent"
                     }`}
                     style={{ backgroundColor: c }}
                     aria-label={`Set color ${c}`}
@@ -1151,14 +1151,14 @@ export const PlaybookPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setEditingCallout(null)}
-                className="px-3 py-1.5 rounded border border-white/10 text-[#a3a9b8]"
+                className="px-3 py-1.5 rounded border border-white/10 text-[#a0a6b2]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingEdit || !calloutEditDraft.name.trim()}
-                className="px-3.5 py-1.5 rounded bg-[#eef0f5] text-[#0b0d11] font-semibold disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded bg-[#f4f5f7] text-[#08090a] font-semibold disabled:opacity-50"
               >
                 {savingEdit ? "Saving..." : "Save"}
               </button>

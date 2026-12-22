@@ -92,7 +92,7 @@ const POINT_SLOTS: SlotSpec[] = [
   { id: "site-b", label: "Site B", kind: "bomb_site", color: "#f43f5e" },
   { id: "zone-a", label: "Zone A", kind: "control_zone", color: "#38bdf8" },
   { id: "zone-b", label: "Zone B", kind: "control_zone", color: "#0ea5e9" },
-  { id: "atk-spawn", label: "ATK Spawn", kind: "spawn", color: "#14b8a6" },
+  { id: "atk-spawn", label: "ATK Spawn", kind: "spawn", color: "#d4ff3b" },
   { id: "def-spawn", label: "DEF Spawn", kind: "spawn", color: "#f97316" },
 ];
 
@@ -833,7 +833,7 @@ export const PointDrawerStudio: React.FC = () => {
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#0b0d11";
+    ctx.fillStyle = "#08090a";
     ctx.fillRect(0, 0, cssW, cssH);
 
     const { scale, offsetX, offsetY } = getCanvasViewportTransform();
@@ -868,7 +868,7 @@ export const PointDrawerStudio: React.FC = () => {
     // 1. Live .bin Telemetry Guide (walkable dots + .bin-extracted polygons + R1 spawns + plants)
     if (showBinGuide && guideCloud?.hasTelemetry) {
       ctx.save();
-      ctx.fillStyle = "rgba(45, 212, 191, 0.27)";
+      ctx.fillStyle = "rgba(212, 255, 59, 0.27)";
       for (const [wx, wz] of guideCloud.pts) {
         const bp = projectWorldToBasePixel(wx, wz);
         const s = toScr(bp.x, bp.y);
@@ -890,14 +890,14 @@ export const PointDrawerStudio: React.FC = () => {
 
         if (anc.kind === "spawn") {
           const isAtk = anc.label.toLowerCase().includes("atk");
-          ctx.fillStyle = isAtk ? "rgba(20, 184, 166, 0.92)" : "rgba(249, 115, 22, 0.92)";
-          ctx.strokeStyle = isCurrentTarget ? "#ffffff" : "#0b0d11";
+          ctx.fillStyle = isAtk ? "rgba(212, 255, 59, 0.92)" : "rgba(249, 115, 22, 0.92)";
+          ctx.strokeStyle = isCurrentTarget ? "#ffffff" : "#08090a";
           ctx.lineWidth = isCurrentTarget ? 2.5 : 1.5;
           ctx.beginPath();
           ctx.arc(s.sx, s.sy, isCurrentTarget ? 7.5 : 6, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = isAtk ? "#5eead4" : "#fdba74";
+          ctx.fillStyle = isAtk ? "#e2ff70" : "#fdba74";
           ctx.font = "bold 11px ui-monospace, SFMono-Regular, monospace";
           ctx.textAlign = "center";
           ctx.fillText(anc.label, s.sx, s.sy - 10);
@@ -970,7 +970,7 @@ export const PointDrawerStudio: React.FC = () => {
       for (const pt of pxPoly) {
         const sc = toScr(pt.x, pt.y);
         ctx.fillStyle = isSelected ? "#ffffff" : col;
-        ctx.strokeStyle = "#0b0d11";
+        ctx.strokeStyle = "#08090a";
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.arc(sc.sx, sc.sy, isSelected ? 4.2 : 3.4, 0, Math.PI * 2);
@@ -1018,7 +1018,7 @@ export const PointDrawerStudio: React.FC = () => {
       const tw = ctx.measureText(pin.label).width;
       ctx.fillStyle = col;
       ctx.fillRect(sc.sx - tw / 2 - 5, sc.sy - 25, tw + 10, 14);
-      ctx.fillStyle = "#0b0d11";
+      ctx.fillStyle = "#08090a";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(pin.label, sc.sx, sc.sy - 18);
@@ -1632,7 +1632,7 @@ export const PointDrawerStudio: React.FC = () => {
           : "h-full overflow-y-auto space-y-3 pr-1"
       }
     >
-      <div className="shrink-0 sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-white/10 bg-[#12161d]/95 backdrop-blur-md px-4 py-2.5">
+      <div className="shrink-0 sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-white/10 bg-[#101214]/95 backdrop-blur-md px-4 py-2.5">
         <div>
           <h1 className="text-base font-semibold text-white">
             Point &amp; Site Locator Studio (Dynamic Pin Align)
@@ -1654,7 +1654,7 @@ export const PointDrawerStudio: React.FC = () => {
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border text-xs font-medium ${
               pinToScreen
                 ? "border-sky-500/60 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25"
-                : "border-white/15 bg-[#0b0d11] text-slate-300 hover:text-white"
+                : "border-white/15 bg-[#08090a] text-slate-300 hover:text-white"
             }`}
           >
             {pinToScreen ? <Lock className="w-3.5 h-3.5 text-sky-300" /> : <Unlock className="w-3.5 h-3.5" />}
@@ -1665,9 +1665,9 @@ export const PointDrawerStudio: React.FC = () => {
             onClick={handleExportPng}
             data-testid="studio-export-png"
             title="Export 2000x2000 PNG with drawn polygons, spawn pins & labels"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/15 bg-[#0b0d11] hover:border-teal-500/50 text-xs font-medium text-slate-200"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/15 bg-[#08090a] hover:border-prism/50 text-xs font-medium text-slate-200"
           >
-            <ImageIcon className="w-3.5 h-3.5 text-teal-300" />
+            <ImageIcon className="w-3.5 h-3.5 text-prism-soft" />
             Export PNG
           </button>
           <button
@@ -1675,7 +1675,7 @@ export const PointDrawerStudio: React.FC = () => {
             onClick={handleExportSvg}
             data-testid="studio-export-svg"
             title="Export 2000x2000 SVG with vector polygons, pins & JSON coordinate metadata"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/15 bg-[#0b0d11] hover:border-amber-400/60 text-xs font-medium text-slate-200"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/15 bg-[#08090a] hover:border-amber-400/60 text-xs font-medium text-slate-200"
           >
             <FileCode className="w-3.5 h-3.5 text-amber-300" />
             Export SVG
@@ -1686,9 +1686,9 @@ export const PointDrawerStudio: React.FC = () => {
             disabled={rebuildingClouds}
             data-testid="studio-rebuild-clouds"
             title="Re-extract fresh .bin guide clouds & stepping verification samples from SQLite"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/15 bg-[#0b0d11] hover:border-teal-500/50 disabled:opacity-50 text-xs font-medium text-slate-200"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/15 bg-[#08090a] hover:border-prism/50 disabled:opacity-50 text-xs font-medium text-slate-200"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-teal-300 ${rebuildingClouds ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-prism-soft ${rebuildingClouds ? "animate-spin" : ""}`} />
             {rebuildingClouds ? "Rebuilding..." : "Rebuild .bin Data"}
           </button>
           {vodProof && (
@@ -1742,9 +1742,9 @@ export const PointDrawerStudio: React.FC = () => {
             onClick={handleImportBinPolygons}
             disabled={binAnchorPolygons.length === 0}
             title="Convert snapped .bin hill polygons into editable vertex handles"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-teal-500/50 bg-teal-500/15 hover:bg-teal-500/25 disabled:opacity-40 text-xs font-semibold text-teal-200"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-prism/50 bg-prism/15 hover:bg-prism/25 disabled:opacity-40 text-xs font-semibold text-prism-hi"
           >
-            <Download className="w-3.5 h-3.5 text-teal-300" />
+            <Download className="w-3.5 h-3.5 text-prism-soft" />
             Import .bin Polygons ({binAnchorPolygons.length})
           </button>
           {matchedShapePairs.length > 0 && (
@@ -1761,13 +1761,13 @@ export const PointDrawerStudio: React.FC = () => {
           <button
             type="button"
             onClick={handleResetAlignment}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/15 bg-[#0b0d11] text-xs text-slate-300 hover:text-white"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/15 bg-[#08090a] text-xs text-slate-300 hover:text-white"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Clear Pins / Reset
           </button>
           <label
-            className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded border border-white/10 bg-[#0b0d11] text-[11px] text-slate-300 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded border border-white/10 bg-[#08090a] text-[11px] text-slate-300 cursor-pointer"
             title="Also update packages/codm-maps/src/catalog.json objectives and tacticalMapMatrix on Save"
           >
             <input
@@ -1775,7 +1775,7 @@ export const PointDrawerStudio: React.FC = () => {
               checked={syncCatalog}
               onChange={(e) => setSyncCatalog(e.target.checked)}
               data-testid="studio-sync-catalog"
-              className="accent-teal-400"
+              className="accent-prism"
             />
             <span>Sync catalog</span>
           </label>
@@ -1783,7 +1783,7 @@ export const PointDrawerStudio: React.FC = () => {
             type="button"
             disabled={saving}
             onClick={handleSaveAndApply}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-teal-600 hover:bg-teal-500 text-xs font-semibold text-white"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-prism hover:bg-prism text-xs font-semibold text-white"
           >
             <Save className="w-3.5 h-3.5" />
             {saving ? "Saving..." : "Save & Update Replays"}
@@ -1792,9 +1792,9 @@ export const PointDrawerStudio: React.FC = () => {
       </div>
 
       {statusBanner && (
-        <div className="shrink-0 rounded border border-teal-500/40 bg-teal-500/10 px-3 py-1.5 text-xs text-teal-200 flex items-center justify-between">
+        <div className="shrink-0 rounded border border-prism/40 bg-prism/10 px-3 py-1.5 text-xs text-prism-hi flex items-center justify-between">
           <span>{statusBanner}</span>
-          <button type="button" onClick={() => setStatusBanner(null)} className="text-teal-400 hover:text-white">
+          <button type="button" onClick={() => setStatusBanner(null)} className="text-prism hover:text-white">
             Dismiss
           </button>
         </div>
@@ -1809,11 +1809,11 @@ export const PointDrawerStudio: React.FC = () => {
       >
         <aside
           data-studio-map-list="true"
-          className={`rounded-lg border border-white/10 bg-[#12161d] p-2.5 space-y-1.5 ${
+          className={`rounded-lg border border-white/10 bg-[#101214] p-2.5 space-y-1.5 ${
             pinToScreen ? "h-full overflow-y-auto overscroll-contain" : "h-fit"
           }`}
         >
-          <div className="px-2 py-1 text-[11px] font-medium text-[#a3a9b8]">
+          <div className="px-2 py-1 text-[11px] font-medium text-[#a0a6b2]">
             2026 Pool ({poolMaps.length} Maps)
           </div>
           {poolMaps.map((m) => {
@@ -1828,7 +1828,7 @@ export const PointDrawerStudio: React.FC = () => {
                 onClick={() => setSelectedSlug(m.slug)}
                 className={`w-full flex items-center justify-between px-2.5 py-2 rounded text-left text-xs border transition-colors ${
                   active
-                    ? "border-teal-500/60 bg-teal-500/15 text-white"
+                    ? "border-prism/60 bg-prism/15 text-white"
                     : "border-transparent hover:bg-white/5 text-slate-300"
                 }`}
               >
@@ -1860,7 +1860,7 @@ export const PointDrawerStudio: React.FC = () => {
         </aside>
 
         <div
-          className={`rounded-lg border border-white/10 bg-[#12161d] flex flex-col overflow-hidden ${
+          className={`rounded-lg border border-white/10 bg-[#101214] flex flex-col overflow-hidden ${
             pinToScreen ? "h-full min-h-0" : ""
           }`}
         >
@@ -1887,13 +1887,13 @@ export const PointDrawerStudio: React.FC = () => {
                       active
                         ? "border-white/75 bg-white/15 text-white shadow-sm"
                         : isPinned
-                          ? "border-teal-500/40 bg-teal-500/10 text-teal-200"
-                          : "border-white/10 bg-[#0b0d11] text-slate-400 hover:text-slate-200"
+                          ? "border-prism/40 bg-prism/10 text-prism-hi"
+                          : "border-white/10 bg-[#08090a] text-slate-400 hover:text-slate-200"
                     }`}
                   >
                     <span className="w-2 h-2 rounded-full" style={{ backgroundColor: slot.color }} />
                     {slot.label}
-                    {hasAnchor && <Crosshair className="w-2.5 h-2.5 text-teal-400" />}
+                    {hasAnchor && <Crosshair className="w-2.5 h-2.5 text-prism" />}
                     {(isPinned || isShapeUsed) && <Check className="w-2.5 h-2.5 text-emerald-400" />}
                   </button>
                 );
@@ -1925,8 +1925,8 @@ export const PointDrawerStudio: React.FC = () => {
                         ? "border-amber-400/80 bg-amber-500/20 text-amber-200 font-semibold"
                         : tId === "align_bin"
                           ? "border-rose-500/70 bg-rose-500/20 text-rose-200 font-medium"
-                          : "border-teal-500/70 bg-teal-500/20 text-teal-200 font-medium"
-                      : "border-white/10 bg-[#0b0d11] text-slate-300 hover:text-white"
+                          : "border-prism/70 bg-prism/20 text-prism-hi font-medium"
+                      : "border-white/10 bg-[#08090a] text-slate-300 hover:text-white"
                   }`}
                 >
                   <Icon className="w-3 h-3" />
@@ -1949,7 +1949,7 @@ export const PointDrawerStudio: React.FC = () => {
                 onClick={handleUndo}
                 disabled={tool === "pin_align" ? pinUndoStack.length === 0 : undoStack.length === 0}
                 title="Undo"
-                className="p-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-300 disabled:opacity-35"
+                className="p-1.5 rounded border border-white/10 bg-[#08090a] text-slate-300 disabled:opacity-35"
               >
                 <Undo2 className="w-3.5 h-3.5" />
               </button>
@@ -1958,7 +1958,7 @@ export const PointDrawerStudio: React.FC = () => {
                 onClick={handleRedo}
                 disabled={redoStack.length === 0}
                 title="Redo"
-                className="p-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-300 disabled:opacity-35"
+                className="p-1.5 rounded border border-white/10 bg-[#08090a] text-slate-300 disabled:opacity-35"
               >
                 <Redo2 className="w-3.5 h-3.5" />
               </button>
@@ -1979,15 +1979,15 @@ export const PointDrawerStudio: React.FC = () => {
           </div>
 
           {/* Row 2: Full Dual Alignment Bar */}
-          <div className="shrink-0 border-b border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[#12161d] text-slate-300">
+          <div className="shrink-0 border-b border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[#101214] text-slate-300">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex rounded border border-white/10 bg-[#0b0d11] p-0.5">
+              <div className="flex rounded border border-white/10 bg-[#08090a] p-0.5">
                 <button
                   type="button"
                   onClick={() => setBgStyle("tactical")}
                   className={`px-2 py-0.5 rounded ${
                     bgStyle === "tactical"
-                      ? "bg-teal-500/20 text-teal-300 font-medium"
+                      ? "bg-prism/20 text-prism-soft font-medium"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
@@ -1998,7 +1998,7 @@ export const PointDrawerStudio: React.FC = () => {
                   onClick={() => setBgStyle("v1")}
                   className={`px-2 py-0.5 rounded ${
                     bgStyle === "v1"
-                      ? "bg-teal-500/20 text-teal-300 font-medium"
+                      ? "bg-prism/20 text-prism-soft font-medium"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
@@ -2011,7 +2011,7 @@ export const PointDrawerStudio: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setViewRotateSteps((r) => (r + 1) % 4)}
-                  className="px-1.5 py-0.5 rounded border border-white/10 bg-[#0b0d11] hover:border-white/25"
+                  className="px-1.5 py-0.5 rounded border border-white/10 bg-[#08090a] hover:border-white/25"
                   title="Rotate view 90°"
                 >
                   90° ({viewRotateSteps * 90}°)
@@ -2021,7 +2021,7 @@ export const PointDrawerStudio: React.FC = () => {
                   onClick={() => setMapMirrorX((m) => !m)}
                   title="Mirror map image horizontally"
                   className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
-                    mapMirrorX ? "border-teal-500/60 bg-teal-500/15 text-teal-300" : "border-white/10 bg-[#0b0d11]"
+                    mapMirrorX ? "border-prism/60 bg-prism/15 text-prism-soft" : "border-white/10 bg-[#08090a]"
                   }`}
                 >
                   <FlipHorizontal2 className="w-3 h-3" />
@@ -2032,7 +2032,7 @@ export const PointDrawerStudio: React.FC = () => {
                   onClick={() => setMapMirrorY((m) => !m)}
                   title="Flip map image vertically"
                   className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
-                    mapMirrorY ? "border-teal-500/60 bg-teal-500/15 text-teal-300" : "border-white/10 bg-[#0b0d11]"
+                    mapMirrorY ? "border-prism/60 bg-prism/15 text-prism-soft" : "border-white/10 bg-[#08090a]"
                   }`}
                 >
                   <FlipVertical2 className="w-3 h-3" />
@@ -2046,7 +2046,7 @@ export const PointDrawerStudio: React.FC = () => {
                   type="button"
                   onClick={() => nudgeBinOverlay({ rotationDeg: -1 })}
                   title="Rotate .bin overlay -1°"
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-white/10 bg-[#0b0d11] hover:border-white/25"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-white/10 bg-[#08090a] hover:border-white/25"
                 >
                   <RotateCcw className="w-3 h-3" />
                   1°
@@ -2055,7 +2055,7 @@ export const PointDrawerStudio: React.FC = () => {
                   type="button"
                   onClick={() => nudgeBinOverlay({ rotationDeg: 1 })}
                   title="Rotate .bin overlay +1°"
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-white/10 bg-[#0b0d11] hover:border-white/25"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-white/10 bg-[#08090a] hover:border-white/25"
                 >
                   <RotateCw className="w-3 h-3" />
                   1°
@@ -2064,7 +2064,7 @@ export const PointDrawerStudio: React.FC = () => {
                   type="button"
                   onClick={() => nudgeBinOverlay({ rotationDeg: 90 })}
                   title="Rotate .bin overlay 90°"
-                  className="px-1.5 py-0.5 rounded border border-white/10 bg-[#0b0d11] hover:border-white/25"
+                  className="px-1.5 py-0.5 rounded border border-white/10 bg-[#08090a] hover:border-white/25"
                 >
                   90°
                 </button>
@@ -2073,7 +2073,7 @@ export const PointDrawerStudio: React.FC = () => {
                   onClick={() => setBinMirrorX((m) => !m)}
                   title="Mirror .bin overlay horizontally"
                   className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
-                    binMirrorX ? "border-rose-500/60 bg-rose-500/15 text-rose-300" : "border-white/10 bg-[#0b0d11]"
+                    binMirrorX ? "border-rose-500/60 bg-rose-500/15 text-rose-300" : "border-white/10 bg-[#08090a]"
                   }`}
                 >
                   <FlipHorizontal2 className="w-3 h-3" />
@@ -2084,7 +2084,7 @@ export const PointDrawerStudio: React.FC = () => {
                   onClick={() => setBinMirrorY((m) => !m)}
                   title="Flip .bin overlay vertically"
                   className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
-                    binMirrorY ? "border-rose-500/60 bg-rose-500/15 text-rose-300" : "border-white/10 bg-[#0b0d11]"
+                    binMirrorY ? "border-rose-500/60 bg-rose-500/15 text-rose-300" : "border-white/10 bg-[#08090a]"
                   }`}
                 >
                   <FlipVertical2 className="w-3 h-3" />
@@ -2095,7 +2095,7 @@ export const PointDrawerStudio: React.FC = () => {
                   onClick={() => nudgeBinOverlay({ scaleMul: 0.96 })}
                   aria-label="Shrink .bin overlay"
                   title="Shrink .bin overlay"
-                  className="px-1.5 py-0.5 rounded border border-white/10 bg-[#0b0d11] font-mono"
+                  className="px-1.5 py-0.5 rounded border border-white/10 bg-[#08090a] font-mono"
                 >
                   −
                 </button>
@@ -2104,7 +2104,7 @@ export const PointDrawerStudio: React.FC = () => {
                   onClick={() => nudgeBinOverlay({ scaleMul: 1.04 })}
                   aria-label="Enlarge .bin overlay"
                   title="Enlarge .bin overlay"
-                  className="px-1.5 py-0.5 rounded border border-white/10 bg-[#0b0d11] font-mono"
+                  className="px-1.5 py-0.5 rounded border border-white/10 bg-[#08090a] font-mono"
                 >
                   +
                 </button>
@@ -2126,7 +2126,7 @@ export const PointDrawerStudio: React.FC = () => {
                   type="checkbox"
                   checked={showBinGuide}
                   onChange={(e) => setShowBinGuide(e.target.checked)}
-                  className="accent-teal-400"
+                  className="accent-prism"
                 />
                 <span>.bin Guide</span>
               </label>
@@ -2169,7 +2169,7 @@ export const PointDrawerStudio: React.FC = () => {
                   step={0.05}
                   value={mapOpacity}
                   onChange={(e) => setMapOpacity(Number(e.target.value))}
-                  className="w-12 accent-teal-400"
+                  className="w-12 accent-prism"
                 />
               </label>
               <label className="inline-flex items-center gap-1 text-slate-400">
@@ -2181,7 +2181,7 @@ export const PointDrawerStudio: React.FC = () => {
                   step={0.05}
                   value={mapContrast}
                   onChange={(e) => setMapContrast(Number(e.target.value))}
-                  className="w-12 accent-teal-400"
+                  className="w-12 accent-prism"
                 />
               </label>
             </div>
@@ -2203,7 +2203,7 @@ export const PointDrawerStudio: React.FC = () => {
 
           <div
             ref={wrapRef}
-            className={`relative w-full bg-[#0b0d11] select-none overflow-hidden overscroll-none touch-none ${
+            className={`relative w-full bg-[#08090a] select-none overflow-hidden overscroll-none touch-none ${
               pinToScreen ? "flex-1 min-h-[360px]" : "h-[680px]"
             }`}
           >
@@ -2231,7 +2231,7 @@ export const PointDrawerStudio: React.FC = () => {
               }`}
             />
 
-            <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded border border-white/10 bg-[#12161d]/90 px-2 py-1 text-[11px] font-mono text-slate-300 backdrop-blur-md">
+            <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded border border-white/10 bg-[#101214]/90 px-2 py-1 text-[11px] font-mono text-slate-300 backdrop-blur-md">
               <button
                 type="button"
                 aria-label="Zoom out canvas"
@@ -2286,7 +2286,7 @@ export const PointDrawerStudio: React.FC = () => {
               </span>
               {proofReport.floorCoveragePct !== null && (
                 <span className="text-slate-300">
-                  Floor <strong className="text-teal-300">{proofReport.floorCoveragePct.toFixed(1)}%</strong>
+                  Floor <strong className="text-prism-soft">{proofReport.floorCoveragePct.toFixed(1)}%</strong>
                 </span>
               )}
               {proofReport.meanAffineErrPx !== null && (

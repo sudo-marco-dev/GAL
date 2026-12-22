@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
   Award,
   BarChart3,
@@ -22,6 +23,14 @@ import {
   useGlobalLoadingActive,
   useGlobalLoadingIndicator,
 } from "./components/LoadingUI";
+import {
+  ModalDetent,
+  PageTransition,
+  PrismScrollRail,
+  PrismToastProvider,
+  TACTICAL_EASE,
+  usePrismToast,
+} from "./components/MotionPrimitives";
 import { useAuth } from "./context/AuthContext";
 import { fetchReplays } from "./lib/api";
 import { fetchCloudReplays } from "./lib/cloudApi";
@@ -111,6 +120,7 @@ const AppShell: React.FC = () => {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
   const globalLoading = useGlobalLoadingActive();
+  const pushToast = usePrismToast();
   useGlobalLoadingIndicator("app-nav", navigatingReplay);
 
   const openPasswordModal = () => {
@@ -149,6 +159,7 @@ const AppShell: React.FC = () => {
         setNewPassword("");
         setConfirmPassword("");
         setPasswordSuccess("Password updated successfully.");
+        pushToast("Password updated");
       }
     } finally {
       setPasswordBusy(false);
@@ -277,26 +288,33 @@ const AppShell: React.FC = () => {
     <div
       className={`${
         isStudio ? "h-screen overflow-hidden" : "min-h-screen"
-      } bg-[#0b0d11] text-slate-100 flex`}
+      } bg-[#08090a] text-slate-100 flex`}
     >
       <TopProgressBar active={globalLoading || navigatingReplay} />
-      {mobileMenuOpen && (
-        <button
-          type="button"
-          aria-label="Close navigation menu"
-          onClick={() => setMobileMenuOpen(false)}
-          className="no-print fixed inset-0 z-30 bg-black/65 backdrop-blur-[1px] lg:hidden cursor-default"
-        />
-      )}
+      <PrismScrollRail />
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <motion.button
+            type="button"
+            aria-label="Close navigation menu"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14, ease: TACTICAL_EASE }}
+            onClick={() => setMobileMenuOpen(false)}
+            className="no-print fixed inset-0 z-30 bg-black/70 backdrop-blur-[2px] lg:hidden cursor-default"
+          />
+        )}
+      </AnimatePresence>
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-40 w-60 max-w-[85vw] overflow-y-auto border-r border-white/[0.08] bg-[#0e1116] flex flex-col justify-between transition-transform lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0 ${
+        className={`no-print fixed inset-y-0 left-0 z-40 w-60 max-w-[85vw] overflow-y-auto border-r border-white/[0.08] bg-[#0c0e11] flex flex-col justify-between transition-transform lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         <div className="p-4 space-y-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-md border border-teal-500/40 bg-teal-500/15 flex items-center justify-center shrink-0 text-teal-400">
+              <div className="w-7 h-7 rounded-md border border-prism/40 bg-prism/15 flex items-center justify-center shrink-0 text-prism">
                 <PrismLogoMark className="w-4 h-4" />
               </div>
               <div className="min-w-0">
@@ -311,6 +329,7 @@ const AppShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setMobileMenuOpen(false)}
+              aria-label="Close navigation menu"
               className="lg:hidden text-slate-400 hover:text-white"
             >
               <X className="w-4 h-4" />
@@ -318,10 +337,10 @@ const AppShell: React.FC = () => {
           </div>
 
           {authEnabled && activeTeam && (
-            <div className="rounded-md border border-white/10 bg-[#0b0d11] p-2 space-y-1.5">
+            <div className="rounded-md border border-white/10 bg-[#08090a] p-2 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-medium text-slate-500">Team Workspace</span>
-                <span className="inline-flex items-center gap-1 rounded bg-teal-500/15 border border-teal-500/30 px-1.5 py-0.5 text-[10px] font-medium text-teal-300">
+                <span className="inline-flex items-center gap-1 rounded bg-prism/15 border border-prism/30 px-1.5 py-0.5 text-[10px] font-medium text-prism-soft">
                   {profile?.isPlatformAdmin && <Shield className="w-2.5 h-2.5" />}
                   {roleLabel}
                 </span>
@@ -331,7 +350,7 @@ const AppShell: React.FC = () => {
                   aria-label="Switch team workspace"
                   value={activeTeam.teamId}
                   onChange={(e) => setActiveTeam(e.target.value)}
-                  className="w-full h-7 rounded border border-white/10 bg-[#12161d] px-2 text-xs text-slate-100 focus:outline-none focus:border-teal-500/60"
+                  className="w-full h-7 rounded border border-white/10 bg-[#101214] px-2 text-xs text-slate-100 focus:outline-none focus:border-prism/60"
                 >
                   {teams.map((t) => (
                     <option key={t.teamId} value={t.teamId}>
@@ -360,14 +379,21 @@ const AppShell: React.FC = () => {
                       key={id}
                       type="button"
                       onClick={() => navigate(id)}
-                      className={`w-full flex items-center gap-2.5 px-2.5 h-8 rounded-md text-xs font-medium transition-colors ${
+                      className={`relative w-full flex items-center gap-2.5 px-2.5 h-8 rounded-[6px] text-xs font-medium transition-colors ${
                         active
-                          ? "prism-active-surface text-[#eef0f5]"
-                          : "text-[#a3a9b8] hover:text-[#eef0f5] hover:bg-white/[0.04]"
+                          ? "text-bone"
+                          : "text-ink-2 hover:text-bone hover:bg-white/[0.04]"
                       }`}
                     >
-                      <Icon className={`w-4 h-4 shrink-0 ${active ? "text-teal-400" : "text-[#7a8296]"}`} strokeWidth={1.6} />
-                      <span>{id === "replay" && navigatingReplay ? "Opening Replay..." : label}</span>
+                      {active && (
+                        <motion.span
+                          layoutId="prism-sidebar-active"
+                          transition={{ duration: 0.2, ease: TACTICAL_EASE }}
+                          className="prism-active-surface absolute inset-0 rounded-[6px] pointer-events-none"
+                        />
+                      )}
+                      <Icon className={`relative z-10 w-4 h-4 shrink-0 ${active ? "text-prism" : "text-ink-3"}`} strokeWidth={1.6} />
+                      <span className="relative z-10">{id === "replay" && navigatingReplay ? "Opening Replay..." : label}</span>
                     </button>
                   );
                 })}
@@ -389,7 +415,7 @@ const AppShell: React.FC = () => {
                   onClick={openPasswordModal}
                   title="Set / Change Password"
                   aria-label="Set or change password"
-                  className="shrink-0 p-1.5 rounded-md border border-white/10 text-slate-400 hover:text-teal-300 hover:border-teal-500/40 hover:bg-white/5 transition-colors"
+                  className="shrink-0 p-1.5 rounded-md border border-white/10 text-slate-400 hover:text-prism-soft hover:border-prism/40 hover:bg-white/5 transition-colors"
                 >
                   <KeyRound className="w-3.5 h-3.5" />
                 </button>
@@ -414,32 +440,36 @@ const AppShell: React.FC = () => {
       </aside>
 
       <div className={`flex-1 flex flex-col min-w-0 ${isStudio ? "min-h-0 overflow-hidden" : ""}`}>
-        <header className="no-print sticky top-0 z-20 lg:hidden shrink-0 flex items-center justify-between border-b border-white/[0.08] bg-[#0e1116]/95 backdrop-blur-sm px-3.5 h-12">
+        <header className="no-print sticky top-0 z-20 lg:hidden shrink-0 flex items-center justify-between border-b border-white/[0.08] bg-[#0c0e11]/95 backdrop-blur-sm px-3.5 h-12">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Open navigation menu"
-            className="text-[#eef0f5] hover:text-teal-300 inline-flex items-center gap-2 text-xs font-medium py-1.5 pr-2"
+            className="text-[#f4f5f7] hover:text-prism-soft inline-flex items-center gap-2 text-xs font-medium py-1.5 pr-2"
           >
             <Menu className="w-4 h-4" />
             <span>Menu</span>
           </button>
           <div className="inline-flex items-center gap-1.5 min-w-0">
-            <PrismLogoMark className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-            <span className="text-xs font-semibold tracking-tight text-[#eef0f5] truncate">
+            <PrismLogoMark className="w-3.5 h-3.5 text-prism shrink-0" />
+            <span className="text-xs font-semibold tracking-tight text-[#f4f5f7] truncate">
               PRISM{activeTeam ? ` · ${activeTeam.clanTag ?? activeTeam.name}` : ""}
             </span>
           </div>
         </header>
 
         <main
-          key={activeTeam?.teamId ?? "local"}
           className={
             isStudio
               ? "flex-1 min-h-0 w-full max-w-[1720px] mx-auto px-3 lg:px-4 py-2.5 flex flex-col overflow-hidden"
               : "flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-4 lg:px-6 py-3.5 lg:py-5"
           }
         >
+          <AnimatePresence mode="wait">
+            <PageTransition
+              key={`${activeTeam?.teamId ?? "local"}:${route.view}:${route.replayId ?? ""}`}
+              className={isStudio ? "flex-1 min-h-0 flex flex-col overflow-hidden" : ""}
+            >
           {route.view === "library" && (
             <LibraryPage
               onOpenReplay={(id) => navigate("replay", { replayId: id, timeMs: 0, replayTabMode: "replay" })}
@@ -475,7 +505,7 @@ const AppShell: React.FC = () => {
             (isDeveloper ? (
               <PlatformAdminPage onOpenPointStudio={() => navigate("point-studio")} />
             ) : (
-              <div className="rounded-lg border border-white/10 bg-[#12161d] p-6 text-xs text-slate-300">
+              <div className="rounded-lg border border-white/10 bg-[#101214] p-6 text-xs text-slate-300">
                 Platform Admin is restricted to PRISM Developers.
               </div>
             ))}
@@ -483,28 +513,26 @@ const AppShell: React.FC = () => {
             (isDeveloper ? (
               <PointDrawerStudio />
             ) : (
-              <div className="rounded-lg border border-white/10 bg-[#12161d] p-6 text-xs text-slate-300">
+              <div className="rounded-lg border border-white/10 bg-[#101214] p-6 text-xs text-slate-300">
                 Point &amp; Site Studio is restricted to PRISM Platform Administrators.
               </div>
             ))}
           {route.view === "development" && <DevelopmentPage />}
+            </PageTransition>
+          </AnimatePresence>
         </main>
       </div>
 
-      {passwordModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="prism-password-modal-title"
-          className="no-print fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) closePasswordModal();
-          }}
-        >
-          <div className="w-full max-w-sm rounded-xl border border-white/10 bg-[#12161d] p-6 space-y-5 shadow-2xl">
+      <ModalDetent
+        open={passwordModalOpen}
+        onBackdropClick={closePasswordModal}
+        ariaLabelledBy="prism-password-modal-title"
+        maxWidthClass="max-w-sm"
+      >
+        <div className="space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg border border-teal-500/40 bg-teal-500/15 flex items-center justify-center text-teal-400 shrink-0">
+                <div className="w-8 h-8 rounded-lg border border-prism/40 bg-prism/15 flex items-center justify-center text-prism shrink-0">
                   <KeyRound className="w-4 h-4" />
                 </div>
                 <div>
@@ -543,7 +571,7 @@ const AppShell: React.FC = () => {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Minimum 8 characters"
-                  className="w-full h-9 rounded-md border border-white/10 bg-[#0b0d11] px-3 text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-teal-500/60"
+                  className="w-full h-9 rounded-md border border-white/10 bg-[#08090a] px-3 text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-prism/60"
                 />
               </div>
 
@@ -560,7 +588,7 @@ const AppShell: React.FC = () => {
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter your new password"
-                  className="w-full h-9 rounded-md border border-white/10 bg-[#0b0d11] px-3 text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-teal-500/60"
+                  className="w-full h-9 rounded-md border border-white/10 bg-[#08090a] px-3 text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-prism/60"
                 />
               </div>
 
@@ -570,7 +598,7 @@ const AppShell: React.FC = () => {
                 </div>
               )}
               {passwordSuccess && (
-                <div className="rounded-md border border-teal-500/30 bg-teal-500/10 px-3 py-2 text-xs text-teal-200">
+                <div className="rounded-md border border-prism/30 bg-prism/10 px-3 py-2 text-xs text-prism-hi">
                   {passwordSuccess}
                 </div>
               )}
@@ -580,23 +608,22 @@ const AppShell: React.FC = () => {
                   type="button"
                   disabled={passwordBusy}
                   onClick={closePasswordModal}
-                  className="h-8 px-3 rounded-md border border-white/10 bg-[#171c25] hover:bg-[#1f2633] text-xs text-slate-200 transition-colors disabled:opacity-50"
+                  className="h-8 px-3 rounded-md border border-white/10 bg-[#171a1f] hover:bg-[#1e2229] text-xs text-slate-200 transition-colors disabled:opacity-50"
                 >
                   {passwordSuccess ? "Done" : "Cancel"}
                 </button>
                 <button
                   type="submit"
                   disabled={passwordBusy}
-                  className="h-8 px-3.5 rounded-md bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  className="h-8 px-3.5 rounded-md bg-bone hover:bg-white text-canvas text-xs font-semibold inline-flex items-center gap-1.5 transition-colors active:scale-[0.98] disabled:opacity-50"
                 >
                   {passwordBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
                   Update password
                 </button>
               </div>
             </form>
-          </div>
         </div>
-      )}
+      </ModalDetent>
     </div>
   );
 };
@@ -606,8 +633,8 @@ export const App: React.FC = () => {
 
   if (authEnabled && loading) {
     return (
-      <div className="min-h-screen bg-[#0b0d11] text-slate-100 flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-6 h-6 text-teal-400 animate-spin" />
+      <div className="min-h-screen bg-[#08090a] text-slate-100 flex flex-col items-center justify-center gap-3">
+        <Loader2 className="w-6 h-6 text-prism animate-spin" />
         <div className="text-sm font-semibold tracking-tight">PRISM</div>
         <div className="text-xs text-slate-400">Loading workspace &amp; session...</div>
       </div>
@@ -624,9 +651,13 @@ export const App: React.FC = () => {
   }
 
   return (
-    <GlobalLoadingProvider>
-      <AppShell />
-    </GlobalLoadingProvider>
+    <MotionConfig reducedMotion="user">
+      <PrismToastProvider>
+        <GlobalLoadingProvider>
+          <AppShell />
+        </GlobalLoadingProvider>
+      </PrismToastProvider>
+    </MotionConfig>
   );
 };
 

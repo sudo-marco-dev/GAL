@@ -7,7 +7,7 @@ export interface ReplayLegendPopoverProps {
 }
 
 const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="text-[11px] font-mono font-medium text-teal-300 border-b border-white/10 pb-1 mb-1.5">
+  <div className="text-[11px] font-mono font-medium text-prism-soft border-b border-white/10 pb-1 mb-1.5">
     {children}
   </div>
 );
@@ -18,7 +18,7 @@ export const ReplayLegendPopover: React.FC<ReplayLegendPopoverProps> = ({ open, 
   return (
     <div
       data-testid="replay-legend-popover"
-      className="absolute top-3 right-[112px] z-30 w-[min(720px,calc(100%-132px))] max-h-[calc(100%-24px)] overflow-y-auto rounded-xl border border-white/15 bg-[#11161f]/95 p-3 shadow-2xl backdrop-blur-md text-xs space-y-2"
+      className="absolute top-3 right-[112px] z-30 w-[min(720px,calc(100%-132px))] max-h-[calc(100%-24px)] overflow-y-auto rounded-xl border border-white/15 bg-[#101214]/95 p-3 shadow-2xl backdrop-blur-md text-xs space-y-2"
     >
       <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
         <div>
@@ -45,10 +45,10 @@ export const ReplayLegendPopover: React.FC<ReplayLegendPopoverProps> = ({ open, 
           <SectionTitle>1. Players, Rings &amp; Stances</SectionTitle>
           <div className="flex items-center gap-2">
             <span className="flex items-center gap-1 shrink-0 w-9 justify-center">
-              <span className="w-2.5 h-2.5 rounded-full bg-teal-400 inline-block" />
+              <span className="w-2.5 h-2.5 rounded-full bg-prism inline-block" />
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" />
             </span>
-            <span>Team A / Us (Teal) vs Opponent (Coral Red) + Aim FOV cone</span>
+            <span>Team A / Us (Acid Lime) vs Opponent (Coral Red) + Aim FOV cone</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="flex items-center gap-1 shrink-0 w-9 justify-center">
@@ -77,7 +77,7 @@ export const ReplayLegendPopover: React.FC<ReplayLegendPopoverProps> = ({ open, 
           </div>
           <div className="flex items-center gap-2">
             <span className="flex items-center justify-center w-9 shrink-0">
-              <span className="w-4 h-2 rounded-full bg-teal-400 inline-block border border-slate-900" />
+              <span className="w-4 h-2 rounded-full bg-prism inline-block border border-slate-900" />
             </span>
             <span>Elongated capsule dot = Prone · Dotted ring = Crouched</span>
           </div>
@@ -96,7 +96,7 @@ export const ReplayLegendPopover: React.FC<ReplayLegendPopoverProps> = ({ open, 
           <SectionTitle>2. Combat, Sight &amp; Dashed Lines</SectionTitle>
           <div className="flex items-center gap-2">
             <span className="flex items-center justify-center w-9 shrink-0">
-              <span className="w-6 border-t-2 border-teal-400 inline-block" />
+              <span className="w-6 border-t-2 border-prism inline-block" />
             </span>
             <span>Solid thin beam = Live gun tracer (<span className="text-yellow-300">Gold beam + ✦ = Headshot</span>)</span>
           </div>
@@ -141,16 +141,16 @@ export const ReplayLegendPopover: React.FC<ReplayLegendPopoverProps> = ({ open, 
         <div className="space-y-1.5">
           <SectionTitle>3. Spawns &amp; Objectives</SectionTitle>
           <div className="flex items-center gap-2">
-            <span className="flex items-center justify-center w-9 shrink-0 text-teal-400 font-bold">
+            <span className="flex items-center justify-center w-9 shrink-0 text-prism font-bold">
               ◆ ○
             </span>
             <span>◆ Rotation spawn cluster · ○ Exact 0x07 respawn event + ripple</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="flex items-center justify-center w-9 shrink-0">
-              <span className="w-4 h-3 border border-teal-400 bg-teal-400/25 inline-block" />
+              <span className="w-4 h-3 border border-prism bg-prism/25 inline-block" />
             </span>
-            <span>Shaded polygon = Active Hardpoint held by Teal / Red · Solid amber ring on player = On hill</span>
+            <span>Shaded polygon = Active Hardpoint held by Lime / Red · Solid amber ring on player = On hill</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="flex items-center justify-center w-9 shrink-0">
@@ -186,11 +186,11 @@ export const ReplayLegendPopover: React.FC<ReplayLegendPopoverProps> = ({ open, 
           </div>
           <div className="flex items-center gap-2">
             <span className="flex items-center justify-center w-12 shrink-0 gap-0.5 font-mono text-[8px]">
-              <span className="px-1 rounded border border-teal-400 bg-teal-500/20 text-teal-200">R</span>
+              <span className="px-1 rounded border border-prism bg-prism/20 text-prism-hi">R</span>
               <span className="px-1 rounded border border-amber-400 bg-amber-400/25 text-amber-200">A</span>
               <span className="px-1 rounded border border-white/10 text-slate-500 opacity-60">U</span>
             </span>
-            <span>Scorestreak icons: Dark = locked · Teal = ready · Amber = active · Dim = used</span>
+            <span>Scorestreak icons: Dark = locked · Lime = ready · Amber = active · Dim = used</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="flex items-center justify-center w-12 shrink-0 font-mono text-[9px] text-slate-200">
