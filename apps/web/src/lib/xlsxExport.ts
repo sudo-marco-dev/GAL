@@ -237,7 +237,7 @@ export function buildPlayerStatsXlsxBytes(profile: PlayerProfileAnalysis): Uint8
   const f = profile.totals.ratingFactors;
 
   const summaryRows: CellValue[][] = [
-    ["CODM Tactical - My Stats Export"],
+    ["PRISM — Packet Replay Intel & Scrim Metrics · Stats Export"],
     ["Player", profile.focusIgn],
     ["Player ID", profile.focusPlayerId ?? ""],
     ["Maps Played", t.maps],

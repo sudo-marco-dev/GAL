@@ -1,0 +1,145 @@
+import React, { useState } from "react";
+import { KeyRound, Loader2, LogOut, Plus } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { PrismLogoMark } from "./AuthGatePage";
+
+export const JoinTeamPage: React.FC = () => {
+  const { profile, redeemInviteCode, createTeamAsAdmin, signOut } = useAuth();
+  const [inviteCode, setInviteCode] = useState("");
+  const [teamName, setTeamName] = useState("Nerius Main 5");
+  const [clanTag, setClanTag] = useState("NER");
+  const [busy, setBusy] = useState<"invite" | "create" | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleRedeem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setBusy("invite");
+    try {
+      const res = await redeemInviteCode(inviteCode);
+      if (res.error) setErrorMsg(res.error);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setBusy("create");
+    try {
+      const res = await createTeamAsAdmin({
+        name: teamName,
+        slug: teamName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""),
+        clanTag,
+      });
+      if (res.error) setErrorMsg(res.error);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#0b0d11] text-slate-100 flex items-center justify-center p-4">
+      <div className="w-full max-w-md rounded-xl border border-white/10 bg-[#12161d] p-7 space-y-6 shadow-2xl">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg border border-teal-500/40 bg-teal-500/15 flex items-center justify-center text-teal-400 shrink-0">
+              <PrismLogoMark className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-semibold text-white leading-none">Join a PRISM Team</h1>
+              <p className="text-xs text-slate-400 mt-1 leading-none">
+                Signed in as {profile?.displayName ?? profile?.email}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="text-slate-400 hover:text-white inline-flex items-center gap-1.5 text-xs"
+            title="Sign out"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Out
+          </button>
+        </div>
+
+        <form onSubmit={(e) => void handleRedeem(e)} className="space-y-3">
+          <div className="space-y-1">
+            <label htmlFor="invite-code" className="text-xs text-slate-300">
+              Team Invite Code
+            </label>
+            <input
+              id="invite-code"
+              type="text"
+              required
+              value={inviteCode}
+              onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+              placeholder="e.g. NER-MAIN5-8K2P"
+              className="w-full h-9 rounded-md border border-white/10 bg-[#0b0d11] px-3 text-xs font-mono tracking-wider text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-teal-500/60"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={busy !== null}
+            className="w-full h-9 rounded-md bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+          >
+            {busy === "invite" ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <KeyRound className="w-3.5 h-3.5" />
+            )}
+            Redeem invite code
+          </button>
+        </form>
+
+        {profile?.isPlatformAdmin && (
+          <div className="pt-4 border-t border-white/10 space-y-3">
+            <div className="text-xs font-medium text-teal-300">
+              Platform Admin · Create Team Workspace
+            </div>
+            <form onSubmit={(e) => void handleCreate(e)} className="space-y-2.5">
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  required
+                  value={teamName}
+                  onChange={(e) => setTeamName(e.target.value)}
+                  placeholder="Team name"
+                  className="col-span-2 h-9 rounded-md border border-white/10 bg-[#0b0d11] px-3 text-xs text-slate-100 focus:outline-none focus:border-teal-500/60"
+                />
+                <input
+                  type="text"
+                  value={clanTag}
+                  onChange={(e) => setClanTag(e.target.value)}
+                  placeholder="Tag"
+                  maxLength={16}
+                  className="h-9 rounded-md border border-white/10 bg-[#0b0d11] px-3 text-xs text-slate-100 focus:outline-none focus:border-teal-500/60"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={busy !== null}
+                className="w-full h-9 rounded-md border border-teal-500/40 bg-teal-500/15 hover:bg-teal-500/25 text-teal-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+              >
+                {busy === "create" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" />
+                )}
+                Create workspace &amp; enter
+              </button>
+            </form>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            {errorMsg}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

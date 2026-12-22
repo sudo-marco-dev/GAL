@@ -8,13 +8,16 @@ import { AppDatabase } from "./db.js";
 import { adbRoutes } from "./routes/adb.js";
 import { analyticsRoutes } from "./routes/analytics.js";
 import { annotationsRoutes } from "./routes/annotations.js";
+import { cloudReplaysRoutes } from "./routes/cloud-replays.js";
 import { developmentRoutes } from "./routes/development.js";
 import { driveRoutes } from "./routes/drive.js";
 import { mapsRoutes } from "./routes/maps.js";
 import { replaysRoutes } from "./routes/replays.js";
 import { scrimsRoutes } from "./routes/scrims.js";
+import { teamsRoutes } from "./routes/teams.js";
 import { DefaultAdbRunner } from "./services/adb-runner.js";
 import { DefaultDriveRunner } from "./services/drive-runner.js";
+import { closeCloudConnections, isCloudSupabaseEnabled } from "./services/supabase.js";
 import type { ServerOptions } from "./types.js";
 
 const MAX_BODY_BYTES = 50 * 1024 * 1024; // 50 MiB per file / single upload
@@ -64,7 +67,7 @@ export async function buildServer(opts: ServerOptions = {}): Promise<ServerInsta
   app.addHook("onRequest", async (request, reply) => {
     reply.header("Access-Control-Allow-Origin", "*");
     reply.header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-    reply.header("Access-Control-Allow-Headers", "Content-Type,X-Filename");
+    reply.header("Access-Control-Allow-Headers", "Content-Type,X-Filename,Authorization,X-Team-Id");
     if (request.method === "OPTIONS") {
       return reply.code(204).send();
     }
@@ -95,15 +98,21 @@ export async function buildServer(opts: ServerOptions = {}): Promise<ServerInsta
   });
 
   app.addHook("onClose", async () => {
+    await closeCloudConnections();
     db.close();
   });
 
   app.get("/api/health", async () => ({
     ok: true,
+    brand: "PRISM",
+    runtime: process.env.VERCEL ? "cloud" : "local",
+    cloudEnabled: isCloudSupabaseEnabled(),
     nodeVersion: process.version,
     dbReady: db.isReady(),
   }));
 
+  await app.register(teamsRoutes);
+  await app.register(cloudReplaysRoutes);
   await app.register(replaysRoutes, { db, dataDir });
   await app.register(scrimsRoutes, { db });
   await app.register(analyticsRoutes, { db });

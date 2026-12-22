@@ -25,6 +25,13 @@ import {
   useGlobalLoadingIndicator,
 } from "../components/LoadingUI";
 import { TeamRosterModal } from "../components/TeamRosterModal";
+import { useAuth } from "../context/AuthContext";
+import {
+  deleteCloudReplay,
+  fetchCloudReplays,
+  fetchHealthStatus,
+  uploadCloudReplaysDirect,
+} from "../lib/cloudApi";
 import {
   createScrim,
   DEFAULT_CODM_PACKAGE,
@@ -86,6 +93,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   onOpenReplay,
   onOpenAnalysis,
 }) => {
+  const { authEnabled, activeTeam, profile } = useAuth();
+  const canManageMatches =
+    !authEnabled ||
+    Boolean(profile?.isPlatformAdmin) ||
+    activeTeam?.role === "captain" ||
+    activeTeam?.role === "coach";
+  const [isCloudRuntime, setIsCloudRuntime] = useState(false);
+  const [cloudBackendReady, setCloudBackendReady] = useState(false);
   const initialSavedFilters = useMemo(
     () => getLocalSnapshot<LibraryFilterState>("library:appliedFilters") ?? DEFAULT_LIBRARY_FILTERS,
     [],
@@ -175,7 +190,37 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
     setIsRefreshing(true);
     setLoadError(null);
     try {
-      const [repRes, scrimRes, teamsRes, adbRes, drvRes] = await Promise.all([
+      const healthRes = await fetchHealthStatus().catch(() => null);
+      const cloudRuntime = healthRes?.runtime === "cloud";
+      const useCloud = Boolean(authEnabled && activeTeam && healthRes?.cloudEnabled);
+      setIsCloudRuntime(cloudRuntime);
+      setCloudBackendReady(Boolean(healthRes?.cloudEnabled));
+
+      if (useCloud) {
+        const [cloudRepRes, adbRes, drvRes] = await Promise.all([
+          fetchCloudReplays(),
+          cloudRuntime
+            ? Promise.resolve(null)
+            : fetchAdbStatus({ signal: controller.signal }).catch(() => null),
+          cloudRuntime
+            ? Promise.resolve(null)
+            : fetchDriveStatus({ signal: controller.signal }).catch(() => null),
+        ]);
+        if (controller.signal.aborted) return;
+        const nextReplays = cloudRepRes.replays ?? [];
+        setReplays(nextReplays);
+        setMemoryCache(cacheKey, nextReplays);
+        setLocalSnapshot(cacheKey, nextReplays);
+        if (adbRes) {
+          setAdbStatus(adbRes);
+          setSelectedPackage(adbRes.defaultPackage);
+        }
+        if (drvRes) setDriveStatus(drvRes);
+        setInitialLoading(false);
+        return;
+      }
+
+      const [repRes, scrimRes, teamsRes] = await Promise.all([
         fetchReplays({
           teamTag: appliedFilters.teamTag || undefined,
           scrimId: appliedFilters.scrimId || undefined,
@@ -190,9 +235,13 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           rosters: [],
           perspective: { playerId: null, rosterId: null },
         })),
-        fetchAdbStatus({ signal: controller.signal }).catch(() => null),
-        fetchDriveStatus({ signal: controller.signal }).catch(() => null),
       ]);
+      const [adbRes, drvRes] = cloudRuntime
+        ? [null, null]
+        : await Promise.all([
+            fetchAdbStatus({ signal: controller.signal }).catch(() => null),
+            fetchDriveStatus({ signal: controller.signal }).catch(() => null),
+          ]);
       if (controller.signal.aborted) return;
       const nextReplays = repRes?.replays ?? [];
       const nextScrims = scrimRes?.scrims ?? [];
@@ -229,7 +278,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         setIsRefreshing(false);
       }
     }
-  }, [appliedFilters]);
+  }, [appliedFilters, authEnabled, activeTeam]);
 
   useEffect(() => {
     refreshAll();
@@ -332,6 +381,34 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
     );
 
     try {
+      if (authEnabled && activeTeam && cloudBackendReady) {
+        const cloudResults = await uploadCloudReplaysDirect(binFiles, {
+          region: uploadRegion === "auto" ? undefined : uploadRegion,
+          scrimId: uploadScrimId || null,
+          teamTag: uploadTeamTag.trim() || null,
+          onProgress: (done, total) => setUploadProgress({ done, total }),
+        });
+        invalidateClientCache("all");
+        await refreshAll();
+        const importedCnt = cloudResults.filter((r) => r.status === "imported").length;
+        const mergedCnt = cloudResults.filter((r) => r.status === "merged").length;
+        const dupCnt = cloudResults.filter((r) => r.status === "duplicate").length;
+        const errItems = cloudResults.filter((r) => r.status === "error");
+        if (errItems.length > 0) {
+          setBanner({
+            kind: "err",
+            text: `Imported ${importedCnt}, merged POV ${mergedCnt}, duplicates ${dupCnt}, failed ${errItems.length}: ${errItems.map((e) => `${e.filename}: ${e.error}`).join(" | ")}`,
+          });
+        } else {
+          setBanner({
+            kind: "ok",
+            text: `Uploaded ${importedCnt} new, merged ${mergedCnt} POV(s), skipped ${dupCnt} duplicate(s) (decode-once cloud ingest).`,
+          });
+          setImportDrawerOpen(false);
+        }
+        return;
+      }
+
       const res = await uploadReplayFilesBulk(binFiles, {
         region: uploadRegion === "auto" ? undefined : uploadRegion,
         scrimId: uploadScrimId || null,
@@ -835,6 +912,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                     Select Folder (.bin)
                   </button>
                 </div>
+                {!isCloudRuntime && (
                 <div className="flex gap-1.5">
                   <input
                     type="text"
@@ -853,9 +931,11 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                     {busyAction === "local-dir" ? "Importing..." : "Bulk Import"}
                   </button>
                 </div>
+                )}
               </div>
             </div>
 
+            {!isCloudRuntime && (
             <div className="rounded-lg border border-white/10 bg-[#0b0d11] p-4 flex flex-col justify-between">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -899,6 +979,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 </button>
               </div>
             </div>
+            )}
 
             <div className="rounded-lg border border-white/10 bg-[#0b0d11] p-4 flex flex-col justify-between">
               <div className="space-y-2">
@@ -936,15 +1017,17 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               </div>
 
               <div className="pt-3 space-y-2">
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    disabled={busyAction === "drive" || busyAction === "drive-sync"}
-                    onClick={handleDriveImport}
-                    className="py-1.5 px-2 rounded border border-amber-500/40 bg-amber-500/15 text-amber-200 font-medium text-xs hover:bg-amber-500/25 disabled:opacity-50"
-                  >
-                    {busyAction === "drive" ? "Importing..." : "Import Local Drive Samples"}
-                  </button>
+                <div className={isCloudRuntime ? "grid grid-cols-1 gap-1.5" : "grid grid-cols-2 gap-1.5"}>
+                  {!isCloudRuntime && (
+                    <button
+                      type="button"
+                      disabled={busyAction === "drive" || busyAction === "drive-sync"}
+                      onClick={handleDriveImport}
+                      className="py-1.5 px-2 rounded border border-amber-500/40 bg-amber-500/15 text-amber-200 font-medium text-xs hover:bg-amber-500/25 disabled:opacity-50"
+                    >
+                      {busyAction === "drive" ? "Importing..." : "Import Local Drive Samples"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={busyAction === "drive" || busyAction === "drive-sync"}
@@ -1319,19 +1402,24 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                               <BarChart2 className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              deleteReplay(r.id).then(() => {
-                                invalidateClientCache("all");
-                                return refreshAll();
-                              })
-                            }
-                            aria-label={`Delete replay ${r.filename}`}
-                            className="p-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-500 hover:text-rose-400"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {canManageMatches && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                (authEnabled && activeTeam && cloudBackendReady
+                                  ? deleteCloudReplay(r.id)
+                                  : deleteReplay(r.id)
+                                ).then(() => {
+                                  invalidateClientCache("all");
+                                  return refreshAll();
+                                })
+                              }
+                              aria-label={`Delete replay ${r.filename}`}
+                              className="p-1.5 rounded border border-white/10 bg-[#0b0d11] text-slate-500 hover:text-rose-400"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

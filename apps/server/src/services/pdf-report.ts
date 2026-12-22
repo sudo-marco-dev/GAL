@@ -130,7 +130,7 @@ export function buildPdfFilename(
     .replace(/[^a-zA-Z0-9._-]+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "");
-  return `${clean || "debrief-report"}.${ext}`;
+  return `PRISM-${clean || "debrief-report"}.${ext}`;
 }
 
 export function renderDebriefPdfHtml(
@@ -396,7 +396,7 @@ export function renderDebriefPdfHtml(
     const headerBlock = `
     <div class="hdr">
       <div>
-        <div class="kicker">CODM TACTICAL · 1-PAGE EXECUTIVE SCRIM SHEET (${esc(focusLabel)} VS ${esc(oppLabel)})</div>
+        <div class="kicker">PRISM · 1-PAGE EXECUTIVE SCRIM SHEET (${esc(focusLabel)} VS ${esc(oppLabel)})</div>
         <div class="h1">${esc(titleText)}</div>
         <div class="sub">${esc(subtitleText)}</div>
       </div>
@@ -707,7 +707,7 @@ export function renderDebriefPdfHtml(
   const fullHdrBlock = `
     <div class="hdr">
       <div>
-        <div class="kicker">CODM TACTICAL · COMPREHENSIVE SCRIM &amp; MATCH REPORT (${esc(focusLabel)} VS ${esc(oppLabel)})</div>
+        <div class="kicker">PRISM · COMPREHENSIVE SCRIM &amp; MATCH REPORT (${esc(focusLabel)} VS ${esc(oppLabel)})</div>
         <div class="h1">${esc(titleText)}</div>
         <div class="sub">${esc(subtitleText)}</div>
       </div>

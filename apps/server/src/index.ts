@@ -18,6 +18,16 @@ function isMainModule(): boolean {
   }
 }
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootEnvLocal = path.resolve(__dirname, "../../..", ".env.local");
+if (typeof process.loadEnvFile === "function" && fs.existsSync(rootEnvLocal)) {
+  try {
+    process.loadEnvFile(rootEnvLocal);
+  } catch {
+    // Allow explicit shell env vars to continue cleanly
+  }
+}
+
 if (isMainModule()) {
   const port = Number(process.env.PORT ?? 3001);
   const host = process.env.HOST ?? "127.0.0.1";

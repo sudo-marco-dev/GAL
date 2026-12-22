@@ -122,6 +122,7 @@ export interface ReplayCanvasProps {
   onCalibrationSaved?: (cal: MapCalibrationRecord, newImageUrl: string | null) => void;
   onOpenMergePov?: () => void;
   onOpenCalibrator?: () => void;
+  allowMapAlign?: boolean;
   onShareTimestamp?: (tMs: number) => void;
   gunfightStatsByPlayer?: Map<
     string,
@@ -252,6 +253,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   onCalibrationSaved,
   onOpenMergePov,
   onOpenCalibrator,
+  allowMapAlign = true,
   onShareTimestamp,
   gunfightStatsByPlayer,
 }) => {
@@ -3182,16 +3184,18 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                     ))}
                   </div>
                   <div className="border-t border-white/10 pt-2 space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAlignOpen((v) => !v);
-                        setShowMapMenu(false);
-                      }}
-                      className="w-full text-left px-2 py-1 rounded hover:bg-white/5 text-slate-200"
-                    >
-                      Line up / Assign Map Image...
-                    </button>
+                    {allowMapAlign && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAlignOpen((v) => !v);
+                          setShowMapMenu(false);
+                        }}
+                        className="w-full text-left px-2 py-1 rounded hover:bg-white/5 text-slate-200"
+                      >
+                        Line up / Assign Map Image...
+                      </button>
+                    )}
                     {onOpenCalibrator && (
                       <button
                         type="button"
@@ -3450,7 +3454,8 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
         {/* Floating Legend Popover */}
         <ReplayLegendPopover open={showLegend} onClose={() => setShowLegend(false)} />
 
-        {/* Live Map Image Alignment Overlay */}
+        {/* Live Map Image Alignment Overlay (Developer role only) */}
+        {allowMapAlign && (
         <MapAlignOverlay
           open={alignOpen}
           maps={staticMaps}
@@ -3569,6 +3574,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
             setEditZonesMode(false);
           }}
         />
+        )}
 
         {/* Bottom-Left Map Tag, Focus Indicator & Compact Zoom Controls */}
         <div className="pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-2 text-[11px] font-mono max-w-[360px] z-20">

@@ -38,6 +38,8 @@ import {
 import { MapCalibrator } from "../components/MapCalibrator";
 import { CoachingInsightsPanel } from "../components/CoachingInsightsPanel";
 import { ReplayCanvas } from "../components/ReplayCanvas";
+import { useAuth } from "../context/AuthContext";
+import { fetchCloudReplayInstant, fetchCloudReplays } from "../lib/cloudApi";
 import {
   RosterDebriefGrid,
   TeamBriefOverviewPanel,
@@ -112,6 +114,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   onSelectReplay,
   onBackToLibrary,
 }) => {
+  const { authEnabled, activeTeam, profile } = useAuth();
+  const isDeveloper = !authEnabled || Boolean(profile?.isPlatformAdmin);
   const [detail, setDetail] = useState<ReplayDetailResponse | null>(null);
   const [analytics, setAnalytics] = useState<ReplayAnalyticsResponse | null>(null);
   const [debrief, setDebrief] = useState<MatchDebrief | null>(null);
@@ -247,6 +251,102 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
     setAnalyticsLoading(true);
     setErrorMsg(null);
 
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(replayId);
+    if (authEnabled && activeTeam && isUuid) {
+      try {
+        const cloud = await fetchCloudReplayInstant(replayId, controller.signal);
+        if (controller.signal.aborted) return;
+        const det: ReplayDetailResponse = {
+          replay: cloud.replay,
+          summary: cloud.summary,
+          metaRow: {
+            id: cloud.summary.id,
+            sha256: cloud.summary.sha256,
+            filename: cloud.summary.filename,
+            rawPath: "",
+            region: cloud.summary.region,
+            packageName: cloud.summary.packageName,
+            matchSessionId: cloud.summary.matchSessionId,
+            recordedAt: cloud.summary.recordedAt,
+            mapId: cloud.summary.mapId,
+            mapName: cloud.summary.mapName,
+            mode: cloud.summary.mode,
+            roomType: cloud.summary.roomType,
+            durationMs: cloud.summary.durationMs,
+            scoreTeam0: cloud.summary.finalScore[0],
+            scoreTeam1: cloud.summary.finalScore[1],
+            scrimId: cloud.summary.scrimId,
+            teamTag: cloud.summary.teamTag ?? null,
+            notes: cloud.summary.notes,
+            createdAt: cloud.summary.createdAt,
+          },
+          povs: cloud.povs.map((p) => ({
+            id: p.id,
+            replayId: cloud.summary.id,
+            sha256: p.sha256,
+            povPlayerId: p.pov_player_uid,
+            rawPath: "",
+            createdAt: cloud.summary.createdAt,
+          })),
+        };
+        setDetail(det);
+        if (initialTimeMs <= 0 && (det.replay.meta.liveStartMs ?? 0) > 3500) {
+          setTimeMs(Math.max(0, (det.replay.meta.liveStartMs ?? 0) - 3000));
+        }
+        setNotesDraft(det.metaRow.notes ?? "");
+        const snap = cloud.analytics as
+          | {
+              debrief?: MatchDebrief;
+              utility?: UtilityAnalysis;
+              gunfights?: ReplayAnalyticsResponse["gunfights"];
+              rating?: ReplayAnalyticsResponse["rating"];
+              mapControl?: ReplayAnalyticsResponse["mapControl"];
+              hardpoint?: ReplayAnalyticsResponse["modeAnalytics"];
+              snd?: ReplayAnalyticsResponse["modeAnalytics"];
+              control?: ReplayAnalyticsResponse["modeAnalytics"];
+              spawnRelay?: ReplayAnalyticsResponse["spawnRelay"];
+              coaching?: ReplayAnalyticsResponse["coaching"];
+            }
+          | null
+          | undefined;
+        if (snap) {
+          if (snap.debrief) setDebrief(snap.debrief);
+          if (snap.utility) setUtilityAnalysis(snap.utility);
+          if (snap.gunfights && snap.rating && snap.mapControl) {
+            setAnalytics({
+              id: cloud.summary.id,
+              mode: cloud.summary.mode,
+              roomType: cloud.summary.roomType,
+              gunfights: snap.gunfights,
+              rating: snap.rating,
+              mapControl: snap.mapControl,
+              utility: snap.utility,
+              modeAnalytics: snap.hardpoint ?? snap.snd ?? snap.control ?? null,
+              spawnRelay: snap.spawnRelay,
+              coaching: snap.coaching,
+            });
+          }
+        }
+        setLoadStages({ detail: "done", map: "loading", analytics: "done" });
+        setAnalyticsLoading(false);
+        setLoading(false);
+
+        const [mapRes, libRes] = await Promise.all([
+          fetchMapDetail(det.replay.meta.mapId, { signal: controller.signal }).catch(() => null),
+          fetchCloudReplays().catch(() => ({ replays: [] })),
+        ]);
+        if (controller.signal.aborted) return;
+        setCalibration(mapRes?.calibration ?? null);
+        setUserImageUrl(mapRes?.userImageUrl ?? null);
+        setLibraryReplays(libRes.replays.filter((r) => r.id !== replayId));
+        setLoadStages((prev) => ({ ...prev, map: "done" }));
+        return;
+      } catch (err) {
+        if (isAbortError(err)) return;
+        // Fall through to local SQLite detail endpoint if not found in cloud
+      }
+    }
+
     const secondaryPromise = Promise.all([
       fetchReplayAnalytics(replayId, undefined, { signal: controller.signal }).catch(() => null),
       fetchReplayDebrief(replayId, { signal: controller.signal }).catch(() => null),
@@ -316,7 +416,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
       }
       setAnalyticsLoading(false);
     }
-  }, [replayId]);
+  }, [replayId, authEnabled, activeTeam, initialTimeMs]);
 
   useEffect(() => {
     loadReplay();
@@ -867,8 +967,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
         </div>
       </div>
 
-      {/* Advanced 2-Point Calibrator Modal/Drawer */}
-      {showCalibrator && (
+      {/* Advanced 2-Point Calibrator Modal/Drawer (Developer role only) */}
+      {isDeveloper && showCalibrator && (
         <MapCalibrator
           mapId={replay.meta.mapId}
           replay={replay}
@@ -996,7 +1096,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   });
                 }
               }}
-              onOpenCalibrator={() => setShowCalibrator((v) => !v)}
+              onOpenCalibrator={isDeveloper ? () => setShowCalibrator((v) => !v) : undefined}
+              allowMapAlign={isDeveloper}
               onOpenMergePov={() => setShowMergeModal((v) => !v)}
             />
 
@@ -1074,7 +1175,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="grid grid-cols-6 border-b border-white/10 bg-[#0b0d11] text-[11px] font-medium">
+              <div className={`grid ${isDeveloper ? "grid-cols-6" : "grid-cols-5"} border-b border-white/10 bg-[#0b0d11] text-[11px] font-medium`}>
               {(
                 [
                   ["players", "Players", Users],
@@ -1082,7 +1183,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   ["zones", "Zones", Shield],
                   ["stuff", "Stuff", Flame],
                   ["notes", "Notes", FileText],
-                  ["forensics", "Bin", Cpu],
+                  ...(isDeveloper ? [["forensics", "Bin", Cpu] as const] : []),
                 ] as const
               ).map(([tabId, label, Icon]) => (
                 <button

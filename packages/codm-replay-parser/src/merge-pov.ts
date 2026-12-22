@@ -169,6 +169,31 @@ export function mergePovReplays(replays: MatchReplayV1[]): MatchReplayV1 {
         if (existing.stats.objectiveTicks === 0 && sp.stats.objectiveTicks > 0) {
           existing.stats.objectiveTicks = sp.stats.objectiveTicks;
         }
+        if (!existing.profile && sp.profile) {
+          existing.profile = structuredClone(sp.profile);
+        } else if (existing.profile && sp.profile) {
+          if (!existing.profile.ispCarrier && sp.profile.ispCarrier) {
+            existing.profile.ispCarrier = sp.profile.ispCarrier;
+          }
+          if (!existing.profile.networkType && sp.profile.networkType) {
+            existing.profile.networkType = sp.profile.networkType;
+          }
+          if (!existing.profile.deviceModel && sp.profile.deviceModel) {
+            existing.profile.deviceModel = sp.profile.deviceModel;
+          }
+          if (!existing.profile.osVersion && sp.profile.osVersion) {
+            existing.profile.osVersion = sp.profile.osVersion;
+          }
+          if (!existing.profile.gpu && sp.profile.gpu) {
+            existing.profile.gpu = sp.profile.gpu;
+          }
+          if (existing.profile.avgPingMs === undefined && sp.profile.avgPingMs !== undefined) {
+            existing.profile.avgPingMs = sp.profile.avgPingMs;
+          }
+          if (existing.profile.maxPingMs === undefined && sp.profile.maxPingMs !== undefined) {
+            existing.profile.maxPingMs = sp.profile.maxPingMs;
+          }
+        }
       }
     }
 

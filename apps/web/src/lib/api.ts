@@ -426,8 +426,22 @@ export interface ExportBundleV1 {
   annotations: AnnotationRecord[];
 }
 
+import { getPrismAuthHeaders } from "../context/AuthContext";
+
+function mergeAuthHeaders(headers?: HeadersInit): Headers {
+  const merged = new Headers(headers);
+  const authHeaders = getPrismAuthHeaders();
+  for (const [k, v] of Object.entries(authHeaders)) {
+    if (!merged.has(k)) merged.set(k, v);
+  }
+  return merged;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await fetch(url, {
+    ...init,
+    headers: mergeAuthHeaders(init?.headers),
+  });
   const text = await res.text();
   let data: unknown = null;
   if (text) {
@@ -1119,7 +1133,9 @@ export async function fetchReplayDebriefMarkdown(
   focusSide?: "us" | "opponent",
 ): Promise<string> {
   const q = buildQuery({ focusTeam, focusSide, format: "markdown" });
-  const res = await fetch(`/api/analytics/debrief/${encodeURIComponent(id)}${q}`);
+  const res = await fetch(`/api/analytics/debrief/${encodeURIComponent(id)}${q}`, {
+    headers: mergeAuthHeaders(),
+  });
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
@@ -1565,7 +1581,7 @@ export async function downloadDebriefPdf(
   const endpoint = fmt === "png" ? "/api/analytics/debrief/png" : "/api/analytics/debrief/pdf";
   const res = await fetch(endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: mergeAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ ...body, format: fmt }),
   });
   if (!res.ok) {
@@ -1633,7 +1649,7 @@ export async function downloadDebriefPngChunks(
 ): Promise<DebriefPngChunksResponse> {
   const res = await fetch("/api/analytics/debrief/png-chunks", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: mergeAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(body),
   });
   if (!res.ok) {

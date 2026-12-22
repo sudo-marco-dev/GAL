@@ -14,7 +14,8 @@
     "test": "node ./node_modules/vitest/vitest.mjs run",
     "typecheck": "node ./node_modules/typescript/bin/tsc -b",
     "build": "node ./node_modules/typescript/bin/tsc -b && node -e \"import('node:fs').then(async fs=>{if(fs.existsSync('packages')||fs.existsSync('apps')){const cp=await import('node:child_process');const r=cp.spawnSync('npm',['run','build','--workspaces','--if-present'],{stdio:'inherit',shell:process.platform==='win32'});process.exit(r.status??1);}})\"",
-    "dev": "node tools/dev.mjs"
+    "dev": "node tools/dev.mjs",
+    "cloud:migrate": "node tools/cloud/migrate-sqlite-to-supabase.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

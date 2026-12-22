@@ -41,6 +41,7 @@ export interface PlayerDeviceProfile {
   deviceModel?: string;
   osVersion?: string;
   gpu?: string;
+  ispCarrier?: string;
   networkType?: string;
   accountBind: PlayerBindType;
   avatarId?: number;
@@ -51,6 +52,8 @@ export interface PlayerDeviceProfile {
   };
   regionPings?: Array<{ regionId: number; pingMs: number }>;
   minPingMs?: number;
+  avgPingMs?: number;
+  maxPingMs?: number;
 }
 
 export interface PlayerMovementSummary {

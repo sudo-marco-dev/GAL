@@ -1,8 +1,8 @@
-# GAL — CODM Replay Analytics & 2D Scrim Lab
+# PRISM — Packet Replay Intel & Scrim Metrics
 
-Open-source tactical replay viewer, binary `.bin` telemetry parser, and scrim analytics platform for **Call of Duty: Mobile** (**Garena** & **Global**), supporting **Hardpoint**, **Search & Destroy**, and **Control**.
+Multi-team competitive tactical replay viewer, binary `.bin` telemetry parser, and scrim analytics platform for **Call of Duty: Mobile** (**Garena** & **Global**), supporting **Hardpoint**, **Search & Destroy**, and **Control**.
 
-Instead of brittle screen scraping or OCR, GAL parses native CODM `.bin` match replay files directly from your device to reconstruct player movement, weapon hits, utility trajectories, zone captures, spawns, and match ratings locally on your machine (backed by SQLite).
+Instead of brittle screen scraping or OCR, **PRISM** parses native CODM `.bin` match replay files once on import, indexes normalized player/event analytics in **Supabase Postgres** under strict team-scoped **Row-Level Security**, and stores compact `.crep` motion streams in **Supabase Storage** for instant 2D replay playback.
 
 ---
 

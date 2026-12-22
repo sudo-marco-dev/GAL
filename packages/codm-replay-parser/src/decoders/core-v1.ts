@@ -642,6 +642,7 @@ export function decodeCoreV1(
       const level = getProtoNumber(prof, 5, 0) || undefined;
       const mpRankPoints = getProtoNumber(prof, 11, 0) || undefined;
       const brRankPoints = getProtoNumber(prof, 12, 0) || undefined;
+      const ispCarrier = getProtoString(prof, 35, "").trim() || undefined;
       const networkType = getProtoString(prof, 36, "").trim() || undefined;
       const osVersion = getProtoString(prof, 121, "").trim() || undefined;
       const deviceModel = getProtoString(prof, 122, "").trim() || undefined;
@@ -656,6 +657,7 @@ export function decodeCoreV1(
         ...(deviceModel ? { deviceModel } : {}),
         ...(osVersion ? { osVersion } : {}),
         ...(gpu ? { gpu } : {}),
+        ...(ispCarrier ? { ispCarrier } : {}),
         ...(networkType ? { networkType } : {}),
         ...(avatarId !== undefined ? { avatarId } : {}),
         ...(frameId !== undefined ? { frameId } : {}),
@@ -2959,6 +2961,17 @@ export function decodeCoreV1(
     const ptPing = rawPingByEid.get(p.entityId);
     if (ptPing && ptPing.length > 0) {
       pingTracks[p.id] = ptPing;
+      let pingSum = 0;
+      let pingMax = 0;
+      for (const [, pingMs] of ptPing) {
+        pingSum += pingMs;
+        if (pingMs > pingMax) pingMax = pingMs;
+      }
+      const avgPingMs = Math.round(pingSum / ptPing.length);
+      const maxPingMs = Math.round(pingMax);
+      p.profile = p.profile
+        ? { ...p.profile, avgPingMs, maxPingMs }
+        : { accountBind: "none", avgPingMs, maxPingMs };
     }
     const cat = rawCombatActionByEid.get(p.entityId);
     if (cat && cat.length > 0) {

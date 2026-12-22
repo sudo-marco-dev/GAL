@@ -55,7 +55,7 @@ export function buildPdfDocumentTitle(opts: {
   team?: string;
   opp?: string;
 }): string {
-  const raw = `${opts.team ?? "Team"}-vs-${opts.opp ?? "Opp"}-${opts.label ?? opts.kind}-${opts.preset === "one_page" ? "1Page" : "Full"}-Debrief`;
+  const raw = `PRISM-${opts.team ?? "Team"}-vs-${opts.opp ?? "Opp"}-${opts.label ?? opts.kind}-${opts.preset === "one_page" ? "1Page" : "Full"}-Debrief`;
   return raw.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
 }
 
@@ -144,7 +144,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
         <div className="flex items-center justify-between border-b-2 border-slate-900 pb-1.5">
           <div>
             <div className="text-[8px] font-bold uppercase tracking-wider text-teal-700">
-              CODM TACTICAL · 1-PAGE EXECUTIVE SCRIM SHEET ({focusLabel} VS {oppLabel})
+              PRISM · 1-PAGE EXECUTIVE SCRIM SHEET ({focusLabel} VS {oppLabel})
             </div>
             <h1 className="text-[14px] font-extrabold text-slate-950 leading-snug">{titleText}</h1>
             <div className="text-[9px] text-slate-600">{subtitleText}</div>
@@ -360,7 +360,7 @@ export const DebriefPrintReport: React.FC<DebriefPrintReportProps> = ({
         <div className="flex items-start justify-between border-b-2 border-slate-900 pb-1.5">
           <div>
             <div className="text-[8px] font-bold uppercase tracking-wider text-teal-700">
-              CODM TACTICAL · COMPREHENSIVE SCRIM &amp; MATCH DEBRIEF ({focusLabel} VS {oppLabel})
+              PRISM · COMPREHENSIVE SCRIM &amp; MATCH DEBRIEF ({focusLabel} VS {oppLabel})
             </div>
             <h1 className="text-[15px] font-extrabold text-slate-950">{titleText}</h1>
             <div className="text-[9px] text-slate-600">{subtitleText}</div>

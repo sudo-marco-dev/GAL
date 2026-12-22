@@ -4,10 +4,15 @@ import {
   BarChart3,
   Crosshair,
   FolderKanban,
+  Loader2,
+  LogOut,
   Map as MapIcon,
   Menu,
   Play,
+  Settings2,
+  Shield,
   Target,
+  Users,
   X,
 } from "lucide-react";
 import {
@@ -16,16 +21,31 @@ import {
   useGlobalLoadingActive,
   useGlobalLoadingIndicator,
 } from "./components/LoadingUI";
+import { useAuth } from "./context/AuthContext";
 import { fetchReplays } from "./lib/api";
+import { fetchCloudReplays } from "./lib/cloudApi";
+import { AuthGatePage, PrismLogoMark } from "./pages/AuthGatePage";
 import { DebriefPage } from "./pages/DebriefPage";
 import { DevelopmentPage } from "./pages/DevelopmentPage";
+import { JoinTeamPage } from "./pages/JoinTeamPage";
 import { LibraryPage } from "./pages/LibraryPage";
+import { PlatformAdminPage } from "./pages/PlatformAdminPage";
 import { PlaybookPage } from "./pages/PlaybookPage";
 import { PointDrawerStudio } from "./components/PointDrawerStudio";
 import { ReplayPage } from "./pages/ReplayPage";
 import { StatsPage } from "./pages/StatsPage";
+import { TeamAdminPage } from "./pages/TeamAdminPage";
 
-export type AppView = "library" | "replay" | "debrief" | "stats" | "playbook" | "point-studio" | "development";
+export type AppView =
+  | "library"
+  | "replay"
+  | "debrief"
+  | "stats"
+  | "playbook"
+  | "team"
+  | "point-studio"
+  | "admin"
+  | "development";
 
 interface RouteState {
   view: AppView;
@@ -62,8 +82,14 @@ function parseLocation(): RouteState {
   if (pathname.startsWith("/playbook")) {
     return { view: "playbook", replayId: null, timeMs: 0 };
   }
+  if (pathname.startsWith("/team")) {
+    return { view: "team", replayId: null, timeMs: 0 };
+  }
   if (pathname.startsWith("/point-studio")) {
     return { view: "point-studio", replayId: null, timeMs: 0 };
+  }
+  if (pathname.startsWith("/admin")) {
+    return { view: "admin", replayId: null, timeMs: 0 };
   }
   if (pathname.startsWith("/development")) {
     return { view: "development", replayId: null, timeMs: 0 };
@@ -72,6 +98,8 @@ function parseLocation(): RouteState {
 }
 
 const AppShell: React.FC = () => {
+  const { authEnabled, profile, teams, activeTeam, setActiveTeam, signOut } = useAuth();
+  const isDeveloper = !authEnabled || Boolean(profile?.isPlatformAdmin);
   const [route, setRoute] = useState<RouteState>(() => parseLocation());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [navigatingReplay, setNavigatingReplay] = useState(false);
@@ -111,7 +139,11 @@ const AppShell: React.FC = () => {
         return;
       }
       setNavigatingReplay(true);
-      fetchReplays({ includeTraining: true })
+      const listPromise =
+        authEnabled && activeTeam
+          ? fetchCloudReplays().catch(() => fetchReplays({ includeTraining: true }))
+          : fetchReplays({ includeTraining: true });
+      listPromise
         .then((res) => {
           const best = res.replays.find((r) => r.mode !== "training") ?? res.replays[0];
           if (best) {
@@ -133,26 +165,28 @@ const AppShell: React.FC = () => {
       debrief: "/debrief",
       stats: "/stats",
       playbook: "/playbook",
+      team: "/team",
       "point-studio": "/point-studio",
+      admin: "/admin",
       development: "/development",
     };
     if (typeof window !== "undefined") {
       window.history.pushState({}, "", urlMap[view]);
     }
     setRoute((prev) => ({ ...prev, view, timeMs: 0 }));
-  }, [route.replayId]);
+  }, [route.replayId, authEnabled, activeTeam]);
 
   const navItems: Array<{
     group: string;
     items: Array<{ id: AppView; label: string; Icon: React.ComponentType<{ className?: string }> }>;
   }> = [
     {
-      group: "My Game",
+      group: "Team Hub",
       items: [
         { id: "library", label: "Matches", Icon: FolderKanban },
         { id: "replay", label: "2D Replay", Icon: Play },
         { id: "debrief", label: "Debrief", Icon: Award },
-        { id: "stats", label: "My Stats", Icon: BarChart3 },
+        { id: "stats", label: "Team & Player Stats", Icon: BarChart3 },
         { id: "development", label: "Objectives & Mental", Icon: Target },
       ],
     },
@@ -160,12 +194,31 @@ const AppShell: React.FC = () => {
       group: "Prep",
       items: [
         { id: "playbook", label: "Playbook & Callouts", Icon: MapIcon },
-        { id: "point-studio", label: "Point & Site Studio", Icon: Crosshair },
+        { id: "team", label: "Team & Invites", Icon: Users },
       ],
     },
+    ...(isDeveloper
+      ? [
+          {
+            group: "Developer",
+            items: [
+              { id: "point-studio" as AppView, label: "Point & Site Studio", Icon: Crosshair },
+              { id: "admin" as AppView, label: "Platform Admin", Icon: Settings2 },
+            ],
+          },
+        ]
+      : []),
   ];
 
-  const isStudio = route.view === "point-studio";
+  const isStudio = isDeveloper && route.view === "point-studio";
+
+  const roleLabel = profile?.isPlatformAdmin
+    ? "Developer"
+    : activeTeam?.role === "captain"
+      ? "Captain"
+      : activeTeam?.role === "coach"
+        ? "Coach"
+        : "Player";
 
   return (
     <div
@@ -181,16 +234,16 @@ const AppShell: React.FC = () => {
       >
         <div className="p-4 space-y-6">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-md border border-teal-500/40 bg-teal-500/15 flex items-center justify-center shrink-0">
-                <Crosshair className="w-4 h-4 text-teal-400" />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-7 h-7 rounded-md border border-teal-500/40 bg-teal-500/15 flex items-center justify-center shrink-0 text-teal-400">
+                <PrismLogoMark className="w-4 h-4" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="text-sm font-semibold tracking-tight text-slate-100 leading-none">
-                  CODM Tactical
+                  PRISM
                 </div>
-                <div className="text-[11px] text-slate-400 mt-1 leading-none">
-                  Garena Scrim Lab
+                <div className="text-[10px] text-slate-400 mt-1 leading-tight truncate">
+                  Packet Replay Intel &amp; Scrim Metrics
                 </div>
               </div>
             </div>
@@ -202,6 +255,38 @@ const AppShell: React.FC = () => {
               <X className="w-4 h-4" />
             </button>
           </div>
+
+          {authEnabled && activeTeam && (
+            <div className="rounded-md border border-white/10 bg-[#0b0d11] p-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-medium text-slate-500">Team Workspace</span>
+                <span className="inline-flex items-center gap-1 rounded bg-teal-500/15 border border-teal-500/30 px-1.5 py-0.5 text-[10px] font-medium text-teal-300">
+                  {profile?.isPlatformAdmin && <Shield className="w-2.5 h-2.5" />}
+                  {roleLabel}
+                </span>
+              </div>
+              {teams.length > 1 ? (
+                <select
+                  aria-label="Switch team workspace"
+                  value={activeTeam.teamId}
+                  onChange={(e) => setActiveTeam(e.target.value)}
+                  className="w-full h-7 rounded border border-white/10 bg-[#12161d] px-2 text-xs text-slate-100 focus:outline-none focus:border-teal-500/60"
+                >
+                  {teams.map((t) => (
+                    <option key={t.teamId} value={t.teamId}>
+                      {t.clanTag ? `[${t.clanTag}] ` : ""}
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="text-xs font-medium text-slate-200 truncate">
+                  {activeTeam.clanTag ? `[${activeTeam.clanTag}] ` : ""}
+                  {activeTeam.name}
+                </div>
+              )}
+            </div>
+          )}
 
           <nav className="space-y-5">
             {navItems.map((sec) => (
@@ -230,9 +315,28 @@ const AppShell: React.FC = () => {
           </nav>
         </div>
 
-        <div className="p-4 border-t border-white/10 text-[11px] text-slate-400 space-y-1">
-          <div className="font-medium text-slate-300">Local-First Mode</div>
-          <div className="text-slate-500">100% offline .bin decoder</div>
+        <div className="p-4 border-t border-white/10 text-[11px] text-slate-400">
+          {authEnabled && profile ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-medium text-slate-200 truncate">{profile.displayName}</div>
+                <div className="text-slate-500 truncate">{profile.email ?? "Authenticated"}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                title="Sign out"
+                className="shrink-0 p-1.5 rounded-md border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-1">
+              <div className="font-medium text-slate-300">Local-First Mode</div>
+              <div className="text-slate-500">100% offline .bin decoder</div>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -246,10 +350,11 @@ const AppShell: React.FC = () => {
             <Menu className="w-4 h-4" />
             Menu
           </button>
-          <span className="text-xs font-semibold text-slate-100">CODM Tactical</span>
+          <span className="text-xs font-semibold tracking-tight text-slate-100">PRISM</span>
         </header>
 
         <main
+          key={activeTeam?.teamId ?? "local"}
           className={
             isStudio
               ? "flex-1 min-h-0 w-full max-w-[1720px] mx-auto px-3 lg:px-4 py-2.5 flex flex-col overflow-hidden"
@@ -286,7 +391,23 @@ const AppShell: React.FC = () => {
           )}
           {route.view === "stats" && <StatsPage />}
           {route.view === "playbook" && <PlaybookPage />}
-          {route.view === "point-studio" && <PointDrawerStudio />}
+          {route.view === "team" && <TeamAdminPage />}
+          {route.view === "admin" &&
+            (isDeveloper ? (
+              <PlatformAdminPage onOpenPointStudio={() => navigate("point-studio")} />
+            ) : (
+              <div className="rounded-lg border border-white/10 bg-[#12161d] p-6 text-xs text-slate-300">
+                Platform Admin is restricted to PRISM Developers.
+              </div>
+            ))}
+          {route.view === "point-studio" &&
+            (isDeveloper ? (
+              <PointDrawerStudio />
+            ) : (
+              <div className="rounded-lg border border-white/10 bg-[#12161d] p-6 text-xs text-slate-300">
+                Point &amp; Site Studio is restricted to PRISM Platform Administrators.
+              </div>
+            ))}
           {route.view === "development" && <DevelopmentPage />}
         </main>
       </div>
@@ -294,10 +415,30 @@ const AppShell: React.FC = () => {
   );
 };
 
-export const App: React.FC = () => (
-  <GlobalLoadingProvider>
-    <AppShell />
-  </GlobalLoadingProvider>
-);
+export const App: React.FC = () => {
+  const { authEnabled, loading, session, teams } = useAuth();
+
+  if (authEnabled && loading) {
+    return (
+      <div className="min-h-screen bg-[#0b0d11] text-slate-100 flex flex-col items-center justify-center gap-3">
+        <Loader2 className="w-6 h-6 text-teal-400 animate-spin" />
+        <div className="text-sm font-semibold tracking-tight">PRISM</div>
+        <div className="text-xs text-slate-400">Loading workspace &amp; session...</div>
+      </div>
+    );
+  }
+  if (authEnabled && !session) {
+    return <AuthGatePage />;
+  }
+  if (authEnabled && teams.length === 0) {
+    return <JoinTeamPage />;
+  }
+
+  return (
+    <GlobalLoadingProvider>
+      <AppShell />
+    </GlobalLoadingProvider>
+  );
+};
 
 export default App;
