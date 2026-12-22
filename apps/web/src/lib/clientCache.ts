@@ -146,11 +146,28 @@ export async function setCachedReplayBundle<TDetail, TAnalytics, TDebrief, TUtil
   });
 }
 
+export function invalidateMapDetailCache(mapId?: number | string): void {
+  if (mapId !== undefined && mapId !== null) {
+    l1Cache.delete(`map-detail:${String(mapId)}`);
+    return;
+  }
+  for (const key of Array.from(l1Cache.keys())) {
+    if (key.startsWith("map-detail:")) {
+      l1Cache.delete(key);
+    }
+  }
+}
+
 export function invalidateClientCache(scope: "replays" | "analytics" | "all" = "all"): void {
   for (const key of Array.from(l1Cache.keys())) {
     if (
       scope === "all" ||
-      (scope === "replays" && (key.startsWith("replays:") || key.startsWith("replay-bundle:") || key.startsWith("scrims:") || key.startsWith("teams"))) ||
+      (scope === "replays" &&
+        (key.startsWith("replays:") ||
+          key.startsWith("replay-bundle:") ||
+          key.startsWith("map-detail:") ||
+          key.startsWith("scrims:") ||
+          key.startsWith("teams"))) ||
       (scope === "analytics" && (key.startsWith("overview:") || key.startsWith("utility:") || key.startsWith("spawns:") || key.startsWith("scouting:") || key.startsWith("heatmap:")))
     ) {
       l1Cache.delete(key);

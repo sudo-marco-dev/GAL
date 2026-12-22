@@ -70,8 +70,10 @@ import type { BroadcastPlayerSnapshot } from "../lib/broadcastHud";
 import { SelectedPlayerCard } from "./broadcast/SelectedPlayerCard";
 import {
   buildChamferedZonePolygon,
+  canonicalHillZoneId,
   extractZonePolygonFromImage,
   pointInZoneShape,
+  resolveHillZoneOverride,
   type ZonePoint2D,
 } from "../lib/zoneShapes";
 import { MapAlignOverlay } from "./MapAlignOverlay";
@@ -367,12 +369,23 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   const [alignOpen, setAlignOpen] = useState(false);
   const [editZonesMode, setEditZonesMode] = useState(false);
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
-  const [zoneOverrides, setZoneOverrides] = useState<ZoneOverride[]>(
-    () => calibration?.transform?.zoneOverrides ?? [],
-  );
+  const [editedZoneOverrides, setEditedZoneOverrides] = useState<ZoneOverride[] | null>(null);
   useEffect(() => {
-    setZoneOverrides(calibration?.transform?.zoneOverrides ?? []);
+    setEditedZoneOverrides(null);
   }, [calibration?.transform?.zoneOverrides]);
+  const zoneOverrides = useMemo<ZoneOverride[]>(
+    () => editedZoneOverrides ?? calibration?.transform?.zoneOverrides ?? [],
+    [editedZoneOverrides, calibration?.transform?.zoneOverrides],
+  );
+  const setZoneOverrides = useCallback(
+    (updater: ZoneOverride[] | ((prev: ZoneOverride[]) => ZoneOverride[])) => {
+      setEditedZoneOverrides((prev) => {
+        const base = prev ?? calibration?.transform?.zoneOverrides ?? [];
+        return typeof updater === "function" ? updater(base) : updater;
+      });
+    },
+    [calibration?.transform?.zoneOverrides],
+  );
   const [alignOpacity, setAlignOpacity] = useState<number>(
     calibration?.transform?.opacity ?? 0.92,
   );
@@ -734,10 +747,9 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
 
   // Merged Hardpoint hills with curated geometry, reactive wall-hugging polygons, or user overrides
   const effectiveHills = useMemo(() => {
-    const ovMap = new Map(zoneOverrides.map((z) => [z.id, z]));
     const curatedByLabel = new Map(activeVectorMeta.objectives.map((o) => [o.label, o]));
     return (replay.hills ?? []).map((h) => {
-      const ov = ovMap.get(`hp-${h.index}`) ?? ovMap.get(h.label);
+      const ov = resolveHillZoneOverride(h, zoneOverrides);
       const curated = curatedByLabel.get(h.label);
       const extractedPoly = extractedHillPolygons.get(h.label);
       if (ov) {
@@ -1274,7 +1286,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           const pt = toCanvas(hill.x, hill.z);
           const isCurrent = activeHillIdx === hill.index;
           const isNextPreview = !isCurrent && previewNextIdx === hill.index;
-          const isSelectedForEdit = editZonesMode && selectedZoneId === `hp-${hill.index}`;
+          const isSelectedForEdit = editZonesMode && selectedZoneId === canonicalHillZoneId(hill);
 
           if (isCurrent) activeHillObj = hill;
           if (isCurrent && hudState.isRotating) rotTargetHill = hill;
@@ -2497,7 +2509,8 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     [activeMatrix, getViewportTransform, annotations, onDeleteAnnotation],
   );
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+  const handleWheelRef = useRef<(e: WheelEvent) => void>(() => {});
+  handleWheelRef.current = (e: WheelEvent) => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.12 : 0.89;
     if (alignOpen && e.shiftKey) {
@@ -2526,6 +2539,14 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     });
   };
 
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheelNative = (e: WheelEvent) => handleWheelRef.current(e);
+    canvas.addEventListener("wheel", onWheelNative, { passive: false });
+    return () => canvas.removeEventListener("wheel", onWheelNative);
+  }, []);
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const pt = clientToLogical(e.clientX, e.clientY);
@@ -2547,7 +2568,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
         }
       }
       if (hitZone) {
-        const zid = `hp-${hitZone.index}`;
+        const zid = canonicalHillZoneId(hitZone);
         setSelectedZoneId(zid);
         interactionRef.current = { kind: "zone_drag", zoneId: zid, zoneLabel: hitZone.label };
         return;
@@ -2585,7 +2606,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     if (inter.kind === "zone_drag") {
       const worldPt = logicalToWorld(pt.x, pt.y);
       setZoneOverrides((prev) => {
-        const baseHill = effectiveHills.find((h) => `hp-${h.index}` === inter.zoneId);
+        const baseHill = effectiveHills.find((h) => canonicalHillZoneId(h) === inter.zoneId);
         const nextEntry: ZoneOverride = {
           id: inter.zoneId,
           label: inter.zoneLabel,
@@ -2594,7 +2615,12 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           widthM: baseHill?.widthM ?? 10.5,
           depthM: baseHill?.depthM ?? 10.5,
         };
-        return [...prev.filter((z) => z.id !== inter.zoneId), nextEntry];
+        return [
+          ...prev.filter(
+            (z) => z.id !== inter.zoneId && z.label.trim().toUpperCase() !== inter.zoneLabel.trim().toUpperCase(),
+          ),
+          nextEntry,
+        ];
       });
       return;
     }
@@ -2919,7 +2945,6 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       >
         <canvas
           ref={canvasRef}
-          onWheel={handleWheel}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -3455,7 +3480,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           flipReplayY={flipReplayY}
           editZonesMode={editZonesMode}
           selectedZoneLabel={
-            effectiveHills.find((h) => `hp-${h.index}` === selectedZoneId)?.label ?? null
+            effectiveHills.find((h) => canonicalHillZoneId(h) === selectedZoneId)?.label ?? null
           }
           saving={savingAlign}
           onSelectPreset={(slug) => {
@@ -3505,12 +3530,14 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           onResizeSelectedZone={(deltaM) => {
             if (!selectedZoneId) return;
             setZoneOverrides((prev) => {
-              const hill = effectiveHills.find((h) => `hp-${h.index}` === selectedZoneId);
+              const hill = effectiveHills.find((h) => canonicalHillZoneId(h) === selectedZoneId);
               if (!hill) return prev;
               const nextW = Math.max(4, Math.min(30, (hill.widthM ?? 10.5) + deltaM));
               const nextD = Math.max(4, Math.min(30, (hill.depthM ?? 10.5) + deltaM));
               return [
-                ...prev.filter((z) => z.id !== selectedZoneId),
+                ...prev.filter(
+                  (z) => z.id !== selectedZoneId && z.label.trim().toUpperCase() !== hill.label.trim().toUpperCase(),
+                ),
                 {
                   id: selectedZoneId,
                   label: hill.label,
@@ -3526,7 +3553,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           onContrastChange={setAlignContrast}
           onReset={() => {
             setCustomMatrixOverride(null);
-            setZoneOverrides([]);
+            setEditedZoneOverrides(null);
             setEditZonesMode(false);
             setAlignOpacity(0.92);
             setAlignContrast(1.08);

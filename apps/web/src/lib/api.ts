@@ -230,6 +230,14 @@ export interface MapGuideCloud {
   plants: Array<{ site: string; x: number; z: number }>;
   spawns: Array<{ team: string; x: number; z: number }>;
   anchors?: MapGuideAnchor[];
+  steppingSamples?: Record<
+    string,
+    {
+      center?: [number, number];
+      inSolo: Array<[number, number]>;
+      outEmpty: Array<[number, number]>;
+    }
+  >;
 }
 
 export interface MapCalibrationRecord {
@@ -916,8 +924,14 @@ export async function saveMapPointGeometry(
     smoothWarpAnchors?: SmoothWarpAnchor[];
     useLocalWarp?: boolean;
     applyToReplays?: boolean;
+    syncCatalog?: boolean;
   },
-): Promise<{ record: MapPointGeometryRecord; updatedCalibrations?: number }> {
+): Promise<{
+  record: MapPointGeometryRecord;
+  updatedCalibrations?: number;
+  clearedAnalyticsCache?: number;
+  catalogSynced?: boolean;
+}> {
   return requestJson(`/api/maps/${encodeURIComponent(slug)}/point-geometry`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -929,6 +943,7 @@ export async function saveMapPointGeometry(
       smoothWarpAnchors: opts?.smoothWarpAnchors ?? undefined,
       useLocalWarp: opts?.useLocalWarp ?? undefined,
       applyToReplays: opts?.applyToReplays ?? undefined,
+      syncCatalog: opts?.syncCatalog ?? undefined,
     }),
   });
 }
@@ -953,6 +968,16 @@ export async function fetchMapGuideCloud(
     `/api/maps/${encodeURIComponent(slug)}/guide-cloud`,
     opts?.signal ? { signal: opts.signal } : undefined,
   );
+}
+
+export async function rebuildMapGuideClouds(): Promise<{
+  ok: boolean;
+  mapsUpdated: number;
+  durationMs: number;
+  skipped?: boolean;
+  error?: string;
+}> {
+  return requestJson("/api/maps/rebuild-clouds", { method: "POST" });
 }
 
 export function getV1ZipExportUrl(): string {

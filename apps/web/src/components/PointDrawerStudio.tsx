@@ -4,6 +4,7 @@ import {
   computeAffineFromTwoPoints,
   fitAffineFromLandmarks,
   inverseAffine,
+  inverseSmoothWarp,
   projectWithSmoothWarp,
   type AffineMatrix,
   type LandmarkCorrespondence,
@@ -21,15 +22,19 @@ import {
   Circle,
   Crosshair,
   Download,
+  FileCode,
   FlipHorizontal2,
   FlipVertical2,
   Hexagon,
+  Image as ImageIcon,
+  Lock,
   MapPin,
   Minus,
   MousePointer2,
   Move,
   Plus,
   Redo2,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Save,
@@ -37,12 +42,28 @@ import {
   Square,
   Trash2,
   Undo2,
+  Unlock,
 } from "lucide-react";
+import {
+  buildPointStudioSvg,
+  encodeImageToDataUrl,
+  renderPointStudioPngBlob,
+} from "../lib/studioExport";
+import {
+  collectUnifiedLandmarks,
+  evaluateSteppingAccuracy,
+} from "../lib/studioAlignment";
+import {
+  fetchVodCalibrationProof,
+  type VodCalibrationProof,
+} from "../lib/calibrationProof";
+import { invalidateMapDetailCache } from "../lib/clientCache";
 import {
   fetchMapDetail,
   fetchMapGuideCloud,
   fetchMapPointGeometry,
   fetchPointGeometries,
+  rebuildMapGuideClouds,
   saveMapPointGeometry,
   type MapGuideAnchor,
   type MapGuideCloud,
@@ -136,11 +157,15 @@ function mirrorFlipMatrix(m: AffineMatrix, mirrorX: boolean, flipY: boolean, piv
 function syncShapeWorldFromPixels(
   shape: PointGeometryShape,
   matrix: AffineMatrix,
+  warpAnchors?: readonly SmoothWarpAnchor[],
 ): PointGeometryShape {
   const pxPoly = shape.pixelPolygon;
   if (!pxPoly || pxPoly.length < 3) return shape;
   const worldPoly = pxPoly.map((p) => {
-    const w = inverseAffine(matrix, p.x, p.y);
+    const w =
+      warpAnchors && warpAnchors.length > 0
+        ? inverseSmoothWarp(matrix, warpAnchors, p.x, p.y)
+        : inverseAffine(matrix, p.x, p.y);
     return { x: round2(w.x), z: round2(w.z) };
   });
   return {
@@ -231,7 +256,16 @@ export const PointDrawerStudio: React.FC = () => {
   const [tool, setTool] = useState<DrawTool>("pin_align");
   const [autoAdvancePins, setAutoAdvancePins] = useState<boolean>(true);
   const [showBinGuide, setShowBinGuide] = useState<boolean>(true);
+  const [showSteppingDots, setShowSteppingDots] = useState<boolean>(false);
+  const [vodProof, setVodProof] = useState<VodCalibrationProof | null>(null);
+  const [showVodProof, setShowVodProof] = useState<boolean>(false);
+  const [vodProofOpacity, setVodProofOpacity] = useState<number>(0.45);
+  const [vodProofImg, setVodProofImg] = useState<HTMLImageElement | null>(null);
+  const [autoFitUnified, setAutoFitUnified] = useState<boolean>(true);
+  const [syncCatalog, setSyncCatalog] = useState<boolean>(false);
+  const [rebuildingClouds, setRebuildingClouds] = useState<boolean>(false);
   const [useLocalWarp, setUseLocalWarp] = useState<boolean>(true);
+  const [pinToScreen, setPinToScreen] = useState<boolean>(true);
   const [bgStyle, setBgStyle] = useState<"tactical" | "v1">("tactical");
 
   // Dual View / Map Canvas controls
@@ -266,6 +300,7 @@ export const PointDrawerStudio: React.FC = () => {
     panY: 0,
   });
 
+  const studioRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<
@@ -338,33 +373,19 @@ export const PointDrawerStudio: React.FC = () => {
     [sortedAnchors],
   );
 
-  // Real-time reactive fit from any 1, 2, or 3+ pins!
-  const applyDynamicPinFit = useCallback(
-    (nextPins: PointPinRecord[], baseFallback?: AffineMatrix) => {
-      const anchors = guideCloud?.anchors ?? [];
-      if (!anchors.length || nextPins.length === 0) {
+  // Real-time reactive fit from unified pins + drawn polygons (1, 2, or 3+ landmarks)
+  const applyDynamicFitFromPairs = useCallback(
+    (pairs: LandmarkCorrespondence[], baseFallback?: AffineMatrix) => {
+      if (pairs.length === 0) {
         setPreviewMatrix(savedMatrix);
         setPreviewWarpAnchors([]);
         setFitSummary(null);
         return;
       }
-      const ancByLbl = new Map(anchors.map((a) => [a.label.toLowerCase(), a]));
-      const pairs: LandmarkCorrespondence[] = [];
-      for (const pin of nextPins) {
-        const anc = ancByLbl.get(pin.label.toLowerCase());
-        if (!anc) continue;
-        pairs.push({
-          label: pin.label,
-          world: { x: anc.x, z: anc.z },
-          pixel: pin.pixel,
-        });
-      }
-      if (pairs.length === 0) return;
 
       const refMat = baseFallback ?? savedMatrix ?? catalogTacticalMatrix;
 
       if (pairs.length === 2) {
-        // Test BOTH non-mirrored & mirrored 2-point similarity against Gamecoach floor silhouette
         const simTrue = computeAffineFromTwoPoints(
           pairs[0].world,
           pairs[1].world,
@@ -394,7 +415,7 @@ export const PointDrawerStudio: React.FC = () => {
         setBinMirrorY(false);
         setPreviewMatrix(chosen);
         setPreviewWarpAnchors([]);
-        setFitSummary("Live 2-Pin Similarity (auto scale + rotation + flip check · click 3rd pin for full skew/flip lock)");
+        setFitSummary("Live 2-Landmark Similarity (add 3rd landmark for 6-DOF affine + warp)");
         return;
       }
 
@@ -405,13 +426,23 @@ export const PointDrawerStudio: React.FC = () => {
       setPreviewWarpAnchors(fit.warpAnchors);
       const label =
         fit.method === "least_squares_affine"
-          ? `Live ${pairs.length}-Pin 6-DOF Affine (auto flip/scale/skew, err ${fit.meanErrorPx}px${
+          ? `Live ${pairs.length}-Landmark 6-DOF Affine (err ${fit.meanErrorPx}px${
               useLocalWarp && fit.warpAnchors.length >= 2 ? " → ~0px w/ Warp" : ""
             })`
-          : `Live 1-Pin Anchor (${pairs[0].label} locked · click 2nd pin to scale & rotate)`;
+          : `Live 1-Landmark Anchor (${pairs[0].label} locked · add 2nd landmark to scale & rotate)`;
       setFitSummary(label);
     },
     [guideCloud, savedMatrix, catalogTacticalMatrix, useLocalWarp],
+  );
+
+  const applyDynamicPinFit = useCallback(
+    (nextPins: PointPinRecord[], baseFallback?: AffineMatrix) => {
+      const anchors = guideCloud?.anchors ?? [];
+      if (!anchors.length) return;
+      const unified = collectUnifiedLandmarks(shapesRef.current, nextPins, anchors);
+      applyDynamicFitFromPairs(unified, baseFallback);
+    },
+    [guideCloud, applyDynamicFitFromPairs],
   );
 
   const commitShapes = useCallback((updater: (prev: PointGeometryShape[]) => PointGeometryShape[]) => {
@@ -480,9 +511,22 @@ export const PointDrawerStudio: React.FC = () => {
       fetchMapPointGeometry(activeMap.slug, { signal: ac.signal }).catch(() => null),
       fetchMapDetail(activeMap.mapId, { signal: ac.signal }).catch(() => null),
       fetchMapGuideCloud(activeMap.slug, { signal: ac.signal }).catch(() => null),
-    ]).then(([ptRes, mapDet, cloud]) => {
+      fetchVodCalibrationProof(String(activeMap.mapId)).catch(() => null),
+    ]).then(([ptRes, mapDet, cloud, proof]) => {
       if (ac.signal.aborted) return;
       setGuideCloud(cloud);
+      setVodProof(proof);
+      setShowVodProof(false);
+      if (proof?.minimapPng) {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+          if (!ac.signal.aborted) setVodProofImg(img);
+        };
+        img.src = proof.minimapPng;
+      } else {
+        setVodProofImg(null);
+      }
 
       const cal = mapDet?.calibration;
       const dbMat = cal?.mode === "tactical" && !cal.transform?.mirrorReplayX ? cal.worldToPixel : null;
@@ -677,44 +721,70 @@ export const PointDrawerStudio: React.FC = () => {
     );
   }, [materializeSnappedBinPolygons, commitShapes]);
 
-  const matchedShapePairs = useMemo<LandmarkCorrespondence[]>(() => {
-    const anchors = guideCloud?.anchors ?? [];
-    if (!anchors.length || !shapes.length) return [];
-    const anchorByLabel = new Map<string, (typeof anchors)[number]>();
-    for (const a of anchors) {
-      anchorByLabel.set(a.label.toLowerCase(), a);
+  const unifiedLandmarks = useMemo<LandmarkCorrespondence[]>(
+    () => collectUnifiedLandmarks(shapes, pins, guideCloud?.anchors ?? []),
+    [shapes, pins, guideCloud],
+  );
+
+  const matchedShapePairs = unifiedLandmarks;
+
+  const proofReport = useMemo(
+    () =>
+      evaluateSteppingAccuracy({
+        matrix: effectiveBinMatrix,
+        warpAnchors: activeWarpAnchors,
+        landmarks: unifiedLandmarks,
+        shapes,
+        steppingSamples: guideCloud?.steppingSamples,
+        walkablePts: guideCloud?.pts,
+        floorMask: floorMaskRef.current,
+        maskSize: 250,
+      }),
+    [effectiveBinMatrix, activeWarpAnchors, unifiedLandmarks, shapes, guideCloud, bgImg],
+  );
+
+  const handleRebuildBinData = useCallback(async () => {
+    if (!activeMap) return;
+    setRebuildingClouds(true);
+    setStatusBanner("Rebuilding .bin guide clouds & stepping verification samples from SQLite...");
+    try {
+      const res = await rebuildMapGuideClouds();
+      if (!res.ok) {
+        setStatusBanner(res.error ?? "Failed to rebuild .bin clouds.");
+        return;
+      }
+      const cloud = await fetchMapGuideCloud(activeMap.slug).catch(() => null);
+      if (cloud) setGuideCloud(cloud);
+      setStatusBanner(
+        res.skipped
+          ? "Rebuild skipped in test environment."
+          : `Rebuilt .bin data (${res.mapsUpdated} maps in ${(res.durationMs / 1000).toFixed(1)}s). Proof metrics refreshed.`,
+      );
+    } catch (err) {
+      setStatusBanner(err instanceof Error ? err.message : "Failed to rebuild .bin data");
+    } finally {
+      setRebuildingClouds(false);
     }
-    const pairs: LandmarkCorrespondence[] = [];
-    for (const s of shapes) {
-      const anc = anchorByLabel.get(s.label.toLowerCase());
-      const pxPoly = s.pixelPolygon;
-      if (!anc || !pxPoly || pxPoly.length < 3) continue;
-      pairs.push({
-        label: s.label,
-        world: { x: anc.x, z: anc.z },
-        pixel: pixelCentroid(pxPoly),
-      });
-    }
-    return pairs;
-  }, [guideCloud, shapes]);
+  }, [activeMap]);
 
   const handleSnapBinToShapes = useCallback(() => {
-    if (matchedShapePairs.length === 0) {
+    if (unifiedLandmarks.length === 0) {
       setStatusBanner(
         "Place pins in Pin Align mode OR draw/import polygons first so there is a .bin anchor to snap to.",
       );
       return;
     }
-    const fit = fitAffineFromLandmarks(matchedShapePairs, effectiveBinMatrix);
+    const fit = fitAffineFromLandmarks(unifiedLandmarks, effectiveBinMatrix);
     setBinMirrorX(false);
     setBinMirrorY(false);
     setPreviewMatrix(fit.matrix);
     setPreviewWarpAnchors(fit.warpAnchors);
-    setShapes((prev) => prev.map((s) => syncShapeWorldFromPixels(s, fit.matrix)));
+    const warpToApply = useLocalWarp ? fit.warpAnchors : [];
+    setShapes((prev) => prev.map((s) => syncShapeWorldFromPixels(s, fit.matrix, warpToApply)));
     setStatusBanner(
-      `Snapped .bin trails, spawns, and hills onto your ${matchedShapePairs.length} polygon(s) (${fit.meanErrorPx}px avg affine residual).`,
+      `Snapped .bin trails, spawns, and hills onto your ${unifiedLandmarks.length} landmark(s) (${fit.meanErrorPx}px avg affine residual).`,
     );
-  }, [matchedShapePairs, effectiveBinMatrix]);
+  }, [unifiedLandmarks, effectiveBinMatrix, useLocalWarp]);
 
   const handleResetAlignment = useCallback(() => {
     if (pins.length > 0) setPinUndoStack((u) => [...u.slice(-19), pins]);
@@ -724,7 +794,7 @@ export const PointDrawerStudio: React.FC = () => {
     setBinMirrorY(false);
     setPreviewWarpAnchors([]);
     setFitSummary(null);
-    setShapes((prev) => prev.map((s) => syncShapeWorldFromPixels(s, catalogTacticalMatrix)));
+    setShapes((prev) => prev.map((s) => syncShapeWorldFromPixels(s, catalogTacticalMatrix, [])));
     const first = sortedAnchors[0];
     if (first) {
       const slot = SLOT_BY_LABEL.get(first.label.toLowerCase());
@@ -765,6 +835,20 @@ export const PointDrawerStudio: React.FC = () => {
       ctx.rotate((((viewRotateSteps % 4) + 4) % 4) * (Math.PI / 2));
       ctx.scale(mapMirrorX ? -scale : scale, mapMirrorY ? -scale : scale);
       ctx.drawImage(bgImg, -1000, -1000, 2000, 2000);
+      ctx.restore();
+    }
+
+    if (showVodProof && vodProof && vodProofImg) {
+      const m = vodProof.minimapToTactical;
+      const [bx0, by0, bx1, by1] = vodProof.minimapBbox;
+      ctx.save();
+      ctx.globalAlpha = vodProofOpacity;
+      ctx.translate(offsetX, offsetY);
+      ctx.rotate((((viewRotateSteps % 4) + 4) % 4) * (Math.PI / 2));
+      ctx.scale(mapMirrorX ? -scale : scale, mapMirrorY ? -scale : scale);
+      ctx.translate(-1000, -1000);
+      ctx.transform(m[0], m[3], m[1], m[4], m[2], m[5]);
+      ctx.drawImage(vodProofImg, bx0, by0, bx1 - bx0, by1 - by0, bx0, by0, bx1 - bx0, by1 - by0);
       ctx.restore();
     }
 
@@ -930,6 +1014,39 @@ export const PointDrawerStudio: React.FC = () => {
       ctx.restore();
     }
 
+    // 3b. Stepping Verification Dots (green = soloIn hit, red = soloIn miss, amber X = emptyOut inside)
+    if (showSteppingDots && proofReport.hills.length > 0) {
+      ctx.save();
+      for (const h of proofReport.hills) {
+        ctx.fillStyle = "rgba(16, 185, 129, 0.78)";
+        for (const pt of h.hitPtsPx) {
+          const sc = toScr(pt.x, pt.y);
+          ctx.beginPath();
+          ctx.arc(sc.sx, sc.sy, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = "rgba(244, 63, 94, 0.92)";
+        for (const pt of h.missPtsPx) {
+          const sc = toScr(pt.x, pt.y);
+          ctx.beginPath();
+          ctx.arc(sc.sx, sc.sy, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.95)";
+        ctx.lineWidth = 1.6;
+        for (const pt of h.outMissPtsPx) {
+          const sc = toScr(pt.x, pt.y);
+          ctx.beginPath();
+          ctx.moveTo(sc.sx - 3.5, sc.sy - 3.5);
+          ctx.lineTo(sc.sx + 3.5, sc.sy + 3.5);
+          ctx.moveTo(sc.sx + 3.5, sc.sy - 3.5);
+          ctx.lineTo(sc.sx - 3.5, sc.sy + 3.5);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
     // 4. Active draft polygon / circle / rect preview
     if (draftPixelPoly.length > 0) {
       ctx.save();
@@ -970,6 +1087,12 @@ export const PointDrawerStudio: React.FC = () => {
     mapMirrorX,
     mapMirrorY,
     showBinGuide,
+    showSteppingDots,
+    showVodProof,
+    vodProof,
+    vodProofImg,
+    vodProofOpacity,
+    proofReport,
     guideCloud,
     shapes,
     pins,
@@ -1010,11 +1133,26 @@ export const PointDrawerStudio: React.FC = () => {
         pixelPolygon: draftPixelPoly,
       },
       effectiveBinMatrix,
+      activeWarpAnchors,
     );
-    commitShapes((prev) => [...prev.filter((s) => s.label !== activeSlot.label), draftShape]);
+    const nextShapes = [...shapesRef.current.filter((s) => s.label !== activeSlot.label), draftShape];
+    commitShapes(() => nextShapes);
+    if (autoFitUnified && guideCloud?.anchors?.length) {
+      applyDynamicFitFromPairs(collectUnifiedLandmarks(nextShapes, pins, guideCloud.anchors));
+    }
     setSelectedShapeId(newId);
     setDraftPixelPoly([]);
-  }, [draftPixelPoly, activeSlot, effectiveBinMatrix, commitShapes]);
+  }, [
+    draftPixelPoly,
+    activeSlot,
+    effectiveBinMatrix,
+    activeWarpAnchors,
+    commitShapes,
+    autoFitUnified,
+    guideCloud,
+    pins,
+    applyDynamicFitFromPairs,
+  ]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pxPt = pointerToBasePixel(e.clientX, e.clientY);
@@ -1175,7 +1313,11 @@ export const PointDrawerStudio: React.FC = () => {
         prev.map((s) => {
           if (s.id !== d.shapeId || !s.pixelPolygon) return s;
           const nextPx = s.pixelPolygon.map((pt, idx) => (idx === d.vertexIdx ? pxPt : pt));
-          return syncShapeWorldFromPixels({ ...s, pixelPolygon: nextPx }, effectiveBinMatrix);
+          return syncShapeWorldFromPixels(
+            { ...s, pixelPolygon: nextPx },
+            effectiveBinMatrix,
+            activeWarpAnchors,
+          );
         }),
       );
       return;
@@ -1219,11 +1361,18 @@ export const PointDrawerStudio: React.FC = () => {
                 }),
           },
           effectiveBinMatrix,
+          activeWarpAnchors,
         );
-        commitShapes((prev) => [...prev.filter((s) => s.label !== activeSlot.label), nextShape]);
+        const nextShapes = [...shapesRef.current.filter((s) => s.label !== activeSlot.label), nextShape];
+        commitShapes(() => nextShapes);
+        if (autoFitUnified && guideCloud?.anchors?.length) {
+          applyDynamicFitFromPairs(collectUnifiedLandmarks(nextShapes, pins, guideCloud.anchors));
+        }
         setSelectedShapeId(id);
       }
       setDraftPixelPoly([]);
+    } else if (d.kind === "vertex" && autoFitUnified && guideCloud?.anchors?.length) {
+      applyDynamicFitFromPairs(collectUnifiedLandmarks(shapesRef.current, pins, guideCloud.anchors));
     }
     dragRef.current = { kind: "none" };
   };
@@ -1236,22 +1385,32 @@ export const PointDrawerStudio: React.FC = () => {
       const matToSave = effectiveBinMatrix;
       // If user placed pins and didn't draw manual shapes yet, auto-materialize snapped .bin hill/site polygons!
       const rawShapes = shapes.length > 0 ? shapes : materializeSnappedBinPolygons();
-      const syncedShapes = rawShapes.map((s) => syncShapeWorldFromPixels(s, matToSave));
+      const warpForSave = useLocalWarp ? activeWarpAnchors : [];
+      const syncedShapes = rawShapes.map((s) =>
+        syncShapeWorldFromPixels(s, matToSave, warpForSave),
+      );
       const res = await saveMapPointGeometry(activeMap.slug, syncedShapes, {
         pins,
         fittedMatrix: matToSave,
-        smoothWarpAnchors: useLocalWarp ? activeWarpAnchors : [],
+        smoothWarpAnchors: warpForSave,
         useLocalWarp,
         applyToReplays: true,
+        syncCatalog,
       });
+      invalidateMapDetailCache(activeMap.mapId);
+      for (const altId of activeMap.alternateMapIds ?? []) {
+        invalidateMapDetailCache(altId);
+      }
       setBinMirrorX(false);
       setBinMirrorY(false);
       setSavedMatrix(matToSave);
       setPreviewMatrix(matToSave);
       setShapes(syncedShapes);
       setAllRecords((prev) => ({ ...prev, [activeMap.slug]: res.record }));
+      const cacheNote = res.clearedAnalyticsCache ? ` · cleared ${res.clearedAnalyticsCache} analytics cache row(s)` : "";
+      const catalogNote = res.catalogSynced ? " · synced catalog.json" : "";
       setStatusBanner(
-        `Saved ${pins.length} pin(s) & ${syncedShapes.length} polygon(s), and updated ${res.updatedCalibrations ?? 1} replay calibration(s) for ${activeMap.displayName}.`,
+        `Saved ${pins.length} pin(s) & ${syncedShapes.length} polygon(s) · updated ${res.updatedCalibrations ?? 1} replay calibration(s)${cacheNote}${catalogNote} for ${activeMap.displayName}.`,
       );
     } catch (err) {
       setStatusBanner(err instanceof Error ? err.message : "Failed to save point geometry");
@@ -1260,15 +1419,166 @@ export const PointDrawerStudio: React.FC = () => {
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    e.preventDefault();
-    if (e.shiftKey) {
-      nudgeBinOverlay({ scaleMul: e.deltaY < 0 ? 1.02 : 0.98 });
+  // Non-passive native wheel listener so zooming/scaling never scrolls the outer page
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheelNative = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.shiftKey) {
+        nudgeBinOverlay({ scaleMul: e.deltaY < 0 ? 1.02 : 0.98 });
+        return;
+      }
+      const factor = e.deltaY < 0 ? 1.14 : 0.88;
+      setCamera((c) => ({ ...c, zoom: Math.max(0.5, Math.min(8, round2(c.zoom * factor))) }));
+    };
+    canvas.addEventListener("wheel", onWheelNative, { passive: false });
+    return () => canvas.removeEventListener("wheel", onWheelNative);
+  }, [nudgeBinOverlay]);
+
+  // When Pinned to Screen, block stray wheel scrolling outside the scrollable map sidebar
+  useEffect(() => {
+    const studioEl = studioRef.current;
+    if (!studioEl || !pinToScreen) return;
+    const onStudioWheel = (e: WheelEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest("[data-studio-map-list='true']")) {
+        return;
+      }
+      e.preventDefault();
+    };
+    studioEl.addEventListener("wheel", onStudioWheel, { passive: false });
+    return () => studioEl.removeEventListener("wheel", onStudioWheel);
+  }, [pinToScreen]);
+
+  const buildExportGuidePolygons = useCallback(() => {
+    if (!showBinGuide || !guideCloud?.hasTelemetry) return [];
+    const out: Array<{ label: string; kind: string; pixelPolygon: PixelPoint2D[] }> = [];
+    for (const anc of guideCloud.anchors ?? []) {
+      if (!anc.polygon || anc.polygon.length < 3) continue;
+      out.push({
+        label: anc.label,
+        kind: anc.kind,
+        pixelPolygon: anc.polygon.map(([wx, wz]) => projectWorldToBasePixel(wx, wz)),
+      });
+    }
+    return out;
+  }, [showBinGuide, guideCloud, projectWorldToBasePixel]);
+
+  const triggerDownload = useCallback((blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }, []);
+
+  const handleExportPng = useCallback(async () => {
+    if (!activeMap) return;
+    const activeShapes = shapes.length > 0 ? shapes : materializeSnappedBinPolygons();
+    const syncedShapes = activeShapes.map((s) =>
+      syncShapeWorldFromPixels(s, effectiveBinMatrix, activeWarpAnchors),
+    );
+    const binPointsPx =
+      showBinGuide && guideCloud?.hasTelemetry
+        ? guideCloud.pts.map(([wx, wz]) => projectWorldToBasePixel(wx, wz))
+        : [];
+    const blob = await renderPointStudioPngBlob({
+      slug: activeMap.slug,
+      displayName: activeMap.displayName,
+      bgStyle,
+      bgImg,
+      shapes: syncedShapes,
+      pins,
+      fittedMatrix: effectiveBinMatrix,
+      smoothWarpAnchors: activeWarpAnchors,
+      useLocalWarp,
+      colorByLabel: COLOR_BY_LABEL,
+      viewRotateSteps,
+      mapMirrorX,
+      mapMirrorY,
+      mapOpacity,
+      mapContrast,
+      binPointsPx,
+      binGuidePolygons: buildExportGuidePolygons(),
+    });
+    if (!blob) {
+      setStatusBanner("Could not render PNG export.");
       return;
     }
-    const factor = e.deltaY < 0 ? 1.14 : 0.88;
-    setCamera((c) => ({ ...c, zoom: Math.max(0.5, Math.min(8, round2(c.zoom * factor))) }));
-  };
+    triggerDownload(blob, `${activeMap.slug}-points.png`);
+    setStatusBanner(`Exported ${activeMap.slug}-points.png (2000x2000 composite).`);
+  }, [
+    activeMap,
+    shapes,
+    materializeSnappedBinPolygons,
+    effectiveBinMatrix,
+    activeWarpAnchors,
+    showBinGuide,
+    showSteppingDots,
+    proofReport,
+    guideCloud,
+    projectWorldToBasePixel,
+    bgStyle,
+    bgImg,
+    pins,
+    useLocalWarp,
+    viewRotateSteps,
+    mapMirrorX,
+    mapMirrorY,
+    mapOpacity,
+    mapContrast,
+    buildExportGuidePolygons,
+    triggerDownload,
+  ]);
+
+  const handleExportSvg = useCallback(() => {
+    if (!activeMap) return;
+    const activeShapes = shapes.length > 0 ? shapes : materializeSnappedBinPolygons();
+    const syncedShapes = activeShapes.map((s) =>
+      syncShapeWorldFromPixels(s, effectiveBinMatrix, activeWarpAnchors),
+    );
+    const svgText = buildPointStudioSvg({
+      slug: activeMap.slug,
+      displayName: activeMap.displayName,
+      bgStyle,
+      shapes: syncedShapes,
+      pins,
+      fittedMatrix: effectiveBinMatrix,
+      smoothWarpAnchors: activeWarpAnchors,
+      useLocalWarp,
+      colorByLabel: COLOR_BY_LABEL,
+      viewRotateSteps,
+      mapMirrorX,
+      mapMirrorY,
+      mapOpacity,
+      bgImageDataUrl: encodeImageToDataUrl(bgImg),
+      binGuidePolygons: buildExportGuidePolygons(),
+    });
+    const blob = new Blob([svgText], { type: "image/svg+xml;charset=utf-8" });
+    triggerDownload(blob, `${activeMap.slug}-points.svg`);
+    setStatusBanner(`Exported ${activeMap.slug}-points.svg (vector polygons + JSON coordinate metadata).`);
+  }, [
+    activeMap,
+    shapes,
+    materializeSnappedBinPolygons,
+    effectiveBinMatrix,
+    activeWarpAnchors,
+    bgStyle,
+    pins,
+    useLocalWarp,
+    viewRotateSteps,
+    mapMirrorX,
+    mapMirrorY,
+    mapOpacity,
+    bgImg,
+    buildExportGuidePolygons,
+    triggerDownload,
+  ]);
 
   const cursorWorldPreview = useMemo(() => {
     if (!cursorPx) return null;
@@ -1301,8 +1611,17 @@ export const PointDrawerStudio: React.FC = () => {
   }, [tool, pins, activeSlot.label, findNextUnpinnedSlot]);
 
   return (
-    <div className="space-y-3" data-testid="point-drawer-studio">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#12161d] px-4 py-3">
+    <div
+      ref={studioRef}
+      data-testid="point-drawer-studio"
+      data-pinned={pinToScreen ? "true" : "false"}
+      className={
+        pinToScreen
+          ? "h-full flex flex-col gap-2.5 overflow-hidden overscroll-none"
+          : "h-full overflow-y-auto space-y-3 pr-1"
+      }
+    >
+      <div className="shrink-0 sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-white/10 bg-[#12161d]/95 backdrop-blur-md px-4 py-2.5">
         <div>
           <h1 className="text-base font-semibold text-white">
             Point &amp; Site Locator Studio (Dynamic Pin Align)
@@ -1311,7 +1630,102 @@ export const PointDrawerStudio: React.FC = () => {
             Click where P1, P2, P3... sit on Gamecoach — the .bin overlay &amp; hill polygons react live (slide, scale, rotate, flip &amp; warp).
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setPinToScreen((p) => !p)}
+            data-testid="studio-pin-toggle"
+            title={
+              pinToScreen
+                ? "Map & toolbars are pinned to viewport so wheel zoom cannot scroll the page"
+                : "Unlock studio to scroll like a sheet"
+            }
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border text-xs font-medium ${
+              pinToScreen
+                ? "border-sky-500/60 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25"
+                : "border-white/15 bg-[#0b0d11] text-slate-300 hover:text-white"
+            }`}
+          >
+            {pinToScreen ? <Lock className="w-3.5 h-3.5 text-sky-300" /> : <Unlock className="w-3.5 h-3.5" />}
+            {pinToScreen ? "Map Pinned" : "Pin Map"}
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPng}
+            data-testid="studio-export-png"
+            title="Export 2000x2000 PNG with drawn polygons, spawn pins & labels"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/15 bg-[#0b0d11] hover:border-teal-500/50 text-xs font-medium text-slate-200"
+          >
+            <ImageIcon className="w-3.5 h-3.5 text-teal-300" />
+            Export PNG
+          </button>
+          <button
+            type="button"
+            onClick={handleExportSvg}
+            data-testid="studio-export-svg"
+            title="Export 2000x2000 SVG with vector polygons, pins & JSON coordinate metadata"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/15 bg-[#0b0d11] hover:border-amber-400/60 text-xs font-medium text-slate-200"
+          >
+            <FileCode className="w-3.5 h-3.5 text-amber-300" />
+            Export SVG
+          </button>
+          <button
+            type="button"
+            onClick={handleRebuildBinData}
+            disabled={rebuildingClouds}
+            data-testid="studio-rebuild-clouds"
+            title="Re-extract fresh .bin guide clouds & stepping verification samples from SQLite"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/15 bg-[#0b0d11] hover:border-teal-500/50 disabled:opacity-50 text-xs font-medium text-slate-200"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-teal-300 ${rebuildingClouds ? "animate-spin" : ""}`} />
+            {rebuildingClouds ? "Rebuilding..." : "Rebuild .bin Data"}
+          </button>
+          {vodProof && (
+            <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-cyan-500/40 bg-cyan-500/10 text-[11px] text-cyan-100">
+              <button
+                type="button"
+                onClick={() => setShowVodProof((v) => !v)}
+                data-testid="studio-toggle-vod-proof"
+                className="font-semibold hover:text-white"
+                title={`Toggle clean in-game minimap overlay (${vodProof.stats.median_m.toFixed(2)}m median error, ${vodProof.stats.inliers} inliers, rot ${vodProof.bestOrientation.rot_deg}°)`}
+              >
+                {showVodProof ? "Hide VOD Minimap" : "VOD Proof"}
+              </button>
+              <span className="text-cyan-300/80 font-mono">
+                {vodProof.stats.median_m.toFixed(2)}m · {vodProof.bestOrientation.rot_deg}°
+              </span>
+              {showVodProof && (
+                <input
+                  type="range"
+                  min={0.15}
+                  max={0.9}
+                  step={0.05}
+                  value={vodProofOpacity}
+                  onChange={(e) => setVodProofOpacity(Number(e.target.value))}
+                  className="w-14 accent-cyan-400"
+                  title="Minimap overlay opacity"
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewMatrix(vodProof.worldToTactical);
+                  setSavedMatrix(vodProof.worldToTactical);
+                  setBinMirrorX(false);
+                  setBinMirrorY(false);
+                  setUseLocalWarp(false);
+                  setPreviewWarpAnchors([]);
+                  setStatusBanner(
+                    `Loaded VOD minimap transform (${vodProof.stats.median_m.toFixed(2)}m med, rot ${vodProof.bestOrientation.rot_deg}°). Click Save to persist.`,
+                  );
+                }}
+                className="px-1.5 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-100 font-medium"
+                title="Load the solved VOD world-to-tactical matrix into preview"
+              >
+                Apply
+              </button>
+            </div>
+          )}
           <button
             type="button"
             onClick={handleImportBinPolygons}
@@ -1341,6 +1755,19 @@ export const PointDrawerStudio: React.FC = () => {
             <RotateCcw className="w-3.5 h-3.5" />
             Clear Pins / Reset
           </button>
+          <label
+            className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded border border-white/10 bg-[#0b0d11] text-[11px] text-slate-300 cursor-pointer"
+            title="Also update packages/codm-maps/src/catalog.json objectives and tacticalMapMatrix on Save"
+          >
+            <input
+              type="checkbox"
+              checked={syncCatalog}
+              onChange={(e) => setSyncCatalog(e.target.checked)}
+              data-testid="studio-sync-catalog"
+              className="accent-teal-400"
+            />
+            <span>Sync catalog</span>
+          </label>
           <button
             type="button"
             disabled={saving}
@@ -1354,7 +1781,7 @@ export const PointDrawerStudio: React.FC = () => {
       </div>
 
       {statusBanner && (
-        <div className="rounded border border-teal-500/40 bg-teal-500/10 px-3 py-2 text-xs text-teal-200 flex items-center justify-between">
+        <div className="shrink-0 rounded border border-teal-500/40 bg-teal-500/10 px-3 py-1.5 text-xs text-teal-200 flex items-center justify-between">
           <span>{statusBanner}</span>
           <button type="button" onClick={() => setStatusBanner(null)} className="text-teal-400 hover:text-white">
             Dismiss
@@ -1362,8 +1789,19 @@ export const PointDrawerStudio: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-[235px_1fr] gap-3">
-        <aside className="rounded-lg border border-white/10 bg-[#12161d] p-2.5 space-y-1.5 h-fit">
+      <div
+        className={
+          pinToScreen
+            ? "flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[225px_1fr] gap-2.5 overflow-hidden"
+            : "grid grid-cols-1 lg:grid-cols-[225px_1fr] gap-3"
+        }
+      >
+        <aside
+          data-studio-map-list="true"
+          className={`rounded-lg border border-white/10 bg-[#12161d] p-2.5 space-y-1.5 ${
+            pinToScreen ? "h-full overflow-y-auto overscroll-contain" : "h-fit"
+          }`}
+        >
           <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             2026 Pool ({poolMaps.length} Maps)
           </div>
@@ -1410,9 +1848,13 @@ export const PointDrawerStudio: React.FC = () => {
           })}
         </aside>
 
-        <div className="rounded-lg border border-white/10 bg-[#12161d] flex flex-col overflow-hidden">
+        <div
+          className={`rounded-lg border border-white/10 bg-[#12161d] flex flex-col overflow-hidden ${
+            pinToScreen ? "h-full min-h-0" : ""
+          }`}
+        >
           {/* Row 1: Objective Slots & Interactive Modes */}
-          <div className="border-b border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-[#0f131a]">
+          <div className="shrink-0 sticky top-0 z-10 border-b border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-[#0f131a]">
             <div className="flex flex-wrap items-center gap-1">
               {POINT_SLOTS.map((slot) => {
                 const isPinned = pins.some((p) => p.label.toLowerCase() === slot.label.toLowerCase());
@@ -1526,7 +1968,7 @@ export const PointDrawerStudio: React.FC = () => {
           </div>
 
           {/* Row 2: Full Dual Alignment Bar */}
-          <div className="border-b border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[#12161d] text-slate-300">
+          <div className="shrink-0 border-b border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[#12161d] text-slate-300">
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex rounded border border-white/10 bg-[#0b0d11] p-0.5">
                 <button
@@ -1677,6 +2119,25 @@ export const PointDrawerStudio: React.FC = () => {
                 />
                 <span>.bin Guide</span>
               </label>
+              <label className="inline-flex items-center gap-1 cursor-pointer" title="Overlay green=hit, red=miss solo stepping samples and amber X empty-hill violations">
+                <input
+                  type="checkbox"
+                  checked={showSteppingDots}
+                  onChange={(e) => setShowSteppingDots(e.target.checked)}
+                  data-testid="studio-stepping-dots-toggle"
+                  className="accent-emerald-400"
+                />
+                <span>Stepping Dots</span>
+              </label>
+              <label className="inline-flex items-center gap-1 cursor-pointer" title="Auto-fit 6-DOF affine + warp whenever polygons or pins change">
+                <input
+                  type="checkbox"
+                  checked={autoFitUnified}
+                  onChange={(e) => setAutoFitUnified(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                <span>Auto-Fit</span>
+              </label>
               <label className="inline-flex items-center gap-1 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1716,7 +2177,7 @@ export const PointDrawerStudio: React.FC = () => {
           </div>
 
           {/* Live Dynamic Prompt Bar */}
-          <div className="border-b border-white/10 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[#0e1218] font-mono">
+          <div className="shrink-0 border-b border-white/10 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[#0e1218] font-mono">
             <span className={tool === "pin_align" ? "text-amber-300 font-semibold" : "text-slate-300"}>
               {pinPromptText}
             </span>
@@ -1729,7 +2190,12 @@ export const PointDrawerStudio: React.FC = () => {
             </span>
           </div>
 
-          <div ref={wrapRef} className="relative h-[640px] w-full bg-[#0b0d11] select-none">
+          <div
+            ref={wrapRef}
+            className={`relative w-full bg-[#0b0d11] select-none overflow-hidden overscroll-none touch-none ${
+              pinToScreen ? "flex-1 min-h-[360px]" : "h-[680px]"
+            }`}
+          >
             <canvas
               ref={canvasRef}
               onContextMenu={(e) => e.preventDefault()}
@@ -1745,7 +2211,6 @@ export const PointDrawerStudio: React.FC = () => {
               onDoubleClick={() => {
                 if (tool === "polygon" && draftPixelPoly.length >= 3) finishPolygonDraft();
               }}
-              onWheel={handleWheel}
               className={`w-full h-full block ${
                 tool === "align_bin"
                   ? "cursor-move"
@@ -1781,6 +2246,85 @@ export const PointDrawerStudio: React.FC = () => {
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
+            </div>
+          </div>
+          {/* Compact Docked Proof Strip */}
+          <div
+            data-testid="studio-proof-strip"
+            className="shrink-0 border-t border-white/10 bg-[#0e1218] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`px-1.5 py-0.5 rounded font-semibold uppercase text-[10px] ${
+                  proofReport.overallStatus === "good"
+                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                    : proofReport.overallStatus === "warn"
+                      ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                      : proofReport.overallStatus === "bad"
+                        ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                        : "bg-white/5 text-slate-400 border border-white/10"
+                }`}
+              >
+                {proofReport.overallStatus === "good"
+                  ? "ALIGNED"
+                  : proofReport.overallStatus === "warn"
+                    ? "CHECK"
+                    : proofReport.overallStatus === "bad"
+                      ? "DRIFT"
+                      : "NO PROOF"}
+              </span>
+              {proofReport.floorCoveragePct !== null && (
+                <span className="text-slate-300">
+                  Floor <strong className="text-teal-300">{proofReport.floorCoveragePct.toFixed(1)}%</strong>
+                </span>
+              )}
+              {proofReport.meanAffineErrPx !== null && (
+                <span className="text-slate-400">
+                  Err <span className="text-slate-200">{proofReport.meanAffineErrPx.toFixed(1)}px</span>
+                  {useLocalWarp && proofReport.meanWarpErrPx !== null && (
+                    <>
+                      {" "}→ <span className="text-emerald-300">{proofReport.meanWarpErrPx.toFixed(1)}px</span>
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {proofReport.hills.map((h) => {
+                const res = proofReport.landmarks.find(
+                  (l) => l.label.toLowerCase() === h.label.toLowerCase(),
+                );
+                const good = (h.inPct ?? 0) >= 82 && (h.outPct ?? 100) >= 85;
+                const warn = !good && (h.inPct ?? 0) >= 65;
+                return (
+                  <button
+                    key={h.label}
+                    type="button"
+                    onClick={() => {
+                      const slot = SLOT_BY_LABEL.get(h.label.toLowerCase());
+                      if (slot) setActiveSlot(slot);
+                    }}
+                    title={`Click to select ${h.label} · soloIn ${h.inHit}/${h.inTotal}, emptyOut ${h.outGood}/${h.outTotal}`}
+                    className={`px-2 py-0.5 rounded border text-[10px] transition-colors ${
+                      good
+                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20"
+                        : warn
+                          ? "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
+                          : "border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
+                    }`}
+                  >
+                    <strong>{h.label}</strong>{" "}
+                    {h.inPct !== null ? `${h.inPct.toFixed(0)}% in` : "–"}
+                    {h.outPct !== null ? ` / ${h.outPct.toFixed(0)}% out` : ""}
+                    {res ? ` · ${(useLocalWarp ? res.warpErrPx : res.affineErrPx).toFixed(1)}px` : ""}
+                  </button>
+                );
+              })}
+              {proofReport.hills.length === 0 && (
+                <span className="text-slate-500">
+                  Draw P1–P4 polygons or click Rebuild .bin Data for live stepping proof
+                </span>
+              )}
             </div>
           </div>
         </div>

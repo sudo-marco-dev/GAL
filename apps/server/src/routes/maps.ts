@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -113,6 +114,7 @@ const pointGeometryBodySchema = z.object({
   smoothWarpAnchors: z.array(smoothWarpAnchorSchema).max(24).optional(),
   useLocalWarp: z.boolean().optional(),
   applyToReplays: z.boolean().optional(),
+  syncCatalog: z.boolean().optional(),
   notes: z.string().max(4000).nullable().optional(),
 });
 
@@ -239,13 +241,14 @@ export const mapsRoutes: FastifyPluginAsync<MapsRouteDeps> = async (fastify, opt
   };
 
   const defaultRepoDataDir = path.resolve(TOOLS_MAPS_DIR, "../../data");
+  const isProdRepoContext = () =>
+    !process.env.VITEST &&
+    process.env.NODE_ENV !== "test" &&
+    path.resolve(dataDir) === defaultRepoDataDir;
+
   const syncUserPointsFile = () => {
     // Skip tracked fixture file sync under tests, :memory:, or isolated temp test dirs
-    if (
-      process.env.VITEST ||
-      process.env.NODE_ENV === "test" ||
-      path.resolve(dataDir) !== defaultRepoDataDir
-    ) {
+    if (!isProdRepoContext()) {
       return;
     }
     try {
@@ -260,6 +263,123 @@ export const mapsRoutes: FastifyPluginAsync<MapsRouteDeps> = async (fastify, opt
       // ignore read-only tools dir in constrained test sandboxes
     }
   };
+
+  const syncCatalogJson = (
+    slug: string,
+    fittedMatrix: AffineMatrix | null,
+    shapes: Array<{
+      id: string;
+      label: string;
+      kind: "hardpoint" | "bomb_site" | "control_zone" | "spawn";
+      shape: "polygon" | "circle" | "rect";
+      polygon: Array<{ x: number; z: number }>;
+      center?: { x: number; z: number };
+      widthM?: number;
+      depthM?: number;
+    }>,
+  ): boolean => {
+    if (!isProdRepoContext()) return false;
+    const catalogPath = path.resolve(TOOLS_MAPS_DIR, "../../packages/codm-maps/src/catalog.json");
+    if (!fs.existsSync(catalogPath)) return false;
+    try {
+      const catalogAll = JSON.parse(fs.readFileSync(catalogPath, "utf8")) as {
+        maps: Array<{
+          slug: string;
+          tacticalMapMatrix?: AffineMatrix;
+          objectives: Array<Record<string, unknown> & { label: string; kind: string }>;
+        }>;
+      };
+      const idx = catalogAll.maps.findIndex((m) => m.slug === slug);
+      if (idx < 0) return false;
+      const cur = catalogAll.maps[idx];
+      const prevByLabel = new Map(cur.objectives.map((o) => [String(o.label).toUpperCase(), o]));
+      const nonSpawnShapes = shapes.filter((s) => s.kind !== "spawn" && s.polygon.length >= 3);
+      if (nonSpawnShapes.length === 0) return false;
+      const updatedObjs = nonSpawnShapes.map((s) => {
+        const prev = prevByLabel.get(s.label.toUpperCase());
+        const xs = s.polygon.map((p) => p.x);
+        const zs = s.polygon.map((p) => p.z);
+        const cx = s.center?.x ?? Math.round(((Math.min(...xs) + Math.max(...xs)) / 2) * 100) / 100;
+        const cz = s.center?.z ?? Math.round(((Math.min(...zs) + Math.max(...zs)) / 2) * 100) / 100;
+        return {
+          id: s.label.toLowerCase().replace(/\s+/g, "-"),
+          label: s.label,
+          kind: s.kind,
+          x: cx,
+          z: cz,
+          ...(s.shape === "rect" && s.widthM && s.depthM ? { widthM: s.widthM, depthM: s.depthM } : {}),
+          ...(prev?.yMin !== undefined ? { yMin: prev.yMin } : {}),
+          ...(prev?.yMax !== undefined ? { yMax: prev.yMax } : {}),
+          ...(prev?.marginM !== undefined ? { marginM: prev.marginM } : {}),
+          shape: "polygon",
+          polygon: s.polygon,
+        };
+      });
+      const existingSpawns = cur.objectives.filter((o) => o.kind === "spawn");
+      catalogAll.maps[idx] = {
+        ...cur,
+        ...(fittedMatrix ? { tacticalMapMatrix: fittedMatrix } : {}),
+        objectives: [...updatedObjs, ...existingSpawns],
+      };
+      fs.writeFileSync(catalogPath, JSON.stringify(catalogAll, null, 2) + "\n", "utf8");
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  let rebuildInFlight: Promise<{ ok: boolean; mapsUpdated: number; durationMs: number; error?: string }> | null = null;
+
+  fastify.post("/api/maps/rebuild-clouds", async (_request, reply) => {
+    if (!isProdRepoContext()) {
+      return reply.code(200).send({ ok: true, mapsUpdated: 0, durationMs: 0, skipped: true });
+    }
+    const extractScript = path.join(TOOLS_MAPS_DIR, "extract_db_geometry.mjs");
+    if (!fs.existsSync(extractScript)) {
+      return reply.code(404).send({ ok: false, error: "extract_db_geometry.mjs not found" });
+    }
+    if (!rebuildInFlight) {
+      const start = Date.now();
+      rebuildInFlight = new Promise<{
+        ok: boolean;
+        mapsUpdated: number;
+        durationMs: number;
+        error?: string;
+      }>((resolve) => {
+        execFile(
+          process.execPath,
+          [extractScript],
+          { cwd: path.resolve(TOOLS_MAPS_DIR, "../.."), timeout: 60_000, maxBuffer: 4 * 1024 * 1024 },
+          (err) => {
+            if (err) {
+              resolve({
+                ok: false,
+                mapsUpdated: 0,
+                durationMs: Date.now() - start,
+                error: err.message,
+              });
+              return;
+            }
+            cloudsCache = null;
+            const loaded = loadCloudsCache();
+            resolve({
+              ok: true,
+              mapsUpdated: Object.keys(loaded).length,
+              durationMs: Date.now() - start,
+            });
+          },
+        );
+      }).finally(() => {
+        rebuildInFlight = null;
+      });
+    }
+    const pending = rebuildInFlight;
+    if (!pending) {
+      return reply.code(500).send({ ok: false, error: "Rebuild task failed to initialize" });
+    }
+    const result = await pending;
+    return reply.code(result.ok ? 200 : 500).send(result);
+  });
 
   fastify.get("/api/maps/v1/export.zip", async (_request, reply) => {
     const v1Dir = path.join(BLUEPRINTS_DIR, "v1");
@@ -349,6 +469,8 @@ export const mapsRoutes: FastifyPluginAsync<MapsRouteDeps> = async (fastify, opt
     syncUserPointsFile();
 
     let updatedCalibrations = 0;
+    let clearedAnalyticsCache = 0;
+    let catalogSynced = false;
     if (body.applyToReplays) {
       const targetMatrix =
         fittedMatrix ?? mapEntry.tacticalMapMatrix ?? mapEntry.blueprintMatrix ?? mapEntry.worldToSvgMatrix;
@@ -411,9 +533,16 @@ export const mapsRoutes: FastifyPluginAsync<MapsRouteDeps> = async (fastify, opt
         });
         updatedCalibrations++;
       }
+      clearedAnalyticsCache = db.clearReplayAnalyticsCacheByMapIds(
+        allIds.map((id) => Number(id)).filter((n) => Number.isFinite(n)),
+      );
     }
 
-    return { record: next, updatedCalibrations };
+    if (body.syncCatalog) {
+      catalogSynced = syncCatalogJson(mapEntry.slug, fittedMatrix, body.shapes);
+    }
+
+    return { record: next, updatedCalibrations, clearedAnalyticsCache, catalogSynced };
   });
 
   fastify.get<{ Params: { slug: string } }>("/api/maps/:slug/v1-drawn", async (request, reply) => {
@@ -500,6 +629,14 @@ export const mapsRoutes: FastifyPluginAsync<MapsRouteDeps> = async (fastify, opt
           pts?: Array<[number, number, number]>;
           hills?: Record<string, Array<[number, number]>>;
           hillPolygons?: Record<string, Array<[number, number]>>;
+          steppingSamples?: Record<
+            string,
+            {
+              center?: [number, number];
+              inSolo: Array<[number, number]>;
+              outEmpty: Array<[number, number]>;
+            }
+          >;
           plants?: Array<[string, number, number]>;
           bombPickups?: Array<[number, number, number]>;
           r1Spawns?: Record<string, Array<[number, number]>>;
@@ -534,9 +671,19 @@ export const mapsRoutes: FastifyPluginAsync<MapsRouteDeps> = async (fastify, opt
     const hills: Array<{ label: string; x: number; z: number; polygon?: Array<[number, number]> }> = [];
     for (const [lbl, coords] of Object.entries(raw.hills ?? {})) {
       if (!coords.length) continue;
-      const mx = Math.round((coords.reduce((a, c) => a + c[0], 0) / coords.length) * 100) / 100;
-      const mz = Math.round((coords.reduce((a, c) => a + c[1], 0) / coords.length) * 100) / 100;
       const poly = raw.hillPolygons?.[lbl];
+      const stepCenter = raw.steppingSamples?.[lbl]?.center;
+      let mx = Math.round((coords.reduce((a, c) => a + c[0], 0) / coords.length) * 100) / 100;
+      let mz = Math.round((coords.reduce((a, c) => a + c[1], 0) / coords.length) * 100) / 100;
+      if (stepCenter && stepCenter.length === 2) {
+        mx = stepCenter[0];
+        mz = stepCenter[1];
+      } else if (poly && poly.length >= 4) {
+        const pxs = poly.map((p) => p[0]);
+        const pzs = poly.map((p) => p[1]);
+        mx = Math.round(((Math.min(...pxs) + Math.max(...pxs)) / 2) * 100) / 100;
+        mz = Math.round(((Math.min(...pzs) + Math.max(...pzs)) / 2) * 100) / 100;
+      }
       hills.push({ label: lbl, x: mx, z: mz, ...(poly && poly.length >= 4 ? { polygon: poly } : {}) });
       anchors.push({ label: lbl, kind: "hardpoint", x: mx, z: mz, ...(poly && poly.length >= 4 ? { polygon: poly } : {}) });
     }
@@ -662,6 +809,7 @@ export const mapsRoutes: FastifyPluginAsync<MapsRouteDeps> = async (fastify, opt
       plants,
       spawns,
       anchors,
+      ...(raw.steppingSamples ? { steppingSamples: raw.steppingSamples } : {}),
     };
   });
 
@@ -901,6 +1049,66 @@ export const mapsRoutes: FastifyPluginAsync<MapsRouteDeps> = async (fastify, opt
 
       const saved = db.upsertMapCalibration(record);
       return { calibration: saved };
+    },
+  );
+
+  const proofsDir = path.join(dataDir, "calibration-proofs");
+
+  function findProofFileForMap(mapId: string): string | null {
+    if (!fs.existsSync(proofsDir)) return null;
+    const files = fs.readdirSync(proofsDir).filter((f) => f.startsWith("proof_") && f.endsWith(".json"));
+    for (const file of files) {
+      const fullPath = path.join(proofsDir, file);
+      try {
+        const parsed = JSON.parse(fs.readFileSync(fullPath, "utf8")) as { mapId?: string | number };
+        if (String(parsed.mapId) === String(mapId)) {
+          return fullPath;
+        }
+      } catch {
+        // Ignore malformed proof files
+      }
+    }
+    return null;
+  }
+
+  fastify.get<{ Params: { mapId: string } }>(
+    "/api/maps/:mapId/proof",
+    async (request, reply) => {
+      const { mapId } = request.params;
+      if (!isValidMapId(mapId)) {
+        return reply.code(400).send({ error: "Invalid mapId" });
+      }
+      const proofPath = findProofFileForMap(mapId);
+      if (!proofPath) {
+        return reply.code(404).send({ error: "No VOD calibration proof found for this map" });
+      }
+      const raw = JSON.parse(fs.readFileSync(proofPath, "utf8")) as Record<string, unknown>;
+      return { proof: raw };
+    },
+  );
+
+  fastify.get<{ Params: { mapId: string } }>(
+    "/api/maps/:mapId/proof/minimap.png",
+    async (request, reply) => {
+      const { mapId } = request.params;
+      if (!isValidMapId(mapId)) {
+        return reply.code(400).send({ error: "Invalid mapId" });
+      }
+      const proofPath = findProofFileForMap(mapId);
+      if (!proofPath) {
+        return reply.code(404).send({ error: "No VOD calibration proof found for this map" });
+      }
+      const parsed = JSON.parse(fs.readFileSync(proofPath, "utf8")) as { slug?: string };
+      const slug = typeof parsed.slug === "string" ? parsed.slug.replace(/[^a-z0-9_-]/gi, "") : "";
+      if (!slug) {
+        return reply.code(404).send({ error: "Invalid proof slug" });
+      }
+      const pngPath = path.join(proofsDir, `minimap_${slug}_clean.png`);
+      if (!fs.existsSync(pngPath)) {
+        return reply.code(404).send({ error: "Clean minimap proof PNG not found" });
+      }
+      reply.type("image/png");
+      return fs.readFileSync(pngPath);
     },
   );
 };

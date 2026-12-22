@@ -159,6 +159,24 @@ function extractGridContourPolygon(cells, cellSize, centerX, centerZ) {
   }
   for (const [ix, iz] of added) set.add(`${ix},${iz}`);
 
+  // Prune 1-cell thin spurs (cells with <= 1 orthogonal neighbor) so stray cut-holding cells never form spikes
+  if (set.size >= 8) {
+    for (let prunePass = 0; prunePass < 2; prunePass++) {
+      const toRemove = [];
+      for (const k of set) {
+        const [ix, iz] = k.split(",").map(Number);
+        let nbr = 0;
+        if (set.has(`${ix + 1},${iz}`)) nbr++;
+        if (set.has(`${ix - 1},${iz}`)) nbr++;
+        if (set.has(`${ix},${iz + 1}`)) nbr++;
+        if (set.has(`${ix},${iz - 1}`)) nbr++;
+        if (nbr <= 1) toRemove.push(k);
+      }
+      if (toRemove.length === 0 || set.size - toRemove.length < 6) break;
+      for (const k of toRemove) set.delete(k);
+    }
+  }
+
   // Keep connected component containing hill center (or largest component nearest center)
   const allKeys = [...set];
   const visited = new Set();
@@ -649,8 +667,21 @@ function main() {
         elevated: ecnt / cnt >= 0.45,
       }));
 
+    const sampleEvenly = (arr, maxCount) => {
+      if (!arr || arr.length === 0) return [];
+      if (arr.length <= maxCount) return arr.map(([x, z]) => [roundN(x, 2), roundN(z, 2)]);
+      const out = [];
+      const step = arr.length / maxCount;
+      for (let i = 0; i < maxCount; i++) {
+        const pt = arr[Math.floor(i * step)];
+        out.push([roundN(pt[0], 2), roundN(pt[1], 2)]);
+      }
+      return out;
+    };
+
     const hillCenters = {};
     const hillPolygons = {};
+    const steppingSamples = {};
     for (const [lbl, coords] of Object.entries(ent.hills).sort()) {
       if (coords.length > 0) {
         const mx = coords.reduce((acc, c) => acc + c[0], 0) / coords.length;
@@ -659,41 +690,72 @@ function main() {
 
         const step = ent.hillSteppingSamples[lbl];
         if (step && (step.inSolo.length + step.inBoundary.length + step.inMulti.length) >= 4) {
-          const cellSize = 1.25;
+          const corePts = [...step.inSolo, ...step.inBoundary];
+          let cx = mx;
+          let cz = mz;
+          if (corePts.length >= 10) {
+            const cxs = corePts.map((p) => p[0]).sort((a, b) => a - b);
+            const czs = corePts.map((p) => p[1]).sort((a, b) => a - b);
+            const lo = Math.floor(corePts.length * 0.08);
+            const hi = Math.min(corePts.length - 1, Math.floor(corePts.length * 0.92));
+            cx = (cxs[lo] + cxs[hi]) / 2;
+            cz = (czs[lo] + czs[hi]) / 2;
+          }
+          const strongCount = step.inSolo.length + step.inBoundary.length;
+          const maxR = strongCount >= 30 ? 13.0 : 14.5;
+          const cellSize = 1.5;
           const scores = new Map();
-          const addScore = (x, z, w) => {
-            if (Math.hypot(x - mx, z - mz) > 15.5) return;
+          const posHits = new Map();
+          const addScore = (x, z, w, isStrong = false) => {
+            if (Math.hypot(x - cx, z - cz) > maxR) return;
             const ix = Math.floor(x / cellSize);
             const iz = Math.floor(z / cellSize);
             const key = `${ix},${iz}`;
             scores.set(key, (scores.get(key) ?? 0) + w);
+            if (isStrong) posHits.set(key, (posHits.get(key) ?? 0) + 1);
           };
-          for (const [x, z] of step.inSolo) addScore(x, z, 2.5);
-          for (const [x, z] of step.inBoundary) addScore(x, z, 3.5);
-          for (const [x, z] of step.inMulti) addScore(x, z, 0.45);
-          for (const [x, z] of step.outEmpty) addScore(x, z, -2.2);
+          for (const [x, z] of step.inSolo) addScore(x, z, 2.5, true);
+          for (const [x, z] of step.inBoundary) addScore(x, z, 3.5, true);
+          if (strongCount < 24) {
+            for (const [x, z] of step.inMulti) addScore(x, z, 0.35, true);
+          }
+          for (const [x, z] of step.outEmpty) addScore(x, z, -2.4, false);
 
-          // Neighborhood smoothing across 3x3 cells so adjacent interior corners link cleanly
+          // Neighborhood smoothing across 4-neighbors so interior corners link cleanly without outer spikes
           const smoothed = new Map();
           for (const [key, val] of scores.entries()) {
             const [ix, iz] = key.split(",").map(Number);
-            let acc = val * 0.6;
+            let acc = val * 0.56;
             for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-              acc += (scores.get(`${ix + dx},${iz + dz}`) ?? 0) * 0.1;
+              acc += (scores.get(`${ix + dx},${iz + dz}`) ?? 0) * 0.11;
             }
             smoothed.set(key, acc);
           }
+          const minScore = strongCount >= 30 ? 0.9 : 0.4;
+          const minHits = strongCount >= 120 ? 2 : 1;
           const positiveCells = [];
           for (const [key, val] of smoothed.entries()) {
-            if (val > 0.35) {
+            const hits = posHits.get(key) ?? 0;
+            if (val > minScore && (hits >= minHits || val > 2.2)) {
               const [ix, iz] = key.split(",").map(Number);
               positiveCells.push([ix, iz]);
             }
           }
-          const poly = extractGridContourPolygon(positiveCells, cellSize, mx, mz);
+          const poly = extractGridContourPolygon(positiveCells, cellSize, cx, cz);
+          let cleanCx = cx;
+          let cleanCz = cz;
           if (poly && poly.length >= 4) {
             hillPolygons[lbl] = poly;
+            const pxs = poly.map((p) => p[0]);
+            const pzs = poly.map((p) => p[1]);
+            cleanCx = (Math.min(...pxs) + Math.max(...pxs)) / 2;
+            cleanCz = (Math.min(...pzs) + Math.max(...pzs)) / 2;
           }
+          steppingSamples[lbl] = {
+            center: [roundN(cleanCx, 2), roundN(cleanCz, 2)],
+            inSolo: sampleEvenly(corePts.length >= 8 ? step.inSolo : [...step.inSolo, ...step.inMulti], 250),
+            outEmpty: sampleEvenly(step.outEmpty, 200),
+          };
         }
       }
     }
@@ -730,6 +792,7 @@ function main() {
       bombPickups: ent.bombPickups,
       hills: ent.hills,
       hillPolygons,
+      steppingSamples,
       plants: ent.plants,
       ctrlCaps: ent.ctrlCaps,
     };

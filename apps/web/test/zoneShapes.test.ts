@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { AffineMatrix } from "@codm/analytics";
 import {
   buildChamferedZonePolygon,
+  canonicalHillZoneId,
   extractWallAwareZonePolygon,
   invertAffineMatrix,
   pointInPolygon,
   pointInZoneShape,
+  resolveHillZoneOverride,
 } from "../src/lib/zoneShapes";
 
 describe("zoneShapes reactive geometry", () => {
@@ -67,5 +69,26 @@ describe("zoneShapes reactive geometry", () => {
     expect(oct).toHaveLength(8);
     expect(pointInPolygon(0, 0, oct)).toBe(true);
     expect(pointInPolygon(4.8, 4.8, oct)).toBe(false);
+  });
+
+  it("matches 0-based replay.hills to 1-based Point Studio hp-1..hp-4 zoneOverrides without shifting or stacking", () => {
+    const hills = [
+      { index: 0, label: "P1" },
+      { index: 1, label: "P2" },
+      { index: 2, label: "P3" },
+      { index: 3, label: "P4" },
+    ];
+    const overrides = [
+      { id: "hp-1", label: "P1", x: 0, z: 0 },
+      { id: "hp-2", label: "P2", x: -25, z: 34 },
+      { id: "hp-3", label: "P3", x: 29, z: -24 },
+      { id: "hp-4", label: "P4", x: -30, z: 0 },
+    ];
+
+    expect(canonicalHillZoneId(hills[0])).toBe("hp-1");
+    expect(resolveHillZoneOverride(hills[0], overrides)?.id).toBe("hp-1");
+    expect(resolveHillZoneOverride(hills[1], overrides)?.id).toBe("hp-2");
+    expect(resolveHillZoneOverride(hills[2], overrides)?.id).toBe("hp-3");
+    expect(resolveHillZoneOverride(hills[3], overrides)?.id).toBe("hp-4");
   });
 });

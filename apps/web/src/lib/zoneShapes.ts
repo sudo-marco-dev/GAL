@@ -17,6 +17,31 @@ export interface ZoneShapeSpec {
   polygon?: ZonePoint2D[];
 }
 
+export function canonicalHillZoneId(hill: { index: number; label: string }): string {
+  const m = hill.label.trim().match(/^P(\d+)$/i);
+  return m ? `hp-${m[1]}` : `hp-${hill.index + 1}`;
+}
+
+/**
+ * Matches a Hardpoint hill (`index` is 0-based in replay.hills) to its ZoneOverride
+ * (which uses 1-based `hp-1..hp-5` IDs from Point & Site Studio, or legacy `hp-0..`).
+ * Always matches by label first so `hp-1` (P1) can never hijack `index: 1` (P2).
+ */
+export function resolveHillZoneOverride<T extends { id: string; label: string }>(
+  hill: { index: number; label: string },
+  overrides: readonly T[],
+): T | undefined {
+  const lblKey = hill.label.trim().toUpperCase();
+  const byLabel = overrides.find((z) => z.label.trim().toUpperCase() === lblKey);
+  if (byLabel) return byLabel;
+  const canonicalId = canonicalHillZoneId(hill);
+  const byCanonicalId = overrides.find((z) => z.id === canonicalId);
+  if (byCanonicalId) return byCanonicalId;
+  const legacy = overrides.find((z) => z.id === `hp-${hill.index}`);
+  if (legacy && legacy.label.trim().toUpperCase() === lblKey) return legacy;
+  return undefined;
+}
+
 /** Standard even-odd ray-casting point-in-polygon check in world XZ coordinates. */
 export function pointInPolygon(x: number, z: number, polygon: readonly ZonePoint2D[]): boolean {
   if (polygon.length < 3) return false;

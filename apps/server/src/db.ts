@@ -1731,6 +1731,20 @@ export class AppDatabase {
     this.bumpMutationVersion();
   }
 
+  public clearReplayAnalyticsCacheByMapIds(mapIds: number[]): number {
+    const cleanIds = Array.from(new Set(mapIds.filter((n) => Number.isFinite(n))));
+    if (cleanIds.length === 0) return 0;
+    const placeholders = cleanIds.map(() => "?").join(", ");
+    const res = this.db
+      .prepare(
+        `DELETE FROM replay_analytics_cache WHERE replay_id IN (SELECT id FROM replays WHERE map_id IN (${placeholders}))`,
+      )
+      .run(...cleanIds);
+    const changes = Number(res.changes ?? 0);
+    if (changes > 0) this.bumpMutationVersion();
+    return changes;
+  }
+
   public vacuum(): void {
     if (this.dbPath !== ":memory:") {
       this.db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
