@@ -430,7 +430,7 @@ export interface ExportBundleV1 {
   annotations: AnnotationRecord[];
 }
 
-import { getPrismAuthHeaders } from "../context/AuthContext";
+import { getPrismAuthHeaders, refreshPrismAuthToken } from "../context/AuthContext";
 
 function mergeAuthHeaders(headers?: HeadersInit): Headers {
   const merged = new Headers(headers);
@@ -442,10 +442,18 @@ function mergeAuthHeaders(headers?: HeadersInit): Headers {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  let res = await fetch(url, {
     ...init,
     headers: mergeAuthHeaders(init?.headers),
   });
+  if (res.status === 401) {
+    const freshToken = await refreshPrismAuthToken();
+    if (freshToken) {
+      const retryHeaders = mergeAuthHeaders(init?.headers);
+      retryHeaders.set("Authorization", `Bearer ${freshToken}`);
+      res = await fetch(url, { ...init, headers: retryHeaders });
+    }
+  }
   const text = await res.text();
   let data: unknown = null;
   if (text) {

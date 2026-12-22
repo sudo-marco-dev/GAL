@@ -85,6 +85,37 @@ export function getPrismAuthHeaders(): Record<string, string> {
   return headers;
 }
 
+let inFlightRefresh: Promise<string | null> | null = null;
+
+/**
+ * Refreshes the Supabase access token when an idle tab receives HTTP 401.
+ * Coalesces concurrent 401 retries into a single session lookup/refresh call.
+ */
+export async function refreshPrismAuthToken(): Promise<string | null> {
+  if (!supabase) return null;
+  if (!inFlightRefresh) {
+    inFlightRefresh = (async () => {
+      try {
+        const { data: sessData } = await supabase.auth.getSession();
+        const curToken = sessData.session?.access_token ?? null;
+        if (curToken && curToken !== currentAuthToken) {
+          currentAuthToken = curToken;
+          return curToken;
+        }
+        const { data: refData, error } = await supabase.auth.refreshSession();
+        if (error || !refData.session?.access_token) return null;
+        currentAuthToken = refData.session.access_token;
+        return currentAuthToken;
+      } catch {
+        return null;
+      } finally {
+        inFlightRefresh = null;
+      }
+    })();
+  }
+  return inFlightRefresh;
+}
+
 export function getActiveTeamIdSync(): string | null {
   return currentActiveTeamId;
 }

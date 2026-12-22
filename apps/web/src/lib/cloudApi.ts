@@ -1,5 +1,5 @@
 import type { MatchReplayV1, ReplayRegion } from "@codm/replay-parser";
-import { getPrismAuthHeaders } from "../context/AuthContext";
+import { getPrismAuthHeaders, refreshPrismAuthToken } from "../context/AuthContext";
 import type { ReplaySummary } from "./api";
 import { computeFileSha256Hex, fetchAndDecodeCrep } from "./crepClient";
 import { supabase } from "./supabaseClient";
@@ -87,12 +87,24 @@ export interface CloudInviteRecord {
 }
 
 async function cloudJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  const auth = getPrismAuthHeaders();
-  for (const [k, v] of Object.entries(auth)) {
-    if (!headers.has(k)) headers.set(k, v);
+  const buildHeaders = (overrideToken?: string) => {
+    const headers = new Headers(init?.headers);
+    const auth = getPrismAuthHeaders();
+    for (const [k, v] of Object.entries(auth)) {
+      if (!headers.has(k)) headers.set(k, v);
+    }
+    if (overrideToken) {
+      headers.set("Authorization", `Bearer ${overrideToken}`);
+    }
+    return headers;
+  };
+  let res = await fetch(url, { ...init, headers: buildHeaders() });
+  if (res.status === 401) {
+    const freshToken = await refreshPrismAuthToken();
+    if (freshToken) {
+      res = await fetch(url, { ...init, headers: buildHeaders(freshToken) });
+    }
   }
-  const res = await fetch(url, { ...init, headers });
   const text = await res.text();
   let parsed: unknown = null;
   if (text) {
@@ -125,6 +137,7 @@ export async function uploadCloudReplaysDirect(
   opts?: {
     scrimId?: string | null;
     teamTag?: string | null;
+    targetTeamId?: string | null;
     region?: ReplayRegion;
     packageName?: string | null;
     onProgress?: (done: number, total: number, currentFile: string) => void;
@@ -134,6 +147,10 @@ export async function uploadCloudReplaysDirect(
     throw new Error("Supabase client is not configured");
   }
   if (files.length === 0) return [];
+
+  const teamHeaders: Record<string, string> = opts?.targetTeamId
+    ? { "X-Team-Id": opts.targetTeamId }
+    : {};
 
   const fileMeta = await Promise.all(
     files.map(async (file) => ({
@@ -156,7 +173,7 @@ export async function uploadCloudReplaysDirect(
     }>;
   }>("/api/cloud/replays/upload-urls", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...teamHeaders },
     body: JSON.stringify({
       files: fileMeta.map((f) => ({
         filename: f.filename,
@@ -203,7 +220,7 @@ export async function uploadCloudReplaysDirect(
         povCount: number;
       }>("/api/cloud/replays/ingest-uploaded", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...teamHeaders },
         body: JSON.stringify({
           storagePath: slot.storagePath,
           filename: slot.filename,

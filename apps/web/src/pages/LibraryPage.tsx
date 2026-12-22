@@ -29,6 +29,10 @@ import {
   useGlobalLoadingIndicator,
 } from "../components/LoadingUI";
 import { BinImportGuide } from "../components/BinImportGuide";
+import {
+  PreImportTriageModal,
+  type PreImportSelectionEntry,
+} from "../components/PreImportTriageModal";
 import { TeamRosterModal } from "../components/TeamRosterModal";
 import { SortableHeader, toggleSort, type SortState } from "../components/SortableHeader";
 import { useAuth } from "../context/AuthContext";
@@ -100,7 +104,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   onOpenReplay,
   onOpenAnalysis,
 }) => {
-  const { authEnabled, activeTeam, profile } = useAuth();
+  const { authEnabled, activeTeam, teams: authTeams, profile } = useAuth();
   const canManageMatches =
     !authEnabled ||
     Boolean(profile?.isPlatformAdmin) ||
@@ -162,6 +166,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   const [editingMatch, setEditingMatch] = useState<ReplaySummary | null>(null);
   const [matchDraft, setMatchDraft] = useState({ scrimId: "", teamTag: "", mapName: "", notes: "" });
   const [savingEdit, setSavingEdit] = useState(false);
+  const [pendingImportFiles, setPendingImportFiles] = useState<File[] | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [initialLoading, setInitialLoading] = useState(
     () =>
@@ -406,45 +411,85 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       setBanner({ kind: "err", text: "No .bin replay files found in selection." });
       return;
     }
+    setBanner(null);
+    setPendingImportFiles(binFiles);
+  };
+
+  const executeConfirmedUpload = async (selected: PreImportSelectionEntry[]) => {
+    setPendingImportFiles(null);
+    if (selected.length === 0) return;
 
     setBusyAction("upload");
-    setUploadProgress({ done: 0, total: binFiles.length });
+    setUploadProgress({ done: 0, total: selected.length });
     setBanner(null);
     const controller = startCancelableOp(
-      "Bulk Importing .bin Replays",
-      `Decoding and indexing ${binFiles.length} replay file(s)...`,
+      "Importing Selected .bin Replays",
+      `Decoding and indexing ${selected.length} replay file(s)...`,
     );
 
     try {
       if (authEnabled && activeTeam && cloudBackendReady) {
-        const cloudResults = await uploadCloudReplaysDirect(binFiles, {
-          region: uploadRegion === "auto" ? undefined : uploadRegion,
-          scrimId: uploadScrimId || null,
-          teamTag: uploadTeamTag.trim() || null,
-          onProgress: (done, total) => setUploadProgress({ done, total }),
-        });
+        // Group files by destination team so 2-team players can route matches cleanly in one batch
+        const groups = new Map<string, File[]>();
+        for (const entry of selected) {
+          const tid = entry.targetTeamId || activeTeam.teamId;
+          const list = groups.get(tid) ?? [];
+          list.push(entry.file);
+          groups.set(tid, list);
+        }
+
+        let importedCnt = 0;
+        let mergedCnt = 0;
+        let dupCnt = 0;
+        let completedOverall = 0;
+        const errItems: Array<{ filename: string; error?: string }> = [];
+        const routeSummary: string[] = [];
+
+        for (const [targetTeamId, groupFiles] of groups.entries()) {
+          const cloudResults = await uploadCloudReplaysDirect(groupFiles, {
+            region: uploadRegion === "auto" ? undefined : uploadRegion,
+            scrimId: targetTeamId === activeTeam.teamId ? uploadScrimId || null : null,
+            teamTag: uploadTeamTag.trim() || null,
+            targetTeamId,
+            onProgress: (done) => setUploadProgress({ done: completedOverall + done, total: selected.length }),
+          });
+          completedOverall += groupFiles.length;
+          const gImp = cloudResults.filter((r) => r.status === "imported").length;
+          const gMrg = cloudResults.filter((r) => r.status === "merged").length;
+          const gDup = cloudResults.filter((r) => r.status === "duplicate").length;
+          const gErr = cloudResults.filter((r) => r.status === "error");
+          importedCnt += gImp;
+          mergedCnt += gMrg;
+          dupCnt += gDup;
+          errItems.push(...gErr);
+
+          const tm = authTeams.find((t) => t.teamId === targetTeamId);
+          const lbl = tm ? (tm.clanTag ? `[${tm.clanTag}] ${tm.name}` : tm.name) : "workspace";
+          if (gImp > 0 || gMrg > 0) {
+            routeSummary.push(`${gImp + gMrg} → ${lbl}`);
+          }
+        }
+
         invalidateClientCache("all");
         await refreshAll();
-        const importedCnt = cloudResults.filter((r) => r.status === "imported").length;
-        const mergedCnt = cloudResults.filter((r) => r.status === "merged").length;
-        const dupCnt = cloudResults.filter((r) => r.status === "duplicate").length;
-        const errItems = cloudResults.filter((r) => r.status === "error");
         if (errItems.length > 0) {
           setBanner({
             kind: "err",
             text: `Imported ${importedCnt}, merged POV ${mergedCnt}, duplicates ${dupCnt}, failed ${errItems.length}: ${errItems.map((e) => `${e.filename}: ${e.error}`).join(" | ")}`,
           });
         } else {
+          const routedText = routeSummary.length > 0 ? ` (${routeSummary.join(" · ")})` : "";
           setBanner({
             kind: "ok",
-            text: `Uploaded ${importedCnt} new, merged ${mergedCnt} POV(s), skipped ${dupCnt} duplicate(s) (decode-once cloud ingest).`,
+            text: `Uploaded ${importedCnt} new, merged ${mergedCnt} POV(s), skipped ${dupCnt} duplicate(s)${routedText}.`,
           });
           setImportDrawerOpen(false);
         }
         return;
       }
 
-      const res = await uploadReplayFilesBulk(binFiles, {
+      const filesToSend = selected.map((s) => s.file);
+      const res = await uploadReplayFilesBulk(filesToSend, {
         region: uploadRegion === "auto" ? undefined : uploadRegion,
         scrimId: uploadScrimId || null,
         teamTag: uploadTeamTag.trim() || null,
@@ -1986,6 +2031,19 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             </div>
           </form>
         </div>
+      )}
+
+      {pendingImportFiles && (
+        <PreImportTriageModal
+          open={Boolean(pendingImportFiles)}
+          files={pendingImportFiles}
+          teams={authTeams}
+          activeTeamId={activeTeam?.teamId ?? null}
+          defaultRegion={uploadRegion}
+          authEnabled={authEnabled}
+          onClose={() => setPendingImportFiles(null)}
+          onConfirm={(selected) => void executeConfirmedUpload(selected)}
+        />
       )}
 
       <TeamRosterModal
