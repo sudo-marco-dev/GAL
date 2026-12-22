@@ -26,6 +26,7 @@ import {
   removeTeamMember,
   revokeTeamInvite,
   updateTeamMemberRole,
+  updateTeamWorkspace,
   type CloudInviteRecord,
   type TeamAuditLogEntry,
 } from "../lib/cloudApi";
@@ -49,6 +50,7 @@ const ACTION_GROUP_LABELS: Record<string, string> = {
   player: "IGN Changes",
   invite: "Invites",
   member: "Members",
+  team: "Team Settings",
 };
 
 function actionTone(action: string): string {
@@ -86,6 +88,10 @@ export const TeamAdminPage: React.FC = () => {
   const [ignSearch, setIgnSearch] = useState("");
   const [aliasTarget, setAliasTarget] = useState<KnownPlayerRecord | null>(null);
   const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
+  const [editTeamOpen, setEditTeamOpen] = useState(false);
+  const [teamNameDraft, setTeamNameDraft] = useState("");
+  const [teamTagDraft, setTeamTagDraft] = useState("");
+  const [savingTeam, setSavingTeam] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -317,18 +323,36 @@ export const TeamAdminPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-[#eef0f5] flex items-center gap-2">
-            <Users className="w-5 h-5 text-teal-400" />
-            {activeTeam.clanTag ? `[${activeTeam.clanTag}] ` : ""}
-            {activeTeam.name}
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight text-[#eef0f5] flex items-center gap-2 flex-wrap">
+            <Users className="w-5 h-5 text-teal-400 shrink-0" />
+            <span>
+              {activeTeam.clanTag ? `[${activeTeam.clanTag}] ` : ""}
+              {activeTeam.name}
+            </span>
+            {isCaptainOrAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTeamNameDraft(activeTeam.name);
+                  setTeamTagDraft(activeTeam.clanTag ?? "");
+                  setEditTeamOpen(true);
+                }}
+                aria-label="Edit team name and clan tag"
+                title="Edit team name and clan tag"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-white/10 bg-[#13171f] text-[11px] font-medium text-[#a3a9b8] hover:text-teal-300"
+              >
+                <Pencil className="w-3 h-3" />
+                Edit
+              </button>
+            )}
           </h1>
           <p className="text-xs text-[#a3a9b8] mt-1">
             Role: <span className="text-teal-300 font-medium capitalize">{activeTeam.role}</span> · Manage members, canonical player IGNs, and immutable audit trail
           </p>
         </div>
 
-        <div className="inline-flex rounded-md border border-white/10 bg-[#0e1116] p-0.5 text-xs">
+        <div className="flex flex-wrap rounded-md border border-white/10 bg-[#0e1116] p-0.5 text-xs gap-0.5">
           {[
             { id: "roster" as TeamTab, label: "Roster & Invites", Icon: Users },
             {
@@ -819,6 +843,81 @@ export const TeamAdminPage: React.FC = () => {
               })
             )}
           </div>
+        </div>
+      )}
+
+      {editTeamOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingTeam) setEditTeamOpen(false);
+          }}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!teamNameDraft.trim()) return;
+              setSavingTeam(true);
+              setErrorMsg(null);
+              try {
+                await updateTeamWorkspace(activeTeam.teamId, {
+                  name: teamNameDraft.trim(),
+                  clanTag: teamTagDraft.trim() || null,
+                });
+                await refreshAuth();
+                setEditTeamOpen(false);
+                setStatusMsg("Updated team name and clan tag.");
+                void loadAuditLogs();
+              } catch (err) {
+                setErrorMsg(err instanceof Error ? err.message : "Failed to update team");
+              } finally {
+                setSavingTeam(false);
+              }
+            }}
+            className="w-full max-w-sm rounded-xl border border-white/10 bg-[#13171f] p-5 space-y-4 shadow-2xl text-xs"
+          >
+            <h2 className="text-sm font-semibold text-[#eef0f5]">Edit team workspace</h2>
+            <label className="block space-y-1">
+              <span className="text-[#a3a9b8]">Team name</span>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={teamNameDraft}
+                onChange={(e) => setTeamNameDraft(e.target.value)}
+                className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[#a3a9b8]">Clan tag (optional)</span>
+              <input
+                type="text"
+                maxLength={16}
+                value={teamTagDraft}
+                onChange={(e) => setTeamTagDraft(e.target.value)}
+                placeholder="e.g. NER"
+                className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 font-mono text-[#eef0f5]"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditTeamOpen(false)}
+                className="px-3 py-1.5 rounded border border-white/10 text-[#a3a9b8]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingTeam || teamNameDraft.trim().length < 2}
+                className="px-3.5 py-1.5 rounded bg-[#eef0f5] text-[#0b0d11] font-semibold disabled:opacity-50"
+              >
+                {savingTeam ? "Saving..." : "Save changes"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

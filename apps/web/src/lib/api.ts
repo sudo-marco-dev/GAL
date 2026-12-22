@@ -1030,6 +1030,21 @@ export async function createAnnotation(
   });
 }
 
+export async function updateAnnotation(
+  replayId: string,
+  annotationId: string,
+  patch: { label?: string | null; color?: string | null; roundLabel?: string | null; tMs?: number | null },
+): Promise<{ annotation: AnnotationRecord }> {
+  return requestJson(
+    `/api/annotations/${encodeURIComponent(replayId)}/${encodeURIComponent(annotationId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    },
+  );
+}
+
 export async function deleteAnnotation(
   replayId: string,
   annotationId: string,
@@ -1366,6 +1381,24 @@ export async function saveStrat(body: {
   });
 }
 
+export async function updateStrat(
+  id: string,
+  patch: {
+    title?: string;
+    mode?: "hardpoint" | "snd" | "control" | "general";
+    side?: string | null;
+    tags?: string[];
+    strokes?: AnnotationGeometry[];
+    notes?: string | null;
+  },
+): Promise<{ strat: StratRecord }> {
+  return requestJson(`/api/strats/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
 export async function deleteStrat(id: string): Promise<{ deleted: boolean; id: string }> {
   return requestJson(`/api/strats/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
@@ -1389,6 +1422,17 @@ export async function createCallout(body: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  });
+}
+
+export async function updateCallout(
+  id: string,
+  patch: { name?: string; x?: number; z?: number; color?: string | null },
+): Promise<{ callout: CalloutRecord }> {
+  return requestJson(`/api/callouts/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
   });
 }
 

@@ -439,3 +439,14 @@ export async function resetPlayerAlias(playerUid: string): Promise<{ deleted: bo
     method: "DELETE",
   });
 }
+
+export async function updateTeamWorkspace(
+  teamId: string,
+  input: { name?: string; clanTag?: string | null },
+): Promise<{ team: { teamId: string; slug: string; name: string; clanTag: string | null } }> {
+  return cloudJson(`/api/teams/${encodeURIComponent(teamId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}

@@ -461,4 +461,59 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
       return { ok: true };
     },
   );
+
+  fastify.patch<{ Params: { teamId: string } }>("/api/teams/:teamId", async (request, reply) => {
+    if (!isCloudSupabaseEnabled()) return reply.code(503).send({ error: "Supabase not configured" });
+    const user = await verifySupabaseRequestUser(request.headers.authorization);
+    if (!user) return reply.code(401).send({ error: "Authentication required" });
+    const teamId = z.string().uuid().parse(request.params.teamId);
+    const body = z
+      .object({
+        name: z.string().trim().min(2).max(80).optional(),
+        clanTag: z.string().trim().max(16).nullable().optional(),
+      })
+      .parse(request.body ?? {});
+    const admin = getAdminSupabaseClient();
+    const { data: membership } = await admin
+      .from("team_members")
+      .select("role")
+      .eq("team_id", teamId)
+      .eq("user_id", user.userId)
+      .maybeSingle();
+    if (!user.isPlatformAdmin && membership?.role !== "captain") {
+      return reply.code(403).send({ error: "Captain role required to update team details" });
+    }
+    const patch: Record<string, unknown> = {};
+    if (body.name !== undefined) patch.name = body.name;
+    if (body.clanTag !== undefined) patch.clan_tag = body.clanTag ? body.clanTag.trim() : null;
+    if (Object.keys(patch).length === 0) {
+      return reply.code(400).send({ error: "No fields provided to update" });
+    }
+    const { data, error } = await admin
+      .from("teams")
+      .update(patch)
+      .eq("id", teamId)
+      .select("id, slug, name, clan_tag")
+      .maybeSingle();
+    if (error) return reply.code(500).send({ error: error.message });
+    if (!data) return reply.code(404).send({ error: "Team not found" });
+    await recordTeamAuditLog(admin, {
+      teamId,
+      user,
+      actorRole: user.isPlatformAdmin ? "admin" : membership?.role ?? "captain",
+      action: "team.update",
+      entityType: "team",
+      entityId: teamId,
+      summary: `Updated team workspace to ${data.clan_tag ? `[${data.clan_tag}] ` : ""}${data.name}`,
+      metadata: { fields: Object.keys(patch), name: data.name, clanTag: data.clan_tag },
+    });
+    return {
+      team: {
+        teamId: data.id,
+        slug: data.slug,
+        name: data.name,
+        clanTag: data.clan_tag,
+      },
+    };
+  });
 };

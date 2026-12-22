@@ -1181,36 +1181,45 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     };
   });
 
-  fastify.post("/api/annotations", async (request, reply) => {
-    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
-    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
-    const body = z
-      .object({
-        replayId: z.string().uuid(),
-        roundLabel: z.string().nullable().optional(),
-        tMs: z.number().nullable().optional(),
-        kind: z.string().default("stroke"),
-        geometry: z.any(),
-        label: z.string().nullable().optional(),
-        color: z.string().nullable().optional(),
-      })
-      .parse(request.body);
+  const createAnnotationSchema = z.object({
+    replayId: z.string().uuid().optional(),
+    roundLabel: z.string().nullable().optional(),
+    tMs: z.number().nullable().optional(),
+    kind: z.string().default("stroke"),
+    geometry: z.any(),
+    label: z.string().max(240).nullable().optional(),
+    color: z.string().max(32).nullable().optional(),
+  });
+
+  const insertAnnotation = async (
+    teamId: string,
+    userId: string,
+    matchId: string,
+    body: z.infer<typeof createAnnotationSchema>,
+  ) => {
     const admin = getAdminSupabaseClient();
-    const { data, error } = await admin
+    return admin
       .from("annotations")
       .insert({
-        team_id: ctx.teamId,
-        match_id: body.replayId,
+        team_id: teamId,
+        match_id: matchId,
         round_label: body.roundLabel ?? null,
         t_ms: body.tMs ?? null,
         kind: body.kind,
         geometry_json: body.geometry,
         label: body.label ?? null,
         color: body.color ?? null,
-        created_by: ctx.user.userId,
+        created_by: userId,
       })
       .select("*")
       .single();
+  };
+
+  fastify.post("/api/annotations", async (request, reply) => {
+    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const body = createAnnotationSchema.extend({ replayId: z.string().uuid() }).parse(request.body);
+    const { data, error } = await insertAnnotation(ctx.teamId, ctx.user.userId, body.replayId, body);
     if (error) return reply.code(500).send({ error: error.message });
     return reply.code(201).send({
       annotation: {
@@ -1227,6 +1236,96 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     });
   });
 
+  fastify.post<{ Params: { replayId: string } }>("/api/annotations/:replayId", async (request, reply) => {
+    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const body = createAnnotationSchema.parse(request.body);
+    const { data, error } = await insertAnnotation(ctx.teamId, ctx.user.userId, request.params.replayId, body);
+    if (error) return reply.code(500).send({ error: error.message });
+    return reply.code(201).send({
+      annotation: {
+        id: data.id,
+        replayId: data.match_id,
+        roundLabel: data.round_label,
+        tMs: data.t_ms,
+        kind: data.kind,
+        geometry: data.geometry_json,
+        label: data.label,
+        color: data.color,
+        createdAt: Date.parse(data.created_at) || Date.now(),
+      },
+    });
+  });
+
+  const patchAnnotationHandler = async (
+    authHeader: string | undefined,
+    teamHeader: string | string[] | undefined,
+    annotationId: string,
+    rawBody: unknown,
+    reply: { code: (s: number) => { send: (v: unknown) => unknown } },
+  ) => {
+    const ctx = await resolveTeamCtx(authHeader, teamHeader);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const body = z
+      .object({
+        label: z.string().trim().max(240).nullable().optional(),
+        color: z.string().trim().max(32).nullable().optional(),
+        roundLabel: z.string().trim().max(80).nullable().optional(),
+        tMs: z.number().nullable().optional(),
+      })
+      .parse(rawBody ?? {});
+    const patch: Record<string, unknown> = {};
+    if (body.label !== undefined) patch.label = body.label;
+    if (body.color !== undefined) patch.color = body.color;
+    if (body.roundLabel !== undefined) patch.round_label = body.roundLabel;
+    if (body.tMs !== undefined) patch.t_ms = body.tMs;
+    const admin = getAdminSupabaseClient();
+    const { data, error } = await admin
+      .from("annotations")
+      .update(patch)
+      .eq("id", annotationId)
+      .eq("team_id", ctx.teamId)
+      .select("*")
+      .maybeSingle();
+    if (error) return reply.code(500).send({ error: error.message });
+    if (!data) return reply.code(404).send({ error: "Annotation not found" });
+    return {
+      annotation: {
+        id: data.id,
+        replayId: data.match_id,
+        roundLabel: data.round_label,
+        tMs: data.t_ms,
+        kind: data.kind,
+        geometry: data.geometry_json,
+        label: data.label,
+        color: data.color,
+        createdAt: Date.parse(data.created_at) || Date.now(),
+      },
+    };
+  };
+
+  fastify.patch<{ Params: { id: string } }>("/api/annotations/:id", async (request, reply) =>
+    patchAnnotationHandler(
+      request.headers.authorization,
+      request.headers["x-team-id"],
+      request.params.id,
+      request.body,
+      reply,
+    ),
+  );
+
+  fastify.patch<{ Params: { replayId: string; annotationId: string } }>(
+    "/api/annotations/:replayId/:annotationId",
+    async (request, reply) =>
+      patchAnnotationHandler(
+        request.headers.authorization,
+        request.headers["x-team-id"],
+        request.params.annotationId,
+        request.body,
+        reply,
+      ),
+  );
+
   fastify.delete<{ Params: { id: string } }>("/api/annotations/:id", async (request, reply) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
@@ -1234,6 +1333,21 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     await admin.from("annotations").delete().eq("id", request.params.id).eq("team_id", ctx.teamId);
     return { deleted: true, id: request.params.id };
   });
+
+  fastify.delete<{ Params: { replayId: string; annotationId: string } }>(
+    "/api/annotations/:replayId/:annotationId",
+    async (request, reply) => {
+      const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
+      if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+      const admin = getAdminSupabaseClient();
+      await admin
+        .from("annotations")
+        .delete()
+        .eq("id", request.params.annotationId)
+        .eq("team_id", ctx.teamId);
+      return { deleted: true, id: request.params.annotationId };
+    },
+  );
 
   // --- Playbook Strats & Callouts ---
   fastify.get("/api/strats", async (request, reply) => {
@@ -1307,6 +1421,51 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     });
   });
 
+  fastify.patch<{ Params: { id: string } }>("/api/strats/:id", async (request, reply) => {
+    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const body = z
+      .object({
+        title: z.string().trim().min(1).max(160).optional(),
+        mode: z.string().min(1).max(40).optional(),
+        side: z.string().trim().max(40).nullable().optional(),
+        tags: z.array(z.string()).optional(),
+        strokes: z.array(z.any()).optional(),
+        notes: z.string().max(4000).nullable().optional(),
+      })
+      .parse(request.body ?? {});
+    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (body.title !== undefined) patch.title = body.title;
+    if (body.mode !== undefined) patch.mode = body.mode;
+    if (body.side !== undefined) patch.side = body.side;
+    if (body.tags !== undefined) patch.tags = body.tags;
+    if (body.strokes !== undefined) patch.strokes_json = body.strokes;
+    if (body.notes !== undefined) patch.notes = body.notes;
+    const admin = getAdminSupabaseClient();
+    const { data, error } = await admin
+      .from("strats")
+      .update(patch)
+      .eq("id", request.params.id)
+      .eq("team_id", ctx.teamId)
+      .select("*")
+      .maybeSingle();
+    if (error) return reply.code(500).send({ error: error.message });
+    if (!data) return reply.code(404).send({ error: "Strat not found" });
+    return {
+      strat: {
+        id: data.id,
+        mapId: data.map_id,
+        mode: data.mode,
+        title: data.title,
+        side: data.side,
+        tags: data.tags ?? [],
+        strokes: data.strokes_json ?? [],
+        notes: data.notes,
+        updatedAt: Date.parse(data.updated_at) || Date.now(),
+      },
+    };
+  });
+
   fastify.delete<{ Params: { id: string } }>("/api/strats/:id", async (request, reply) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
@@ -1374,6 +1533,45 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
         createdAt: Date.parse(data.created_at) || Date.now(),
       },
     });
+  });
+
+  fastify.patch<{ Params: { id: string } }>("/api/callouts/:id", async (request, reply) => {
+    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const body = z
+      .object({
+        name: z.string().trim().min(1).max(80).optional(),
+        x: z.number().finite().optional(),
+        z: z.number().finite().optional(),
+        color: z.string().trim().max(32).nullable().optional(),
+      })
+      .parse(request.body ?? {});
+    const patch: Record<string, unknown> = {};
+    if (body.name !== undefined) patch.name = body.name;
+    if (body.x !== undefined) patch.x = body.x;
+    if (body.z !== undefined) patch.z = body.z;
+    if (body.color !== undefined) patch.color = body.color;
+    const admin = getAdminSupabaseClient();
+    const { data, error } = await admin
+      .from("callouts")
+      .update(patch)
+      .eq("id", request.params.id)
+      .eq("team_id", ctx.teamId)
+      .select("*")
+      .maybeSingle();
+    if (error) return reply.code(500).send({ error: error.message });
+    if (!data) return reply.code(404).send({ error: "Callout not found" });
+    return {
+      callout: {
+        id: data.id,
+        mapId: data.map_id,
+        name: data.name,
+        x: data.x,
+        z: data.z,
+        color: data.color,
+        createdAt: Date.parse(data.created_at) || Date.now(),
+      },
+    };
   });
 
   fastify.delete<{ Params: { id: string } }>("/api/callouts/:id", async (request, reply) => {

@@ -19,6 +19,7 @@ import {
   MapPin,
   PanelRightClose,
   PanelRightOpen,
+  Pencil,
   Play,
   Printer,
   Save,
@@ -78,6 +79,7 @@ import {
   mergeReplayPov,
   patchReplay,
   triggerBlobDownload,
+  updateAnnotation,
   type AnnotationGeometry,
   type AnnotationRecord,
   type DebriefPngChunk,
@@ -460,8 +462,21 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   };
 
   const handleDeleteAnnotation = async (annotationId: string) => {
+    if (!window.confirm("Delete this timestamped note/drawing?")) return;
     await deleteAnnotation(replayId, annotationId);
     setAnnotations((prev) => prev.filter((a) => a.id !== annotationId));
+  };
+
+  const handleRenameAnnotation = async (ann: AnnotationRecord) => {
+    const nextLabel = window.prompt(
+      "Edit note label (leave blank to clear):",
+      ann.label ?? "",
+    );
+    if (nextLabel === null) return;
+    const res = await updateAnnotation(replayId, ann.id, {
+      label: nextLabel.trim() || null,
+    });
+    setAnnotations((prev) => prev.map((a) => (a.id === ann.id ? res.annotation : a)));
   };
 
   const handleSaveNotes = async () => {
@@ -874,7 +889,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   onSelectReplay(e.target.value);
                 }
               }}
-              className="no-print rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1.5 text-xs text-slate-200 max-w-[270px]"
+              className="no-print rounded border border-white/10 bg-[#0b0d11] px-2.5 py-1.5 text-xs text-slate-200 w-full sm:w-auto sm:max-w-[270px]"
               title="Switch directly to another match"
             >
               {switcherReplays.map((r) => {
@@ -1647,14 +1662,25 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                             </span>
                           )}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteAnnotation(ann.id)}
-                          aria-label={`Delete annotation ${ann.id}`}
-                          className="text-slate-500 hover:text-rose-400 ml-2 shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1.5 ml-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleRenameAnnotation(ann)}
+                            aria-label={`Edit annotation ${ann.id}`}
+                            title="Edit note label"
+                            className="text-slate-500 hover:text-teal-300"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAnnotation(ann.id)}
+                            aria-label={`Delete annotation ${ann.id}`}
+                            className="text-slate-500 hover:text-rose-400"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>

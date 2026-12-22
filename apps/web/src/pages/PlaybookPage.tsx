@@ -31,6 +31,8 @@ import {
   fetchMaps,
   fetchStrats,
   saveStrat,
+  updateCallout,
+  updateStrat,
   type AnnotationGeometry,
   type CalloutRecord,
   type CatalogMapEntry,
@@ -67,6 +69,16 @@ export const PlaybookPage: React.FC = () => {
   const [loadingMapData, setLoadingMapData] = useState(true);
   const [hasLoadedMapData, setHasLoadedMapData] = useState(false);
   const [savingStrat, setSavingStrat] = useState(false);
+  const [editingStrat, setEditingStrat] = useState<StratRecord | null>(null);
+  const [stratEditDraft, setStratEditDraft] = useState({
+    title: "",
+    mode: "snd" as "hardpoint" | "snd" | "control" | "general",
+    side: "",
+    notes: "",
+  });
+  const [editingCallout, setEditingCallout] = useState<CalloutRecord | null>(null);
+  const [calloutEditDraft, setCalloutEditDraft] = useState({ name: "", color: "#14b8a6" });
+  const [savingEdit, setSavingEdit] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const mapDataAbortRef = useRef<AbortController | null>(null);
 
@@ -872,17 +884,38 @@ export const PlaybookPage: React.FC = () => {
                         {(s.strokes ?? []).length} strokes
                       </div>
                     </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await deleteStrat(s.id);
-                        if (activeStratId === s.id) setActiveStratId(undefined);
-                        await loadMapData();
-                      }}
-                      className="text-slate-500 hover:text-rose-400 ml-2"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1.5 ml-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingStrat(s);
+                          setStratEditDraft({
+                            title: s.title,
+                            mode: (s.mode ?? "general") as "hardpoint" | "snd" | "control" | "general",
+                            side: s.side ?? "",
+                            notes: s.notes ?? "",
+                          });
+                        }}
+                        aria-label={`Edit strat ${s.title}`}
+                        title="Edit strat details"
+                        className="text-slate-500 hover:text-teal-300"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.confirm(`Delete strat "${s.title}"?`)) return;
+                          await deleteStrat(s.id);
+                          if (activeStratId === s.id) setActiveStratId(undefined);
+                          await loadMapData();
+                        }}
+                        aria-label={`Delete strat ${s.title}`}
+                        className="text-slate-500 hover:text-rose-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -909,10 +942,24 @@ export const PlaybookPage: React.FC = () => {
                     {c.name}
                     <button
                       type="button"
+                      onClick={() => {
+                        setEditingCallout(c);
+                        setCalloutEditDraft({ name: c.name, color: c.color ?? "#14b8a6" });
+                      }}
+                      aria-label={`Edit callout ${c.name}`}
+                      title="Edit callout"
+                      className="text-slate-500 hover:text-teal-300"
+                    >
+                      <Pencil className="w-2.5 h-2.5" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={async () => {
+                        if (!window.confirm(`Delete callout "${c.name}"?`)) return;
                         await deleteCallout(c.id);
                         await loadMapData();
                       }}
+                      aria-label={`Delete callout ${c.name}`}
                       className="text-slate-500 hover:text-rose-400"
                     >
                       ×
@@ -924,6 +971,201 @@ export const PlaybookPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {editingStrat && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingEdit) setEditingStrat(null);
+          }}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!stratEditDraft.title.trim()) return;
+              setSavingEdit(true);
+              try {
+                await updateStrat(editingStrat.id, {
+                  title: stratEditDraft.title.trim(),
+                  mode: stratEditDraft.mode,
+                  side: stratEditDraft.side.trim() || null,
+                  notes: stratEditDraft.notes.trim() || null,
+                });
+                if (activeStratId === editingStrat.id) {
+                  setTitle(stratEditDraft.title.trim());
+                  setSide(stratEditDraft.side.trim());
+                  setNotes(stratEditDraft.notes.trim());
+                }
+                setEditingStrat(null);
+                await loadMapData();
+              } catch (err) {
+                setLoadError(err instanceof Error ? err.message : "Failed to update strat");
+              } finally {
+                setSavingEdit(false);
+              }
+            }}
+            className="w-full max-w-md rounded-xl border border-white/10 bg-[#13171f] p-5 space-y-4 shadow-2xl text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#eef0f5]">Edit playbook strat</h2>
+              <button type="button" onClick={() => setEditingStrat(null)} className="text-[#7a8296] hover:text-[#eef0f5]">
+                ×
+              </button>
+            </div>
+            <div className="space-y-2.5">
+              <label className="block space-y-1">
+                <span className="text-[#a3a9b8]">Title</span>
+                <input
+                  type="text"
+                  required
+                  value={stratEditDraft.title}
+                  onChange={(e) => setStratEditDraft((d) => ({ ...d, title: e.target.value }))}
+                  className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="text-[#a3a9b8]">Mode</span>
+                  <select
+                    value={stratEditDraft.mode}
+                    onChange={(e) =>
+                      setStratEditDraft((d) => ({
+                        ...d,
+                        mode: e.target.value as "hardpoint" | "snd" | "control" | "general",
+                      }))
+                    }
+                    className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                  >
+                    <option value="snd">S&amp;D</option>
+                    <option value="hardpoint">Hardpoint</option>
+                    <option value="control">Control</option>
+                    <option value="general">General</option>
+                  </select>
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[#a3a9b8]">Side</span>
+                  <input
+                    type="text"
+                    value={stratEditDraft.side}
+                    onChange={(e) => setStratEditDraft((d) => ({ ...d, side: e.target.value }))}
+                    placeholder="ATK / DEF"
+                    className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-[#a3a9b8]">Notes</span>
+                <textarea
+                  rows={3}
+                  value={stratEditDraft.notes}
+                  onChange={(e) => setStratEditDraft((d) => ({ ...d, notes: e.target.value }))}
+                  className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingStrat(null)}
+                className="px-3 py-1.5 rounded border border-white/10 text-[#a3a9b8]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit || !stratEditDraft.title.trim()}
+                className="px-3.5 py-1.5 rounded bg-[#eef0f5] text-[#0b0d11] font-semibold disabled:opacity-50"
+              >
+                {savingEdit ? "Saving..." : "Save changes"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editingCallout && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingEdit) setEditingCallout(null);
+          }}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!calloutEditDraft.name.trim()) return;
+              setSavingEdit(true);
+              try {
+                await updateCallout(editingCallout.id, {
+                  name: calloutEditDraft.name.trim(),
+                  color: calloutEditDraft.color,
+                });
+                setEditingCallout(null);
+                await loadMapData();
+              } catch (err) {
+                setLoadError(err instanceof Error ? err.message : "Failed to update callout");
+              } finally {
+                setSavingEdit(false);
+              }
+            }}
+            className="w-full max-w-sm rounded-xl border border-white/10 bg-[#13171f] p-5 space-y-4 shadow-2xl text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#eef0f5]">Edit callout</h2>
+              <button type="button" onClick={() => setEditingCallout(null)} className="text-[#7a8296] hover:text-[#eef0f5]">
+                ×
+              </button>
+            </div>
+            <label className="block space-y-1">
+              <span className="text-[#a3a9b8]">Label</span>
+              <input
+                type="text"
+                required
+                value={calloutEditDraft.name}
+                onChange={(e) => setCalloutEditDraft((d) => ({ ...d, name: e.target.value }))}
+                className="w-full rounded border border-white/10 bg-[#0b0d11] px-2.5 py-2 text-[#eef0f5]"
+              />
+            </label>
+            <div className="space-y-1">
+              <span className="text-[#a3a9b8]">Color</span>
+              <div className="flex gap-2">
+                {COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setCalloutEditDraft((d) => ({ ...d, color: c }))}
+                    className={`w-6 h-6 rounded-full border-2 ${
+                      calloutEditDraft.color === c ? "border-[#eef0f5]" : "border-transparent"
+                    }`}
+                    style={{ backgroundColor: c }}
+                    aria-label={`Set color ${c}`}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingCallout(null)}
+                className="px-3 py-1.5 rounded border border-white/10 text-[#a3a9b8]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit || !calloutEditDraft.name.trim()}
+                className="px-3.5 py-1.5 rounded bg-[#eef0f5] text-[#0b0d11] font-semibold disabled:opacity-50"
+              >
+                {savingEdit ? "Saving..." : "Save"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

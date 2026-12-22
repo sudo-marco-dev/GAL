@@ -280,8 +280,15 @@ const AppShell: React.FC = () => {
       } bg-[#0b0d11] text-slate-100 flex`}
     >
       <TopProgressBar active={globalLoading || navigatingReplay} />
+      {mobileMenuOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setMobileMenuOpen(false)}
+          className="no-print fixed inset-0 z-30 bg-black/65 backdrop-blur-[1px] lg:hidden"
+        />
+      )}
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-40 w-60 border-r border-white/[0.08] bg-[#0e1116] flex flex-col justify-between transition-transform lg:static lg:translate-x-0 ${
+        className={`no-print fixed inset-y-0 left-0 z-40 w-60 max-w-[85vw] overflow-y-auto border-r border-white/[0.08] bg-[#0e1116] flex flex-col justify-between transition-transform lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -406,16 +413,22 @@ const AppShell: React.FC = () => {
       </aside>
 
       <div className={`flex-1 flex flex-col min-w-0 ${isStudio ? "min-h-0 overflow-hidden" : ""}`}>
-        <header className="no-print lg:hidden shrink-0 flex items-center justify-between border-b border-white/10 bg-[#12161d] px-4 h-12">
+        <header className="no-print sticky top-0 z-20 lg:hidden shrink-0 flex items-center justify-between border-b border-white/[0.08] bg-[#0e1116]/95 backdrop-blur-sm px-3.5 h-12">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className="text-slate-300 hover:text-white inline-flex items-center gap-2 text-xs font-medium"
+            aria-label="Open navigation menu"
+            className="text-[#eef0f5] hover:text-teal-300 inline-flex items-center gap-2 text-xs font-medium py-1.5 pr-2"
           >
             <Menu className="w-4 h-4" />
-            Menu
+            <span>Menu</span>
           </button>
-          <span className="text-xs font-semibold tracking-tight text-slate-100">PRISM</span>
+          <div className="inline-flex items-center gap-1.5 min-w-0">
+            <PrismLogoMark className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+            <span className="text-xs font-semibold tracking-tight text-[#eef0f5] truncate">
+              PRISM{activeTeam ? ` · ${activeTeam.clanTag ?? activeTeam.name}` : ""}
+            </span>
+          </div>
         </header>
 
         <main
@@ -423,7 +436,7 @@ const AppShell: React.FC = () => {
           className={
             isStudio
               ? "flex-1 min-h-0 w-full max-w-[1720px] mx-auto px-3 lg:px-4 py-2.5 flex flex-col overflow-hidden"
-              : "flex-1 max-w-[1600px] w-full mx-auto px-4 lg:px-6 py-4 lg:py-5"
+              : "flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-4 lg:px-6 py-3.5 lg:py-5"
           }
         >
           {route.view === "library" && (
