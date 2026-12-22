@@ -69,6 +69,9 @@ export interface CloudTeamRecord {
   name: string;
   clan_tag: string | null;
   created_at: string;
+  member_count?: number;
+  match_count?: number;
+  active_invite_count?: number;
 }
 
 export interface CloudInviteRecord {
@@ -448,5 +451,13 @@ export async function updateTeamWorkspace(
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
+  });
+}
+
+export async function deleteAdminTeam(
+  teamId: string,
+): Promise<{ ok: boolean; deletedTeamId: string; deletedName: string }> {
+  return cloudJson(`/api/teams/${encodeURIComponent(teamId)}`, {
+    method: "DELETE",
   });
 }

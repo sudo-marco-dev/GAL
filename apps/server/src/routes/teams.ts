@@ -96,12 +96,37 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
     if (!user.isPlatformAdmin) return reply.code(403).send({ error: "Platform Admin required" });
 
     const admin = getAdminSupabaseClient();
-    const { data, error } = await admin
-      .from("teams")
-      .select("id, slug, name, clan_tag, created_at")
-      .order("created_at", { ascending: true });
-    if (error) return reply.code(500).send({ error: error.message });
-    return { teams: data ?? [] };
+    const [teamsRes, membersRes, matchesRes, invitesRes] = await Promise.all([
+      admin.from("teams").select("id, slug, name, clan_tag, created_at").order("created_at", { ascending: true }),
+      admin.from("team_members").select("team_id"),
+      admin.from("matches").select("team_id"),
+      admin.from("team_invites").select("team_id, revoked, max_uses, uses_count, expires_at"),
+    ]);
+    if (teamsRes.error) return reply.code(500).send({ error: teamsRes.error.message });
+    const nowMs = Date.now();
+    const memberCounts = new Map<string, number>();
+    for (const r of membersRes.data ?? []) {
+      memberCounts.set(r.team_id, (memberCounts.get(r.team_id) ?? 0) + 1);
+    }
+    const matchCounts = new Map<string, number>();
+    for (const r of matchesRes.data ?? []) {
+      matchCounts.set(r.team_id, (matchCounts.get(r.team_id) ?? 0) + 1);
+    }
+    const activeInviteCounts = new Map<string, number>();
+    for (const inv of invitesRes.data ?? []) {
+      const expired = inv.expires_at ? Date.parse(inv.expires_at) < nowMs : false;
+      const exhausted = inv.max_uses !== null && inv.uses_count >= inv.max_uses;
+      if (!inv.revoked && !expired && !exhausted) {
+        activeInviteCounts.set(inv.team_id, (activeInviteCounts.get(inv.team_id) ?? 0) + 1);
+      }
+    }
+    const teams = (teamsRes.data ?? []).map((t) => ({
+      ...t,
+      member_count: memberCounts.get(t.id) ?? 0,
+      match_count: matchCounts.get(t.id) ?? 0,
+      active_invite_count: activeInviteCounts.get(t.id) ?? 0,
+    }));
+    return { teams };
   });
 
   fastify.post("/api/admin/teams", async (request, reply) => {
@@ -223,6 +248,9 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
     if (!user.isPlatformAdmin && membership?.role !== "captain" && membership?.role !== "coach") {
       return reply.code(403).send({ error: "Captain or Coach role required" });
     }
+    if (!user.isPlatformAdmin && membership?.role === "coach" && body.role === "captain") {
+      return reply.code(403).send({ error: "Only Captains or Platform Admins can create Captain invite codes" });
+    }
 
     const { data: team } = await admin.from("teams").select("clan_tag").eq("id", teamId).maybeSingle();
     const prefix =
@@ -284,10 +312,14 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
 
       const { data: invRow } = await admin
         .from("team_invites")
-        .select("code")
+        .select("code, role")
         .eq("id", inviteId)
         .eq("team_id", teamId)
         .maybeSingle();
+
+      if (!user.isPlatformAdmin && membership?.role === "coach" && invRow?.role === "captain") {
+        return reply.code(403).send({ error: "Only Captains or Platform Admins can revoke Captain invite codes" });
+      }
 
       const { error } = await admin
         .from("team_invites")
@@ -515,5 +547,44 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
         clanTag: data.clan_tag,
       },
     };
+  });
+
+  fastify.delete<{ Params: { teamId: string } }>("/api/teams/:teamId", async (request, reply) => {
+    if (!isCloudSupabaseEnabled()) return reply.code(503).send({ error: "Supabase not configured" });
+    const user = await verifySupabaseRequestUser(request.headers.authorization);
+    if (!user) return reply.code(401).send({ error: "Authentication required" });
+    if (!user.isPlatformAdmin) return reply.code(403).send({ error: "Platform Admin required to delete teams" });
+
+    const teamId = z.string().uuid().parse(request.params.teamId);
+    const admin = getAdminSupabaseClient();
+    const { data: existing } = await admin
+      .from("teams")
+      .select("id, name, slug")
+      .eq("id", teamId)
+      .maybeSingle();
+    if (!existing) return reply.code(404).send({ error: "Team not found" });
+
+    const [matchesRes, povsRes] = await Promise.all([
+      admin.from("matches").select("crep_storage_path").eq("team_id", teamId),
+      admin.from("match_povs").select("raw_storage_path").eq("team_id", teamId),
+    ]);
+    const crepPaths = (matchesRes.data ?? [])
+      .map((m) => m.crep_storage_path)
+      .filter((p): p is string => Boolean(p));
+    const rawPaths = (povsRes.data ?? [])
+      .map((p) => p.raw_storage_path)
+      .filter((p): p is string => Boolean(p));
+
+    const { error } = await admin.from("teams").delete().eq("id", teamId);
+    if (error) return reply.code(500).send({ error: error.message });
+
+    for (let i = 0; i < crepPaths.length; i += 100) {
+      await admin.storage.from("replays-crep").remove(crepPaths.slice(i, i + 100)).catch(() => {});
+    }
+    for (let i = 0; i < rawPaths.length; i += 100) {
+      await admin.storage.from("replays-raw").remove(rawPaths.slice(i, i + 100)).catch(() => {});
+    }
+
+    return { ok: true, deletedTeamId: teamId, deletedName: existing.name };
   });
 };
