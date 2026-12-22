@@ -50,7 +50,7 @@ export const TeamSideSwitcher: React.FC<TeamSideSwitcherProps> = ({
   const oppLabel = focusSide === "us" ? opponentTeamLabel : focusTeamLabel;
 
   return (
-    <div className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-[#0b0d11] p-1 text-[11px] no-print">
+    <div className="flex flex-wrap items-center gap-1 rounded-md border border-white/[0.08] bg-[#0b0d11] p-1 text-[11px] max-w-full no-print">
       <button
         type="button"
         onClick={() => onChangeSide("us")}

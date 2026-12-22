@@ -213,7 +213,7 @@ export const BroadcastTopBar: React.FC<BroadcastTopBarProps> = ({
   return (
     <div
       data-testid="broadcast-top-bar"
-      className="grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] gap-2 items-stretch rounded-lg border border-white/10 bg-[#0b0d11]/95 p-2 shadow-lg"
+      className="grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] gap-2 items-stretch rounded-lg border border-white/10 bg-[#0b0d11]/95 p-2 shadow-lg max-w-full overflow-hidden"
     >
       {/* Top-Left: Team A (5 Player Cards) */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 min-w-0">
@@ -234,7 +234,7 @@ export const BroadcastTopBar: React.FC<BroadcastTopBarProps> = ({
       </div>
 
       {/* Top-Center: Broadcast Scoreboard */}
-      <div className="flex flex-col items-center justify-center rounded-md border border-white/10 bg-[#13171f] px-4 py-1.5 min-w-[210px] shrink-0">
+      <div className="flex flex-col items-center justify-center rounded-md border border-white/10 bg-[#13171f] px-3 sm:px-4 py-1.5 min-w-0 lg:min-w-[210px] shrink-0">
         <div className="text-[10px] font-mono text-[#a3a9b8] tabular-nums">
           Match time {formatSignedMatchClockMs(timeMs, liveStartMs)} · {modeLabel}
         </div>

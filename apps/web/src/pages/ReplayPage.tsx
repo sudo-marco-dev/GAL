@@ -842,7 +842,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
             </button>
           )}
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <h1 className="text-sm font-semibold text-slate-100">
                 {getTacticalMapById(replay.meta.mapId)?.displayName ?? replay.meta.mapName}
               </h1>
@@ -918,7 +918,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
           {analyticsLoading && <UpdatingBadge label="Hydrating analytics..." />}
           {busyGhost && <UpdatingBadge label="Loading ghost..." />}
           {/* Segmented View Toggle */}
-          <div className="flex items-center rounded-md border border-white/10 bg-[#0b0d11] p-0.5 text-xs">
+          <div className="flex flex-wrap items-center rounded-md border border-white/10 bg-[#0b0d11] p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setViewMode("replay")}
@@ -1013,7 +1013,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
             </button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <select
                 aria-label="Select library replay to merge"
                 value={mergeSecondaryId}
@@ -1055,7 +1055,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
 
       {/* VIEW 1: FULL-WIDTH BROADCAST HUD + COLLAPSIBLE INSPECTOR DRAWER */}
       {viewMode === "replay" && (
-        <div className="relative space-y-2.5">
+        <div className="relative space-y-2.5 max-w-full overflow-x-clip">
           {liveBroadcastHud && broadcastIndex && (
             <BroadcastTopBar
               snapshots={broadcastSnapshots}

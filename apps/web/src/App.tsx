@@ -281,10 +281,11 @@ const AppShell: React.FC = () => {
     >
       <TopProgressBar active={globalLoading || navigatingReplay} />
       {mobileMenuOpen && (
-        <div
-          aria-hidden="true"
+        <button
+          type="button"
+          aria-label="Close navigation menu"
           onClick={() => setMobileMenuOpen(false)}
-          className="no-print fixed inset-0 z-30 bg-black/65 backdrop-blur-[1px] lg:hidden"
+          className="no-print fixed inset-0 z-30 bg-black/65 backdrop-blur-[1px] lg:hidden cursor-default"
         />
       )}
       <aside
