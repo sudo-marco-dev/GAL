@@ -4,6 +4,7 @@ import {
   BarChart3,
   Crosshair,
   FolderKanban,
+  KeyRound,
   Loader2,
   LogOut,
   Map as MapIcon,
@@ -98,13 +99,61 @@ function parseLocation(): RouteState {
 }
 
 const AppShell: React.FC = () => {
-  const { authEnabled, profile, teams, activeTeam, setActiveTeam, signOut } = useAuth();
+  const { authEnabled, profile, teams, activeTeam, setActiveTeam, signOut, updatePassword } = useAuth();
   const isDeveloper = !authEnabled || Boolean(profile?.isPlatformAdmin);
   const [route, setRoute] = useState<RouteState>(() => parseLocation());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [navigatingReplay, setNavigatingReplay] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
   const globalLoading = useGlobalLoadingActive();
   useGlobalLoadingIndicator("app-nav", navigatingReplay);
+
+  const openPasswordModal = () => {
+    setPasswordModalOpen(true);
+    setNewPassword("");
+    setConfirmPassword("");
+    setPasswordError(null);
+    setPasswordSuccess(null);
+  };
+
+  const closePasswordModal = () => {
+    if (passwordBusy) return;
+    setPasswordModalOpen(false);
+    setPasswordError(null);
+    setPasswordSuccess(null);
+  };
+
+  const handleSavePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError(null);
+    setPasswordSuccess(null);
+    if (newPassword.length < 8) {
+      setPasswordError("Password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("Passwords do not match.");
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      const res = await updatePassword(newPassword);
+      if (res.error) {
+        setPasswordError(res.error);
+      } else {
+        setNewPassword("");
+        setConfirmPassword("");
+        setPasswordSuccess("Password updated successfully.");
+      }
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
 
   useEffect(() => {
     const onPopState = () => setRoute(parseLocation());
@@ -322,14 +371,26 @@ const AppShell: React.FC = () => {
                 <div className="font-medium text-slate-200 truncate">{profile.displayName}</div>
                 <div className="text-slate-500 truncate">{profile.email ?? "Authenticated"}</div>
               </div>
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                title="Sign out"
-                className="shrink-0 p-1.5 rounded-md border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={openPasswordModal}
+                  title="Set / Change Password"
+                  aria-label="Set or change password"
+                  className="shrink-0 p-1.5 rounded-md border border-white/10 text-slate-400 hover:text-teal-300 hover:border-teal-500/40 hover:bg-white/5 transition-colors"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className="shrink-0 p-1.5 rounded-md border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-1">
@@ -411,12 +472,119 @@ const AppShell: React.FC = () => {
           {route.view === "development" && <DevelopmentPage />}
         </main>
       </div>
+
+      {passwordModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="prism-password-modal-title"
+          className="no-print fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closePasswordModal();
+          }}
+        >
+          <div className="w-full max-w-sm rounded-xl border border-white/10 bg-[#12161d] p-6 space-y-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg border border-teal-500/40 bg-teal-500/15 flex items-center justify-center text-teal-400 shrink-0">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2
+                    id="prism-password-modal-title"
+                    className="text-sm font-semibold text-white leading-none"
+                  >
+                    Set / Change Password
+                  </h2>
+                  <p className="text-[11px] text-slate-400 mt-1 leading-none">
+                    {profile?.email ?? "Update your PRISM login password"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closePasswordModal}
+                aria-label="Close password modal"
+                className="text-slate-400 hover:text-white transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSavePassword(e)} className="space-y-3.5">
+              <div className="space-y-1">
+                <label htmlFor="prism-modal-new-password" className="text-xs text-slate-300">
+                  New password
+                </label>
+                <input
+                  id="prism-modal-new-password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimum 8 characters"
+                  className="w-full h-9 rounded-md border border-white/10 bg-[#0b0d11] px-3 text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-teal-500/60"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="prism-modal-confirm-password" className="text-xs text-slate-300">
+                  Confirm password
+                </label>
+                <input
+                  id="prism-modal-confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter your new password"
+                  className="w-full h-9 rounded-md border border-white/10 bg-[#0b0d11] px-3 text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-teal-500/60"
+                />
+              </div>
+
+              {passwordError && (
+                <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                  {passwordError}
+                </div>
+              )}
+              {passwordSuccess && (
+                <div className="rounded-md border border-teal-500/30 bg-teal-500/10 px-3 py-2 text-xs text-teal-200">
+                  {passwordSuccess}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={passwordBusy}
+                  onClick={closePasswordModal}
+                  className="h-8 px-3 rounded-md border border-white/10 bg-[#171c25] hover:bg-[#1f2633] text-xs text-slate-200 transition-colors disabled:opacity-50"
+                >
+                  {passwordSuccess ? "Done" : "Cancel"}
+                </button>
+                <button
+                  type="submit"
+                  disabled={passwordBusy}
+                  className="h-8 px-3.5 rounded-md bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                >
+                  {passwordBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                  Update password
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
 export const App: React.FC = () => {
-  const { authEnabled, loading, session, teams } = useAuth();
+  const { authEnabled, loading, session, teams, needsPasswordSetup } = useAuth();
 
   if (authEnabled && loading) {
     return (
@@ -428,6 +596,9 @@ export const App: React.FC = () => {
     );
   }
   if (authEnabled && !session) {
+    return <AuthGatePage />;
+  }
+  if (authEnabled && session && needsPasswordSetup) {
     return <AuthGatePage />;
   }
   if (authEnabled && teams.length === 0) {

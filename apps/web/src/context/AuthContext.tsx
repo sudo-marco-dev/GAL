@@ -34,6 +34,8 @@ interface AuthContextValue {
   teams: TeamMembership[];
   activeTeam: TeamMembership | null;
   error: string | null;
+  needsPasswordSetup: boolean;
+  clearPasswordSetup: () => void;
   setActiveTeam: (teamId: string) => void;
   refreshAuth: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<{ error: string | null }>;
@@ -42,6 +44,8 @@ interface AuthContextValue {
     password: string,
     displayName: string,
   ) => Promise<{ error: string | null; needsEmailConfirmation: boolean }>;
+  sendPasswordReset: (email: string) => Promise<{ error: string | null }>;
+  updatePassword: (newPassword: string) => Promise<{ error: string | null }>;
   signInWithOAuth: (provider: "discord" | "google") => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   redeemInviteCode: (code: string) => Promise<{ error: string | null; teamId?: string; teamName?: string }>;
@@ -53,6 +57,18 @@ interface AuthContextValue {
 }
 
 const ACTIVE_TEAM_STORAGE_KEY = "prism:active-team-id";
+
+function hasInviteOrRecoveryHash(): boolean {
+  if (typeof window === "undefined") return false;
+  const hash = window.location.hash;
+  if (!hash) return false;
+  const params = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
+  const type = params.get("type");
+  return type === "invite" || type === "recovery";
+}
+
+// Capture before Supabase's detectSessionInUrl clears the URL hash asynchronously.
+const INITIAL_NEEDS_PASSWORD_SETUP = hasInviteOrRecoveryHash();
 
 let currentAuthToken: string | null = null;
 let currentActiveTeamId: string | null = null;
@@ -97,7 +113,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
   const [error, setError] = useState<string | null>(null);
+  const [needsPasswordSetup, setNeedsPasswordSetup] = useState<boolean>(
+    () => INITIAL_NEEDS_PASSWORD_SETUP || hasInviteOrRecoveryHash(),
+  );
   const prevTeamIdRef = useRef<string | null>(null);
+
+  const clearPasswordSetup = useCallback(() => {
+    setNeedsPasswordSetup(false);
+  }, []);
 
   const applyActiveTeam = useCallback((nextTeamId: string | null) => {
     if (prevTeamIdRef.current !== null && prevTeamIdRef.current !== nextTeamId) {
@@ -224,8 +247,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       void loadAccountState(data.session ?? null);
     });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (cancelled) return;
+      if (event === "PASSWORD_RECOVERY") {
+        setNeedsPasswordSetup(true);
+      } else if (event === "SIGNED_OUT") {
+        setNeedsPasswordSetup(false);
+      }
       setSession(nextSession ?? null);
       currentAuthToken = nextSession?.access_token ?? null;
       void loadAccountState(nextSession ?? null);
@@ -283,6 +311,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [],
   );
 
+  const sendPasswordReset = useCallback(async (email: string) => {
+    if (!supabase) return { error: "Supabase is not configured" };
+    const trimmed = email.trim();
+    if (!trimmed) return { error: "Enter your email address." };
+    const { error: err } = await supabase.auth.resetPasswordForEmail(trimmed, {
+      redirectTo: typeof window !== "undefined" ? window.location.origin : undefined,
+    });
+    return { error: err ? err.message : null };
+  }, []);
+
+  const updatePassword = useCallback(async (newPassword: string) => {
+    if (!supabase) return { error: "Supabase is not configured" };
+    if (newPassword.length < 8) {
+      return { error: "Password must be at least 8 characters." };
+    }
+    const { error: err } = await supabase.auth.updateUser({ password: newPassword });
+    if (err) return { error: err.message };
+    setNeedsPasswordSetup(false);
+    return { error: null };
+  }, []);
+
   const signInWithOAuth = useCallback(async (provider: "discord" | "google") => {
     if (!supabase) return { error: "Supabase is not configured" };
     const { error: err } = await supabase.auth.signInWithOAuth({
@@ -304,6 +353,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSession(null);
     setProfile(null);
     setTeams([]);
+    setNeedsPasswordSetup(false);
   }, [applyActiveTeam]);
 
   const redeemInviteCode = useCallback(
@@ -386,10 +436,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       teams,
       activeTeam,
       error,
+      needsPasswordSetup,
+      clearPasswordSetup,
       setActiveTeam,
       refreshAuth,
       signInWithEmail,
       signUpWithEmail,
+      sendPasswordReset,
+      updatePassword,
       signInWithOAuth,
       signOut,
       redeemInviteCode,
@@ -402,10 +456,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       teams,
       activeTeam,
       error,
+      needsPasswordSetup,
+      clearPasswordSetup,
       setActiveTeam,
       refreshAuth,
       signInWithEmail,
       signUpWithEmail,
+      sendPasswordReset,
+      updatePassword,
       signInWithOAuth,
       signOut,
       redeemInviteCode,
