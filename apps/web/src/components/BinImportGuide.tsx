@@ -32,45 +32,83 @@ const PATHS = [
 const ZARCHIVER_STEPS = [
   {
     step: 1,
-    title: "Open Android",
+    title: "Android",
+    pathSegment: "0 / Android",
     src: "/guide/zarchiver/01-open-android.webp",
     alt: "ZArchiver at internal storage root with the Android folder highlighted",
     tip: "Open ZArchiver at internal storage (0) and tap the Android folder.",
   },
   {
     step: 2,
-    title: "Open data",
+    title: "data",
+    pathSegment: "Android / data",
     src: "/guide/zarchiver/02-open-data.webp",
     alt: "ZArchiver inside Android with the data folder highlighted",
     tip: "Tap data. On Android 13+, grant ZArchiver access via Shizuku if prompted.",
   },
   {
     step: 3,
-    title: "CODM → files",
-    src: "/guide/zarchiver/03-open-files.webp",
-    alt: "ZArchiver inside com.garena.game.codm with the files folder highlighted",
-    tip: "Open com.garena.game.codm (or com.activision.callofduty.shooter for Global), tap files, then scroll down to RecordFiles.",
+    title: "CODM folder",
+    pathSegment: "data / com.garena.game.codm",
+    src: "/guide/zarchiver/03-open-codm.webp",
+    alt: "ZArchiver inside Android/data with com.garena.game.codm (Call of Duty) highlighted and other apps blurred",
+    tip: "Scroll down and tap com.garena.game.codm (look for the Call of Duty icon). On Global CODM, tap com.activision.callofduty.shooter instead.",
   },
   {
     step: 4,
-    title: "HistoryFiles",
-    src: "/guide/zarchiver/04-open-historyfiles.webp",
-    alt: "ZArchiver inside RecordFiles with the HistoryFiles folder highlighted",
-    tip: "Inside RecordFiles, tap HistoryFiles to view your saved match folders.",
+    title: "files",
+    pathSegment: "com.garena.game.codm / files",
+    src: "/guide/zarchiver/04-open-files.webp",
+    alt: "ZArchiver inside com.garena.game.codm with the files folder highlighted",
+    tip: "Tap the files folder (not cache).",
   },
   {
     step: 5,
-    title: "Your UID folder",
-    src: "/guide/zarchiver/05-open-uid.webp",
-    alt: "ZArchiver inside HistoryFiles with numeric player UID folders redacted and the newest folder highlighted",
-    tip: "Open your account UID folder (usually the newest date with the most items).",
+    title: "RecordFiles",
+    pathSegment: "files / RecordFiles",
+    src: "/guide/zarchiver/05-open-recordfiles.webp",
+    alt: "ZArchiver scrolled inside files with the RecordFiles folder highlighted",
+    tip: "Scroll down past PufferQts and tap RecordFiles (skip GMRecordFiles, which is empty).",
   },
   {
     step: 6,
-    title: "Copy .bin files",
-    src: "/guide/zarchiver/06-copy-bins.webp",
-    alt: "ZArchiver listing CODM .bin replay files with file sizes and dates, top replay files highlighted",
-    tip: "Sort by Date (newest first), multi-select the .bin replays, copy them to Download, then upload them here.",
+    title: "HistoryFiles",
+    pathSegment: "RecordFiles / HistoryFiles",
+    src: "/guide/zarchiver/06-open-historyfiles.webp",
+    alt: "ZArchiver inside RecordFiles with the HistoryFiles folder highlighted",
+    tip: "Tap HistoryFiles to view your saved match folders.",
+  },
+  {
+    step: 7,
+    title: "Your UID",
+    pathSegment: "HistoryFiles / <UID>",
+    src: "/guide/zarchiver/07-open-uid.webp",
+    alt: "ZArchiver inside HistoryFiles with numeric player UID folders blurred and the newest folder highlighted",
+    tip: "Open your account UID folder (usually the newest date with the most items).",
+  },
+  {
+    step: 8,
+    title: "Sort by Date",
+    pathSegment: "View → Date + Desc",
+    src: "/guide/zarchiver/08-sort-by-date.webp",
+    alt: "ZArchiver View and Sort popup with Date and Desc highlighted",
+    tip: "Tap the View icon at the top-right, then choose Date and Desc so your newest scrims appear at the top.",
+  },
+  {
+    step: 9,
+    title: "Copy .bin",
+    pathSegment: "Long-press → Copy",
+    src: "/guide/zarchiver/09-copy-bins.webp",
+    alt: "ZArchiver long-press context menu on a .bin replay file with Copy highlighted",
+    tip: "Long-press a .bin file and tap Copy (or use ⋮ → Multi-select to grab multiple scrim maps at once).",
+  },
+  {
+    step: 10,
+    title: "Paste in Download",
+    pathSegment: "0 / Download → Paste",
+    src: "/guide/zarchiver/10-paste-download.webp",
+    alt: "ZArchiver at internal storage root with the Download folder and clipboard Paste button highlighted",
+    tip: "Go back to internal storage (0), open Download, and tap the clipboard Paste button at the bottom-right. Then select those .bin files here.",
   },
 ] as const;
 
@@ -241,10 +279,10 @@ export const BinImportGuide: React.FC = () => {
               </span>
             </a>
             <div className="flex items-center justify-between text-[10px] text-[#6c7382]">
-              <span className="font-medium text-[#a0a6b2]">ZArchiver walkthrough</span>
+              <span className="font-medium text-[#a0a6b2]">Full step-by-step path (10 steps)</span>
               <span>Click any step to enlarge</span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
               {ZARCHIVER_STEPS.map((item, idx) => (
                 <button
                   key={item.step}
@@ -253,7 +291,7 @@ export const BinImportGuide: React.FC = () => {
                   aria-label={`View step ${item.step} screenshot: ${item.title}`}
                   className="group rounded border border-white/[0.08] bg-[#101214] overflow-hidden text-left transition-colors hover:border-prism/50 focus:outline-none focus-visible:border-prism"
                 >
-                  <div className="relative aspect-square bg-[#181b1f] overflow-hidden">
+                  <div className="relative aspect-[6/7] bg-[#181b1f] overflow-hidden">
                     <img
                       src={item.src}
                       alt={item.alt}
@@ -340,10 +378,13 @@ export const BinImportGuide: React.FC = () => {
               <img
                 src={activeStep.src}
                 alt={activeStep.alt}
-                className="w-full aspect-square object-contain"
+                className="w-full aspect-[6/7] max-h-[65vh] object-contain mx-auto"
               />
             </div>
             <div className="px-3 py-2.5 space-y-2 border-t border-white/10">
+              <div className="font-mono text-[10px] text-prism-soft truncate">
+                {activeStep.pathSegment}
+              </div>
               <p className="text-[11px] text-[#a0a6b2] leading-relaxed">{activeStep.tip}</p>
               <div className="flex items-center justify-between gap-2">
                 <button
