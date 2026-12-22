@@ -138,6 +138,7 @@ const SCOUTING_SNAP_COLS = [
   "hpThird:analytics_json->hardpoint->avgThirdArrivalMs",
   "sndRounds:analytics_json->snd->rounds",
   "sndFb:analytics_json->snd->firstBloodByTeam",
+  "openingRoutes:analytics_json->openingRoutes",
 ].join(", ");
 
 const MY_STATS_SNAP_COLS = [
@@ -221,6 +222,7 @@ function hydrateScoutingRow(r: Record<string, unknown>): CloudMatchRow {
               firstBloodByTeam: (r.sndFb as [number, number]) ?? [0, 0],
             }
           : null,
+      openingRoutes: (r.openingRoutes as unknown[]) ?? [],
     } as unknown as CachedReplayAnalyticsV1,
   };
 }

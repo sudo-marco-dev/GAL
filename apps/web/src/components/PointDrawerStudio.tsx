@@ -587,16 +587,27 @@ export const PointDrawerStudio: React.FC = () => {
       setBgImg(img);
       floorMaskRef.current = buildImageFloorMask(img, 250);
     };
-    img.onerror = () => {
-      if (!cancelled) {
-        setBgImg(null);
-        floorMaskRef.current = null;
-      }
-    };
-    img.src =
+    const primaryUrl =
       bgStyle === "v1"
         ? (activeMap.v1MapUrl ?? `/maps/v1/${activeMap.slug}.png`)
         : (activeMap.tacticalMapUrl ?? `/maps/tactical/${activeMap.slug}.png`);
+    const fallbacks = [
+      primaryUrl,
+      `/maps/v1/${activeMap.slug}.png`,
+      `/maps/${activeMap.slug}.png`,
+    ].filter((u, idx, arr) => arr.indexOf(u) === idx);
+    let attempt = 0;
+    img.onerror = () => {
+      if (cancelled) return;
+      attempt += 1;
+      if (attempt < fallbacks.length) {
+        img.src = fallbacks[attempt];
+        return;
+      }
+      setBgImg(null);
+      floorMaskRef.current = null;
+    };
+    img.src = fallbacks[0];
     return () => {
       cancelled = true;
     };

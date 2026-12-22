@@ -382,7 +382,7 @@ function buildLeaksAndDrills(
       prescription: "15 min daily target switching + strafe tracking drill; focus on staying on target after the first 2 shots.",
       reason: lostFirstShot
         ? `Lost ${p.firstShotLosses} gunfights even after hitting the enemy first.`
-        : `High shot miss rate (${p.accuracyPct ?? "n/a"}% accuracy, ${p.whiffBursts} whiffed bursts).`,
+        : `High shot miss rate (${p.accuracyPct !== null && p.accuracyPct !== undefined ? `${p.accuracyPct}% accuracy, ` : ""}${p.whiffBursts} whiffed bursts).`,
     });
   }
 

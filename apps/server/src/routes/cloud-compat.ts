@@ -379,7 +379,7 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
       .parse(request.query ?? {});
 
     const admin = getAdminSupabaseClient();
-    const [mRes, rRes] = await Promise.all([
+    const [mRes, focusCtx] = await Promise.all([
       admin
         .from("matches")
         .select(
@@ -388,7 +388,7 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
         .eq("team_id", ctx.teamId)
         .order("recorded_at", { ascending: false })
         .limit(250),
-      admin.from("team_rosters").select("id, name, anchor_player_id, member_ids, is_default, created_at, updated_at").eq("team_id", ctx.teamId),
+      resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId, { teamTag: q.teamTag }),
     ]);
     if (mRes.error) return reply.code(500).send({ error: mRes.error.message });
 
@@ -402,11 +402,17 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
         mapId: q.mapId,
         includeTraining: q.includeTraining,
       },
-      { rosters: (rRes.data ?? []) as never },
+      { rosters: focusCtx.rosters },
     );
 
     return {
-      replays: filtered.map((r) => normalizeCloudSummary(r)),
+      replays: filtered.map((r) => {
+        const s = normalizeCloudSummary(r);
+        return {
+          ...s,
+          focusTeam: resolveSummaryFocusTeam(s, focusCtx.focusPlayerIds, focusCtx.focusClanTag),
+        };
+      }),
     };
   });
 

@@ -14,6 +14,7 @@ import {
   computeReplayAnalyticsSnapshot,
   resolveReplayFocusTeam,
 } from "./analytics-cache.js";
+import { extractOpening25sRoutes } from "./cloud-analytics.js";
 import { buildReplaySummary, computeSha256Hex, sanitizeFilename } from "./replay-ingest.js";
 import { extractNormalizedMatchRows } from "./replay-normalizer.js";
 import {
@@ -247,7 +248,10 @@ export async function ingestRawBufferToTeam(input: CloudIngestInput): Promise<Cl
         const currentCrepBytes = await downloadCrepBytes(cur.crep_storage_path);
         const currentReplay = decodeCrepCompressed(currentCrepBytes);
         const mergedReplay = mergePovReplays([currentReplay, parsed]);
-        const mergedSnapshot = computeReplayAnalyticsSnapshot(mergedReplay);
+        const mergedSnapshot = {
+          ...computeReplayAnalyticsSnapshot(mergedReplay),
+          openingRoutes: extractOpening25sRoutes(mergedReplay),
+        };
         const normalized = extractNormalizedMatchRows(
           input.teamId,
           cur.id,
@@ -328,7 +332,10 @@ export async function ingestRawBufferToTeam(input: CloudIngestInput): Promise<Cl
       // First POV of this scrim match
       const matchId = crypto.randomUUID();
       const crepStoragePath = `${input.teamId}/${matchId}.crep`;
-      const snapshot = computeReplayAnalyticsSnapshot(parsed);
+      const snapshot = {
+        ...computeReplayAnalyticsSnapshot(parsed),
+        openingRoutes: extractOpening25sRoutes(parsed),
+      };
       const normalized = extractNormalizedMatchRows(input.teamId, matchId, parsed, snapshot);
       const focusTeam = resolveReplayFocusTeam(parsed);
       const summary = buildReplaySummary(matchId, sha256, filename, parsed, {

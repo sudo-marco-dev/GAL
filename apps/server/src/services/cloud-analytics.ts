@@ -10,6 +10,7 @@ import {
   type ScoutingAnalysis,
   type ScoutingConfidence,
   type ScoutingMapBreakdown,
+  type ScoutingOpeningRoute,
   type ScoutingPlayerThreat,
   type UtilityAnalysis,
   type UtilityLoadoutMeta,
@@ -1073,6 +1074,55 @@ function confidenceLabel(n: number): ScoutingConfidence {
   return "first_lead";
 }
 
+/**
+ * Extracts compact opening-25s player routes (~12 samples/player) so cloud scouting
+ * never needs to download full .crep tick arrays across dozens of matches.
+ */
+export function extractOpening25sRoutes(replay: MatchReplayV1): ScoutingOpeningRoute[] {
+  if (!replay.ticks || replay.ticks.length === 0) return [];
+  const routeStartMs = replay.rounds[0]?.startMs ?? replay.ticks[0]?.tMs ?? 0;
+  const routeEndMs = routeStartMs + 25_000;
+  const playerById = new Map(replay.players.map((p) => [p.id, p]));
+  const routePts = new Map<string, Array<{ tOffsetMs: number; x: number; z: number }>>();
+  let lastSampledMs = -Infinity;
+
+  for (const tk of replay.ticks) {
+    if (tk.tMs < routeStartMs) continue;
+    if (tk.tMs > routeEndMs) break;
+    if (tk.tMs - lastSampledMs < 2000) continue;
+    lastSampledMs = tk.tMs;
+    for (const ent of tk.entities) {
+      if (!ent.alive) continue;
+      const pl = playerById.get(ent.playerId);
+      if (!pl || pl.isSpectator || pl.isBot) continue;
+      let arr = routePts.get(ent.playerId);
+      if (!arr) {
+        arr = [];
+        routePts.set(ent.playerId, arr);
+      }
+      arr.push({ tOffsetMs: tk.tMs - routeStartMs, x: round2(ent.x), z: round2(ent.z) });
+    }
+  }
+
+  const out: ScoutingOpeningRoute[] = [];
+  const roundLabel = replay.rounds[0]?.label ?? "Opening 25s";
+  const mapName = getTacticalMapById(replay.meta.mapId)?.displayName ?? replay.meta.mapName;
+  for (const [pid, pts] of routePts.entries()) {
+    if (pts.length < 2) continue;
+    const pl = playerById.get(pid);
+    out.push({
+      replayHash: replay.meta.replayHash,
+      mapId: replay.meta.mapId,
+      mapName,
+      roundLabel,
+      playerId: pid,
+      ign: pl ? normalizeIgn(pl.ign) : pid,
+      points: pts,
+    });
+  }
+  return out;
+}
+
 export function computeScoutingFromSnapshots(
   rows: CloudMatchRow[],
   options: {
@@ -1174,6 +1224,7 @@ export function computeScoutingFromSnapshots(
         tacticals: Map<number, number>;
       }
     >();
+    const opening25sRoutes: ScoutingOpeningRoute[] = [];
     const hpFirstArrivals: number[] = [];
     const hpThirdArrivals: number[] = [];
     let sndRoundsTotal = 0;
@@ -1204,13 +1255,22 @@ export function computeScoutingFromSnapshots(
       ma.sumOppScore += os;
       mapAgg.set(mKey, ma);
 
-      const snap = row.analytics_json;
+      const snap = row.analytics_json as (CachedReplayAnalyticsV1 & { openingRoutes?: ScoutingOpeningRoute[] }) | null | undefined;
       const gfById = new Map((snap?.gunfights?.players ?? []).map((p) => [p.playerId, p]));
       const ratById = new Map((snap?.rating?.players ?? []).map((p) => [p.playerId, p]));
       const oppPlayers = summary.players.filter(
         (p) => !p.isSpectator && (options.includeBots || !p.isBot) && p.team === oppTeam,
       );
       const oppIds = new Set(oppPlayers.map((p) => p.id));
+
+      if (Array.isArray(snap?.openingRoutes) && opening25sRoutes.length < 25) {
+        for (const rt of snap.openingRoutes) {
+          if (oppIds.has(rt.playerId)) {
+            opening25sRoutes.push(rt);
+            if (opening25sRoutes.length >= 25) break;
+          }
+        }
+      }
 
       for (const p of oppPlayers) {
         const cleanIgn = normalizeIgn(p.ign);
@@ -1342,7 +1402,7 @@ export function computeScoutingFromSnapshots(
       confidence,
       threeLineGamePlan,
       mapBreakdown,
-      opening25sRoutes: [],
+      opening25sRoutes: opening25sRoutes.slice(0, 25),
       standoutPlayers,
       setupTendencies: {
         avgHpFirstArrivalSec: avgFirstSec,

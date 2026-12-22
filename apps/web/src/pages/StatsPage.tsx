@@ -775,22 +775,65 @@ export const StatsPage: React.FC = () => {
       ctx.drawImage(bgImg, ox, oy, mapW * scale, mapH * scale);
     }
 
-    for (const c of spawnAnalysis?.clusters ?? []) {
+    const clusters = [...(spawnAnalysis?.clusters ?? [])];
+    // Draw smaller/lower-rank pads first so top spawn pads stay crisp on top
+    const drawOrder = [...clusters].sort((a, b) => b.rank - a.rank);
+    for (const c of drawOrder) {
       const pt = toCanvas(c.x, c.z);
-      const r = Math.max(16, Math.min(44, 12 + c.totalPct * 0.8));
+      const r = Math.max(11, Math.min(38, 9 + c.totalPct * 0.85));
+      const isT0 = c.team0Count >= c.team1Count;
       ctx.beginPath();
       ctx.arc(pt.cx, pt.cy, r, 0, Math.PI * 2);
-      ctx.fillStyle = c.team0Count >= c.team1Count ? "rgba(20, 184, 166, 0.25)" : "rgba(239, 68, 68, 0.25)";
+      ctx.fillStyle = isT0 ? "rgba(20, 184, 166, 0.22)" : "rgba(239, 68, 68, 0.22)";
       ctx.fill();
-      ctx.strokeStyle = c.team0Count >= c.team1Count ? "#14b8a6" : "#ef4444";
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = isT0 ? "#14b8a6" : "#ef4444";
+      ctx.lineWidth = c.rank <= 5 ? 2 : 1.25;
       ctx.stroke();
-
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.textAlign = "center";
-      ctx.fillText(`#${c.rank} · ${c.totalPct}%`, pt.cx, pt.cy + 4);
     }
+
+    // Pill labels with collision avoidance prioritized by highest rank (#1 first)
+    const placedBoxes: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
+    const overlaps = (b: { x0: number; y0: number; x1: number; y1: number }) =>
+      placedBoxes.some((p) => b.x0 < p.x1 + 3 && b.x1 + 3 > p.x0 && b.y0 < p.y1 + 2 && b.y1 + 2 > p.y0);
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const c of clusters) {
+      if (c.rank > 12 && c.totalPct < 2) continue;
+      const pt = toCanvas(c.x, c.z);
+      const label = c.rank <= 8 || c.totalPct >= 4 ? `#${c.rank} · ${c.totalPct}%` : `#${c.rank}`;
+      ctx.font =
+        c.rank <= 5
+          ? "700 10px ui-monospace, SFMono-Regular, Menlo, monospace"
+          : "600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      const tw = ctx.measureText(label).width;
+      const pw = tw + 8;
+      const ph = 15;
+      const offsets = [0, -17, 17, -32, 32];
+      let chosen: { x0: number; y0: number; x1: number; y1: number; cx: number; cy: number } | null = null;
+      for (const dy of offsets) {
+        const cx = Math.max(pw / 2 + 2, Math.min(cw - pw / 2 - 2, pt.cx));
+        const cy = Math.max(ph / 2 + 2, Math.min(ch - ph / 2 - 2, pt.cy + dy));
+        const box = { x0: cx - pw / 2, y0: cy - ph / 2, x1: cx + pw / 2, y1: cy + ph / 2 };
+        if (!overlaps(box)) {
+          chosen = { ...box, cx, cy };
+          break;
+        }
+      }
+      if (!chosen) continue;
+      placedBoxes.push(chosen);
+      const isT0 = c.team0Count >= c.team1Count;
+      ctx.fillStyle = "rgba(11, 13, 17, 0.88)";
+      ctx.strokeStyle = isT0 ? "rgba(20, 184, 166, 0.65)" : "rgba(239, 68, 68, 0.65)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(chosen.x0, chosen.y0, pw, ph, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillText(label, chosen.cx, chosen.cy + 0.5);
+    }
+    ctx.textBaseline = "alphabetic";
   }, [subTab, bgImg, bgDims, activeMapMatrix, spawnAnalysis]);
 
   const activeOpponent = useMemo(() => {
