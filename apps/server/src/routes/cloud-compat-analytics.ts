@@ -110,6 +110,144 @@ const objectiveMetricEnum = [
 const MATCH_META_COLS =
   "id, scrim_id, room_type, mode, map_id, map_name, score_team0, score_team1, focus_team, team_tag, recorded_at, created_at, crep_version, crep_storage_path, pov_count, notes, duration_ms, summary_json";
 
+const OVERVIEW_SNAP_COLS = [
+  MATCH_META_COLS,
+  "gfPlayers:analytics_json->gunfights->players",
+  "rtPlayers:analytics_json->rating->players",
+  "mcHasAxis:analytics_json->mapControl->hasAxis",
+  "mcShare:analytics_json->mapControl->teamSharePct",
+  "hpRotations:analytics_json->hardpoint->rotations",
+  "hpPresence:analytics_json->hardpoint->playerZonePresence",
+  "ctrlRounds:analytics_json->control->rounds",
+  "objTicks:analytics_json->objectiveTicksByPlayer",
+].join(", ");
+
+const UTILITY_SNAP_COLS = [
+  MATCH_META_COLS,
+  "utilTotal:analytics_json->utility->totalProjectiles",
+  "utilPlayers:analytics_json->utility->players",
+  "utilLoadout:analytics_json->utility->loadoutMeta",
+].join(", ");
+
+const SCOUTING_SNAP_COLS = [
+  MATCH_META_COLS,
+  "gfPlayers:analytics_json->gunfights->players",
+  "rtPlayers:analytics_json->rating->players",
+  "utilPresets:analytics_json->utility->loadoutMeta->playerPresets",
+  "hpFirst:analytics_json->hardpoint->avgFirstArrivalMs",
+  "hpThird:analytics_json->hardpoint->avgThirdArrivalMs",
+  "sndRounds:analytics_json->snd->rounds",
+  "sndFb:analytics_json->snd->firstBloodByTeam",
+].join(", ");
+
+const MY_STATS_SNAP_COLS = [
+  MATCH_META_COLS,
+  "gfPlayers:analytics_json->gunfights->players",
+  "gfTeams:analytics_json->gunfights->teams",
+  "rtFull:analytics_json->rating",
+  "utilFull:analytics_json->utility",
+  "hpFull:analytics_json->hardpoint",
+  "sndFull:analytics_json->snd",
+  "ctrlFull:analytics_json->control",
+  "mcHasAxis:analytics_json->mapControl->hasAxis",
+  "mcShare:analytics_json->mapControl->teamSharePct",
+].join(", ");
+
+function hydrateOverviewRow(r: Record<string, unknown>): CloudMatchRow {
+  return {
+    ...(r as unknown as CloudMatchRow),
+    analytics_json: {
+      gunfights: { players: (r.gfPlayers as unknown[]) ?? [], teams: [{}, {}] },
+      rating: { players: (r.rtPlayers as unknown[]) ?? [] },
+      mapControl: {
+        hasAxis: Boolean(r.mcHasAxis),
+        teamSharePct: (r.mcShare as [number, number]) ?? [50, 50],
+      },
+      hardpoint:
+        r.hpRotations || r.hpPresence
+          ? {
+              rotations: (r.hpRotations as unknown[]) ?? [],
+              playerZonePresence: (r.hpPresence as unknown[]) ?? [],
+            }
+          : null,
+      control: r.ctrlRounds ? { rounds: (r.ctrlRounds as unknown[]) ?? [] } : null,
+      objectiveTicksByPlayer: (r.objTicks as Record<string, number>) ?? undefined,
+    } as unknown as CachedReplayAnalyticsV1,
+  };
+}
+
+function hydrateUtilityRow(r: Record<string, unknown>): CloudMatchRow {
+  return {
+    ...(r as unknown as CloudMatchRow),
+    analytics_json:
+      r.utilPlayers !== null && r.utilPlayers !== undefined
+        ? ({
+            utility: {
+              totalProjectiles: Number(r.utilTotal ?? 0),
+              players: (r.utilPlayers as unknown[]) ?? [],
+              loadoutMeta: (r.utilLoadout as Record<string, unknown>) ?? {
+                primaryWeapons: [],
+                lethals: [],
+                tacticals: [],
+                perks: [],
+                playerPresets: [],
+              },
+            },
+          } as unknown as CachedReplayAnalyticsV1)
+        : null,
+  };
+}
+
+function hydrateScoutingRow(r: Record<string, unknown>): CloudMatchRow {
+  return {
+    ...(r as unknown as CloudMatchRow),
+    analytics_json: {
+      gunfights: { players: (r.gfPlayers as unknown[]) ?? [], teams: [{}, {}] },
+      rating: { players: (r.rtPlayers as unknown[]) ?? [] },
+      utility: {
+        loadoutMeta: { playerPresets: (r.utilPresets as unknown[]) ?? [] },
+      },
+      hardpoint:
+        r.hpFirst || r.hpThird
+          ? {
+              avgFirstArrivalMs: (r.hpFirst as [number | null, number | null]) ?? [null, null],
+              avgThirdArrivalMs: (r.hpThird as [number | null, number | null]) ?? [null, null],
+            }
+          : null,
+      snd:
+        r.sndRounds || r.sndFb
+          ? {
+              rounds: (r.sndRounds as unknown[]) ?? [],
+              firstBloodByTeam: (r.sndFb as [number, number]) ?? [0, 0],
+            }
+          : null,
+    } as unknown as CachedReplayAnalyticsV1,
+  };
+}
+
+function hydrateMyStatsRow(r: Record<string, unknown>): CloudMatchRow {
+  return {
+    ...(r as unknown as CloudMatchRow),
+    analytics_json: {
+      gunfights: {
+        players: (r.gfPlayers as unknown[]) ?? [],
+        teams: (r.gfTeams as unknown[]) ?? [{}, {}],
+        gunfightLogs: [],
+        matrix5v5: [],
+      },
+      rating: (r.rtFull as Record<string, unknown>) ?? { players: [] },
+      utility: (r.utilFull as Record<string, unknown>) ?? null,
+      hardpoint: (r.hpFull as Record<string, unknown>) ?? null,
+      snd: (r.sndFull as Record<string, unknown>) ?? null,
+      control: (r.ctrlFull as Record<string, unknown>) ?? null,
+      mapControl: {
+        hasAxis: Boolean(r.mcHasAxis),
+        teamSharePct: (r.mcShare as [number, number]) ?? [50, 50],
+      },
+    } as unknown as CachedReplayAnalyticsV1,
+  };
+}
+
 function chunkArray<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) {
@@ -178,19 +316,29 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
     const includeBots = q.includeBots ?? includeTraining;
     const admin = getAdminSupabaseClient();
 
-    const [matchRes, scrimMap, focusCtx] = await Promise.all([
-      admin
-        .from("matches")
-        .select(`${MATCH_META_COLS}, analytics_json`)
-        .eq("team_id", ctx.teamId)
-        .order("recorded_at", { ascending: false }),
+    let matchQuery = admin
+      .from("matches")
+      .select(OVERVIEW_SNAP_COLS)
+      .eq("team_id", ctx.teamId)
+      .order("recorded_at", { ascending: false });
+    if (q.mode) matchQuery = matchQuery.eq("mode", q.mode);
+    if (q.mapId !== undefined) matchQuery = matchQuery.eq("map_id", q.mapId);
+    if (q.roomType && q.roomType !== "all") matchQuery = matchQuery.eq("room_type", q.roomType);
+    if (q.scrimId) matchQuery = matchQuery.eq("scrim_id", q.scrimId);
+    if (!includeTraining && !q.mode && q.roomType !== "training") {
+      matchQuery = matchQuery.neq("mode", "training");
+    }
+
+    const [matchRes, roomRes, scrimMap, focusCtx] = await Promise.all([
+      matchQuery,
+      admin.from("matches").select("room_type, mode").eq("team_id", ctx.teamId),
       fetchScrimMap(ctx.teamId),
       resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId, { teamTag: q.teamTag }),
     ]);
     if (matchRes.error) return reply.code(500).send({ error: matchRes.error.message });
 
-    const allRows = (matchRes.data ?? []) as CloudMatchRow[];
-    const roomCounts = computeRoomCounts(allRows);
+    const allRows = ((matchRes.data ?? []) as unknown as Record<string, unknown>[]).map(hydrateOverviewRow);
+    const roomCounts = computeRoomCounts((roomRes.data ?? []) as unknown as CloudMatchRow[]);
     const filtered = filterCloudMatchRows(
       allRows,
       {
@@ -238,19 +386,26 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
       .parse(request.query);
 
     const admin = getAdminSupabaseClient();
+    let uQuery = admin
+      .from("matches")
+      .select(UTILITY_SNAP_COLS)
+      .eq("team_id", ctx.teamId)
+      .neq("mode", "training")
+      .order("recorded_at", { ascending: false });
+    if (q.mode) uQuery = uQuery.eq("mode", q.mode);
+    if (q.mapId !== undefined) uQuery = uQuery.eq("map_id", q.mapId);
+    if (q.roomType && q.roomType !== "all") uQuery = uQuery.eq("room_type", q.roomType);
+    if (q.scrimId) uQuery = uQuery.eq("scrim_id", q.scrimId);
+
     const [matchRes, scrimMap, focusCtx] = await Promise.all([
-      admin
-        .from("matches")
-        .select(`${MATCH_META_COLS}, analytics_json`)
-        .eq("team_id", ctx.teamId)
-        .order("recorded_at", { ascending: false }),
+      uQuery,
       fetchScrimMap(ctx.teamId),
       resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId, { teamTag: q.teamTag }),
     ]);
     if (matchRes.error) return reply.code(500).send({ error: matchRes.error.message });
 
     const filtered = filterCloudMatchRows(
-      (matchRes.data ?? []) as CloudMatchRow[],
+      ((matchRes.data ?? []) as unknown as Record<string, unknown>[]).map(hydrateUtilityRow),
       {
         mapId: q.mapId,
         mode: q.mode,
@@ -298,12 +453,16 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
       .parse(request.query);
 
     const admin = getAdminSupabaseClient();
+    let msQuery = admin
+      .from("matches")
+      .select(MY_STATS_SNAP_COLS)
+      .eq("team_id", ctx.teamId)
+      .neq("mode", "training")
+      .order("recorded_at", { ascending: false });
+    if (q.roomType && q.roomType !== "all") msQuery = msQuery.eq("room_type", q.roomType);
+
     const [matchRes, scrimMap, focusCtx, objRes, mentalRes] = await Promise.all([
-      admin
-        .from("matches")
-        .select(`${MATCH_META_COLS}, analytics_json`)
-        .eq("team_id", ctx.teamId)
-        .order("recorded_at", { ascending: false }),
+      msQuery,
       fetchScrimMap(ctx.teamId),
       resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId, {
         teamTag: q.teamTag,
@@ -325,7 +484,7 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
 
     const resolvedPlayerId = q.playerId ?? focusCtx.perspectivePlayerId ?? undefined;
     const filtered = filterCloudMatchRows(
-      (matchRes.data ?? []) as CloudMatchRow[],
+      ((matchRes.data ?? []) as unknown as Record<string, unknown>[]).map(hydrateMyStatsRow),
       {
         roomType: q.roomType,
         teamTag: q.teamTag,
@@ -745,20 +904,26 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
       .parse(request.query);
 
     const admin = getAdminSupabaseClient();
+    let scQuery = admin
+      .from("matches")
+      .select(SCOUTING_SNAP_COLS)
+      .eq("team_id", ctx.teamId)
+      .neq("mode", "training")
+      .order("recorded_at", { ascending: false });
+    if (q.mode) scQuery = scQuery.eq("mode", q.mode);
+    if (q.mapId !== undefined) scQuery = scQuery.eq("map_id", q.mapId);
+    if (q.roomType && q.roomType !== "all") scQuery = scQuery.eq("room_type", q.roomType);
+    if (q.scrimId) scQuery = scQuery.eq("scrim_id", q.scrimId);
+
     const [matchRes, scrimMap, focusCtx] = await Promise.all([
-      admin
-        .from("matches")
-        .select(`${MATCH_META_COLS}, analytics_json`)
-        .eq("team_id", ctx.teamId)
-        .neq("mode", "training")
-        .order("recorded_at", { ascending: false }),
+      scQuery,
       fetchScrimMap(ctx.teamId),
       resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId, { teamTag: q.teamTag }),
     ]);
     if (matchRes.error) return reply.code(500).send({ error: matchRes.error.message });
 
     const filtered = filterCloudMatchRows(
-      (matchRes.data ?? []) as CloudMatchRow[],
+      ((matchRes.data ?? []) as unknown as Record<string, unknown>[]).map(hydrateScoutingRow),
       {
         includeTraining: false,
         mapId: q.mapId,
@@ -780,7 +945,7 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
         idChunks.map((c) =>
           fetchAllRows<{ match_id: string; player_uid: string; weapon_id: number; kills: number }>((from, to) =>
             admin
-              .from("player_weapons")
+              .from("match_player_weapons")
               .select("match_id, player_uid, weapon_id, kills")
               .eq("team_id", ctx.teamId)
               .in("match_id", c)

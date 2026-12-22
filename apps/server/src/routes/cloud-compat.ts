@@ -160,6 +160,32 @@ const ALL_OBJECTIVE_METRICS = [
   "skill_wasted",
 ] as const;
 
+const OBJECTIVE_MATCH_COLS = [
+  "id, scrim_id, room_type, mode, map_id, map_name, score_team0, score_team1, focus_team, team_tag, recorded_at, created_at, summary_json",
+  "gfPlayers:analytics_json->gunfights->players",
+  "gfTeams:analytics_json->gunfights->teams",
+  "rtPlayers:analytics_json->rating->players",
+  "utilPlayers:analytics_json->utility->players",
+  "utilTeams:analytics_json->utility->teams",
+  "hpFull:analytics_json->hardpoint",
+  "sndFull:analytics_json->snd",
+  "ctrlFull:analytics_json->control",
+].join(", ");
+
+function hydrateObjectiveRows(data: unknown[] | null): CloudMatchRow[] {
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    ...(r as unknown as CloudMatchRow),
+    analytics_json: {
+      gunfights: { players: (r.gfPlayers as unknown[]) ?? [], teams: (r.gfTeams as unknown[]) ?? [{}, {}] },
+      rating: { players: (r.rtPlayers as unknown[]) ?? [] },
+      utility: { players: (r.utilPlayers as unknown[]) ?? [], teams: (r.utilTeams as unknown[]) ?? [{}, {}] },
+      hardpoint: (r.hpFull as Record<string, unknown>) ?? null,
+      snd: (r.sndFull as Record<string, unknown>) ?? null,
+      control: (r.ctrlFull as Record<string, unknown>) ?? null,
+    } as never,
+  }));
+}
+
 export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
   // --- Global Maps & Calibrations (Developer writes, everyone reads) ---
   fastify.get("/api/maps", async () => {
@@ -1091,14 +1117,14 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
         .order("created_at", { ascending: false }),
       admin
         .from("matches")
-        .select("id, scrim_id, room_type, mode, map_id, map_name, score_team0, score_team1, focus_team, team_tag, recorded_at, created_at, summary_json, analytics_json")
+        .select(OBJECTIVE_MATCH_COLS)
         .eq("team_id", ctx.teamId)
         .neq("mode", "training")
         .order("recorded_at", { ascending: false })
         .limit(30),
       resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId),
     ]);
-    const rows = (matchRes.data ?? []) as CloudMatchRow[];
+    const rows = hydrateObjectiveRows(matchRes.data);
     const perspId = focusCtx.perspectivePlayerId ?? undefined;
     return {
       objectives: (objRes.data ?? []).map((o) => evaluateObjectiveFromRows(o, rows, perspId)),
@@ -1137,7 +1163,7 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
         .single(),
       admin
         .from("matches")
-        .select("id, scrim_id, room_type, mode, map_id, map_name, score_team0, score_team1, focus_team, team_tag, recorded_at, created_at, summary_json, analytics_json")
+        .select(OBJECTIVE_MATCH_COLS)
         .eq("team_id", ctx.teamId)
         .neq("mode", "training")
         .order("recorded_at", { ascending: false })
@@ -1148,7 +1174,7 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     return reply.code(201).send({
       objective: evaluateObjectiveFromRows(
         insRes.data,
-        (matchRes.data ?? []) as CloudMatchRow[],
+        hydrateObjectiveRows(matchRes.data),
         focusCtx.perspectivePlayerId ?? undefined,
       ),
     });
@@ -1182,7 +1208,7 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
         .maybeSingle(),
       admin
         .from("matches")
-        .select("id, scrim_id, room_type, mode, map_id, map_name, score_team0, score_team1, focus_team, team_tag, recorded_at, created_at, summary_json, analytics_json")
+        .select(OBJECTIVE_MATCH_COLS)
         .eq("team_id", ctx.teamId)
         .neq("mode", "training")
         .order("recorded_at", { ascending: false })
@@ -1194,7 +1220,7 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     return {
       objective: evaluateObjectiveFromRows(
         updRes.data,
-        (matchRes.data ?? []) as CloudMatchRow[],
+        hydrateObjectiveRows(matchRes.data),
         focusCtx.perspectivePlayerId ?? undefined,
       ),
     };
@@ -1226,7 +1252,7 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
         .order("logged_date", { ascending: false }),
       admin
         .from("matches")
-        .select("id, mode, recorded_at, created_at, focus_team, summary_json, analytics_json")
+        .select("id, mode, recorded_at, created_at, focus_team, summary_json, rtPlayers:analytics_json->rating->players")
         .eq("team_id", ctx.teamId)
         .neq("mode", "training"),
       loadUserPerspective(admin, ctx.teamId, ctx.user.userId),
@@ -1241,7 +1267,11 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
       notes: l.notes,
       createdAt: Date.parse(l.created_at) || Date.now(),
     }));
-    return computeMentalStats(logs, (matchRes.data ?? []) as CloudMatchRow[], perspective.playerId);
+    const ratingRows = ((matchRes.data ?? []) as unknown as Record<string, unknown>[]).map((r) => ({
+      ...(r as unknown as CloudMatchRow),
+      analytics_json: { rating: { players: (r.rtPlayers as unknown[]) ?? [] } } as never,
+    }));
+    return computeMentalStats(logs, ratingRows, perspective.playerId);
   });
 
   fastify.post("/api/mental", async (request, reply) => {
