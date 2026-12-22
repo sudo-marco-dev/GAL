@@ -75,6 +75,56 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Mobile-first replay viewport, safe-area & gesture lock helpers */
+.prism-safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.prism-fs-safe {
+  padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+}
+
+.prism-touch-stage {
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@media (max-width: 1023px) and (max-height: 520px) and (orientation: landscape) {
+  .replay-landscape-compact {
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+  }
+  .replay-landscape-hide {
+    display: none !important;
+  }
+  .replay-landscape-bar {
+    height: 2rem !important;
+  }
+  .replay-landscape-rail {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    justify-content: flex-end !important;
+    width: auto !important;
+    max-width: calc(100vw - 120px) !important;
+    gap: 0.25rem !important;
+  }
+  .replay-landscape-rail > button,
+  .replay-landscape-rail > div > button {
+    width: auto !important;
+    padding: 0.2rem 0.45rem !important;
+    font-size: 10px !important;
+  }
+  .replay-landscape-scrubber {
+    height: 2rem !important;
+  }
+}
+
 /* Signature Obsidian Zero hairline inset + left acid-lime detent */
 .prism-active-surface {
   background-color: var(--bg-raised);

@@ -16,10 +16,16 @@ export const ReplayLegendPopover: React.FC<ReplayLegendPopoverProps> = ({ open, 
   if (!open) return null;
 
   return (
-    <div
-      data-testid="replay-legend-popover"
-      className="absolute top-3 right-[112px] z-30 w-[min(720px,calc(100%-132px))] max-h-[calc(100%-24px)] overflow-y-auto rounded-xl border border-white/15 bg-[#101214]/95 p-3 shadow-2xl backdrop-blur-md text-xs space-y-2"
-    >
+    <>
+      <div
+        aria-hidden="true"
+        onClick={onClose}
+        className="fixed inset-0 z-[64] bg-black/55 backdrop-blur-[1px] lg:hidden"
+      />
+      <div
+        data-testid="replay-legend-popover"
+        className="fixed inset-x-0 bottom-0 z-[65] max-h-[78dvh] lg:absolute lg:inset-auto lg:top-3 lg:right-[112px] lg:z-30 lg:w-[min(720px,calc(100%-132px))] lg:max-h-[calc(100%-24px)] overflow-y-auto overscroll-contain rounded-t-[14px] lg:rounded-xl border-t border-x lg:border border-white/15 bg-surface lg:bg-[#101214]/95 p-4 lg:p-3 pb-[max(1rem,env(safe-area-inset-bottom))] lg:pb-3 shadow-2xl backdrop-blur-md text-xs space-y-2"
+      >
       <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
         <div>
           <span className="font-semibold text-slate-100 text-sm">
@@ -203,8 +209,9 @@ export const ReplayLegendPopover: React.FC<ReplayLegendPopoverProps> = ({ open, 
 
       <div className="border-t border-white/10 pt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400 font-mono">
         <span>Space: Play/Pause · ←/→: ±1s · [ / ]: Hills/Rounds · , / .: Kills · Esc: Exit Fullscreen</span>
-        <span>Wheel: Zoom to Cursor · Drag: Pan · Click Dot: Select &amp; Follow · Ctrl+Z/Y: Undo/Redo Draw</span>
+        <span>Pinch/Wheel: Zoom · Drag: Pan · Double-tap: 2.5× · Tap Dot: Select &amp; Follow</span>
       </div>
-    </div>
+      </div>
+    </>
   );
 };

@@ -1,6 +1,6 @@
 import React from "react";
 import type { GameMode, TeamId } from "@codm/replay-parser";
-import { Crosshair, Eye, X } from "lucide-react";
+import { ChevronUp, Crosshair, Eye, X } from "lucide-react";
 import type { BroadcastPlayerSnapshot } from "../../lib/broadcastHud";
 import { ScorestreakIcon, WeaponSilhouette } from "./WeaponSilhouette";
 
@@ -260,6 +260,117 @@ export const SelectedPlayerCard: React.FC<SelectedPlayerCardProps> = ({
           </div>
         )}
       </div>
+    </div>
+  );
+};
+
+/** Ultra-compact docked strip for mobile (<lg) directly above the timeline scrubber */
+export const CompactSelectedPlayerStrip: React.FC<{
+  snap: BroadcastPlayerSnapshot;
+  displaySlot?: number;
+  usTeam: TeamId;
+  swapTeams: boolean;
+  isFollowing: boolean;
+  onToggleFollow: () => void;
+  onExpand: () => void;
+  onClose: () => void;
+}> = ({
+  snap,
+  displaySlot,
+  usTeam,
+  swapTeams,
+  isFollowing,
+  onToggleFollow,
+  onExpand,
+  onClose,
+}) => {
+  const effectiveUs: TeamId = swapTeams ? (usTeam === 0 ? 1 : 0) : usTeam;
+  const isUs = snap.team === effectiveUs;
+  const slotNum = displaySlot ?? (snap.slot >= 0 ? snap.slot + 1 : 1);
+  const hpPct = snap.alive ? Math.max(0, Math.min(100, snap.hp)) : 0;
+  const op = snap.operatorSkill;
+
+  return (
+    <div
+      data-testid="compact-selected-player-strip"
+      className="lg:hidden flex items-center gap-2 px-2.5 py-1.5 border-t border-white/10 bg-surface text-xs"
+    >
+      <button
+        type="button"
+        onClick={onExpand}
+        aria-label={`Expand ${snap.ign} card`}
+        className="flex-1 min-w-0 flex items-center gap-2 text-left"
+      >
+        <span
+          className={`inline-flex items-center justify-center w-5 h-5 rounded text-[10px] font-mono font-bold shrink-0 ${
+            isUs ? "bg-prism text-prism-ink" : "bg-rose-400 text-slate-950"
+          }`}
+        >
+          {slotNum}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-semibold text-bone truncate text-[12px]">{snap.ign}</span>
+            <span className="text-[10px] font-mono text-ink-3 truncate">{snap.weaponName}</span>
+            {op.state === "active" && (
+              <span className="px-1 rounded border border-amber-400/70 bg-amber-400/20 text-[8px] font-mono text-amber-200 shrink-0">
+                OS!
+              </span>
+            )}
+            {op.state === "ready" && (
+              <span className="px-1 rounded border border-emerald-400/70 bg-emerald-500/20 text-[8px] font-mono text-emerald-200 shrink-0">
+                100%
+              </span>
+            )}
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5">
+            <div className="flex-1 max-w-[90px] h-1 rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full ${
+                  !snap.alive
+                    ? "bg-slate-600"
+                    : hpPct > 55
+                      ? isUs
+                        ? "bg-prism"
+                        : "bg-rose-400"
+                      : hpPct >= 28
+                        ? "bg-amber-400"
+                        : "bg-red-500"
+                }`}
+                style={{ width: `${hpPct}%` }}
+              />
+            </div>
+            <span className="text-[10px] font-mono tabular-nums text-ink-2">
+              {snap.alive ? `${snap.hp} HP` : "DEAD"}
+            </span>
+            <span className="text-[10px] font-mono tabular-nums text-ink-3">
+              {snap.kills}/{snap.deaths}
+            </span>
+          </div>
+        </div>
+        <ChevronUp className="w-3.5 h-3.5 text-ink-3 shrink-0" />
+      </button>
+
+      <button
+        type="button"
+        onClick={onToggleFollow}
+        className={`inline-flex items-center gap-1 px-2 py-1 rounded-[5px] border text-[10px] font-medium shrink-0 ${
+          isFollowing
+            ? "border-amber-400/70 bg-amber-400/20 text-amber-200"
+            : "border-white/15 bg-raised text-ink-2"
+        }`}
+      >
+        <Eye className="w-3 h-3" />
+        {isFollowing ? "Lock" : "Follow"}
+      </button>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Hide selected player strip"
+        className="p-1 text-ink-3 hover:text-bone shrink-0"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
     </div>
   );
 };

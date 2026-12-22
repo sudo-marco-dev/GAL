@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useContext, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { AnimatePresence, motion, useScroll, useSpring } from "motion/react";
+import { X } from "lucide-react";
 
 /** Obsidian Zero (O3 Classic) Tactical Snap easing — crisp, zero overshoot */
 export const TACTICAL_EASE = [0.2, 0, 0, 1] as const;
@@ -99,6 +100,94 @@ export const ModalDetent: React.FC<{
     )}
   </AnimatePresence>
 );
+
+/** Slide-up Obsidian Zero mobile bottom sheet with scroll containment & Esc dismiss */
+export const MobileSheet: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  maxHeightClass?: string;
+  headerRight?: React.ReactNode;
+  children: React.ReactNode;
+  testId?: string;
+}> = ({
+  open,
+  onClose,
+  title,
+  subtitle,
+  maxHeightClass = "max-h-[82dvh]",
+  headerRight,
+  children,
+  testId,
+}) => {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="prism-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          data-testid={testId}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={SNAP_TRANSITION.fast}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+          className="no-print fixed inset-0 z-[65] bg-black/70 backdrop-blur-[2px] flex items-end justify-center lg:hidden"
+        >
+          <motion.div
+            key="prism-sheet-panel"
+            initial={{ y: "100%" }}
+            animate={{ y: 0 }}
+            exit={{ y: "100%" }}
+            transition={{ duration: 0.24, ease: TACTICAL_EASE }}
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full ${maxHeightClass} flex flex-col rounded-t-[14px] border-t border-x border-white/15 bg-surface shadow-2xl overflow-hidden prism-safe-bottom`}
+          >
+            <div className="shrink-0 pt-2 pb-1 flex justify-center" aria-hidden="true">
+              <div className="w-9 h-1 rounded-full bg-white/20" />
+            </div>
+            <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2 border-b border-white/[0.08]">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-bone truncate leading-tight">{title}</h2>
+                {subtitle && (
+                  <p className="text-[11px] font-mono text-ink-3 truncate mt-0.5">{subtitle}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {headerRight}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label={`Close ${title}`}
+                  className="p-1.5 rounded-[6px] border border-white/[0.08] bg-raised text-ink-2 hover:text-bone"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3">
+              {children}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
 
 /** Subtle optical reticle SVG backdrop for Auth / Onboarding gates */
 export const TacticalReticleBg: React.FC = () => (

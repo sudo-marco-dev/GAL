@@ -275,6 +275,8 @@ const AppShell: React.FC = () => {
   ];
 
   const isStudio = isDeveloper && route.view === "point-studio";
+  const isMobileReplayLocked =
+    route.view === "replay" && (route.replayTabMode ?? "replay") === "replay";
 
   const roleLabel = profile?.isPlatformAdmin
     ? "Developer"
@@ -287,7 +289,11 @@ const AppShell: React.FC = () => {
   return (
     <div
       className={`${
-        isStudio ? "h-screen overflow-hidden" : "min-h-screen"
+        isStudio
+          ? "h-screen overflow-hidden"
+          : isMobileReplayLocked
+            ? "h-dvh overflow-hidden lg:h-auto lg:min-h-screen lg:overflow-visible"
+            : "min-h-screen"
       } bg-[#08090a] text-slate-100 flex`}
     >
       <TopProgressBar active={globalLoading || navigatingReplay} />
@@ -307,8 +313,8 @@ const AppShell: React.FC = () => {
         )}
       </AnimatePresence>
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-40 w-60 max-w-[85vw] overflow-y-auto border-r border-white/[0.08] bg-[#0c0e11] flex flex-col justify-between transition-transform lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0 ${
-          mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+        className={`no-print fixed inset-y-0 left-0 z-40 w-60 max-w-[85vw] overflow-y-auto border-r border-white/[0.08] bg-[#0c0e11] flex flex-col justify-between transition-transform lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0 lg:pointer-events-auto ${
+          mobileMenuOpen ? "translate-x-0 pointer-events-auto" : "-translate-x-full pointer-events-none"
         }`}
       >
         <div className="p-4 space-y-6">
@@ -439,8 +445,20 @@ const AppShell: React.FC = () => {
         </div>
       </aside>
 
-      <div className={`flex-1 flex flex-col min-w-0 ${isStudio ? "min-h-0 overflow-hidden" : ""}`}>
-        <header className="no-print sticky top-0 z-20 lg:hidden shrink-0 flex items-center justify-between border-b border-white/[0.08] bg-[#0c0e11]/95 backdrop-blur-sm px-3.5 h-12">
+      <div
+        className={`flex-1 flex flex-col min-w-0 ${
+          isStudio
+            ? "min-h-0 overflow-hidden"
+            : isMobileReplayLocked
+              ? "min-h-0 overflow-hidden lg:overflow-visible"
+              : ""
+        }`}
+      >
+        <header
+          className={`no-print sticky top-0 z-20 lg:hidden shrink-0 flex items-center justify-between border-b border-white/[0.08] bg-[#0c0e11]/95 backdrop-blur-sm px-3 ${
+            isMobileReplayLocked ? "h-10 replay-landscape-hide" : "h-12"
+          }`}
+        >
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
@@ -462,13 +480,21 @@ const AppShell: React.FC = () => {
           className={
             isStudio
               ? "flex-1 min-h-0 w-full max-w-[1720px] mx-auto px-3 lg:px-4 py-2.5 flex flex-col overflow-hidden"
-              : "flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-4 lg:px-6 py-3.5 lg:py-5"
+              : isMobileReplayLocked
+                ? "flex-1 min-h-0 w-full px-0 py-0 flex flex-col overflow-hidden lg:block lg:overflow-visible lg:max-w-[1600px] lg:mx-auto lg:px-6 lg:py-5"
+                : "flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-4 lg:px-6 py-3.5 lg:py-5"
           }
         >
           <AnimatePresence mode="wait">
             <PageTransition
               key={`${activeTeam?.teamId ?? "local"}:${route.view}:${route.replayId ?? ""}`}
-              className={isStudio ? "flex-1 min-h-0 flex flex-col overflow-hidden" : ""}
+              className={
+                isStudio
+                  ? "flex-1 min-h-0 flex flex-col overflow-hidden"
+                  : isMobileReplayLocked
+                    ? "flex-1 min-h-0 flex flex-col overflow-hidden lg:block lg:overflow-visible"
+                    : ""
+              }
             >
           {route.view === "library" && (
             <LibraryPage
@@ -481,6 +507,11 @@ const AppShell: React.FC = () => {
               replayId={route.replayId}
               initialTimeMs={route.timeMs}
               initialViewMode={route.replayTabMode}
+              onViewModeChange={(mode) => {
+                setRoute((prev) =>
+                  prev.replayTabMode === mode ? prev : { ...prev, replayTabMode: mode },
+                );
+              }}
               onSelectReplay={(id) =>
                 navigate("replay", {
                   replayId: id,

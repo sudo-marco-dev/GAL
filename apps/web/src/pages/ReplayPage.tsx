@@ -17,6 +17,7 @@ import {
   Image as ImageIcon,
   Loader2,
   MapPin,
+  Maximize2,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
@@ -105,6 +106,7 @@ export interface ReplayPageProps {
   replayId: string;
   initialTimeMs?: number;
   initialViewMode?: ReplayViewMode;
+  onViewModeChange?: (mode: ReplayViewMode) => void;
   onSelectReplay?: (replayId: string) => void;
   onBackToLibrary?: () => void;
 }
@@ -113,6 +115,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   replayId,
   initialTimeMs = 0,
   initialViewMode = "replay",
+  onViewModeChange,
   onSelectReplay,
   onBackToLibrary,
 }) => {
@@ -181,6 +184,9 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
 
   const [timeMs, setTimeMs] = useState<number>(initialTimeMs);
   const [viewMode, setViewMode] = useState<ReplayViewMode>(initialViewMode);
+  useEffect(() => {
+    onViewModeChange?.(viewMode);
+  }, [viewMode, onViewModeChange]);
   const [activeTab, setActiveTab] = useState<ReplayTab>("players");
   const [stuffFilter, setStuffFilter] = useState<"all" | "t0" | "t1" | "wasted">("all");
   const [showCalibrator, setShowCalibrator] = useState(false);
@@ -192,6 +198,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   const [busyMerge, setBusyMerge] = useState(false);
   const [busyGhost, setBusyGhost] = useState(false);
   const [mapControlOpen, setMapControlOpen] = useState(false);
+  const [fsRequestNonce, setFsRequestNonce] = useState(0);
   const [loading, setLoading] = useState(true);
   const [analyticsLoading, setAnalyticsLoading] = useState(true);
   const [loadStages, setLoadStages] = useState<{
@@ -815,8 +822,75 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
     ...libraryReplays.filter((r) => r.id !== summary.id),
   ].sort((a, b) => (b.recordedAt ?? 0) - (a.recordedAt ?? 0));
 
+  const isReplayMode = viewMode === "replay";
+
+  const mobileReplayOverflow = (
+    <>
+      <button
+        type="button"
+        onClick={() => setViewMode("analysis")}
+        className="w-full h-9 inline-flex items-center justify-center gap-1.5 rounded-[6px] border border-white/12 bg-raised text-xs font-medium text-bone"
+      >
+        <BarChart2 className="w-3.5 h-3.5 text-amber-400" />
+        Switch to Match Analysis &amp; Debrief
+      </button>
+      {onSelectReplay && switcherReplays.length > 0 && (
+        <label className="block space-y-1">
+          <span className="text-[11px] font-mono text-ink-3">Switch match</span>
+          <select
+            aria-label="Switch match (mobile)"
+            value={replayId}
+            onChange={(e) => {
+              if (e.target.value && e.target.value !== replayId) {
+                onSelectReplay(e.target.value);
+              }
+            }}
+            className="w-full h-9 rounded-[6px] border border-white/10 bg-[#08090a] px-2.5 text-xs text-slate-200"
+          >
+            {switcherReplays.map((r) => {
+              const rPov = r.players?.find(
+                (p) => !p.isSpectator && (r.povPlayerIds?.includes(p.id) || p.isPov),
+              )?.team ?? 0;
+              const rUs = r.focusTeam ?? rPov;
+              const rOpp = rUs === 0 ? 1 : 0;
+              return (
+                <option key={r.id} value={r.id}>
+                  {getTacticalMapById(r.mapId)?.displayName ?? r.mapName} · {formatModeLabel(r.mode)} · {r.finalScore[rUs] ?? 0}–{r.finalScore[rOpp] ?? 0}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+      )}
+      <label className="block space-y-1">
+        <span className="text-[11px] font-mono text-ink-3">Ghost overlay match</span>
+        <select
+          aria-label="Ghost comparison match (mobile)"
+          value={ghostReplayId}
+          onChange={(e) => handleSelectGhost(e.target.value)}
+          className="w-full h-9 rounded-[6px] border border-white/10 bg-[#08090a] px-2.5 text-xs text-slate-200"
+        >
+          <option value="">Ghost: None</option>
+          {libraryReplays
+            .filter((r) => r.mapId === replay.meta.mapId)
+            .map((r) => (
+              <option key={r.id} value={r.id}>
+                {getTacticalMapById(r.mapId)?.displayName ?? r.mapName} ({r.finalScore[0]}–{r.finalScore[1]})
+              </option>
+            ))}
+        </select>
+      </label>
+    </>
+  );
+
   return (
-    <div className="space-y-4">
+    <div
+      className={
+        isReplayMode
+          ? "flex flex-col flex-1 min-h-0 overflow-hidden space-y-0 lg:block lg:overflow-visible lg:space-y-4"
+          : "space-y-4"
+      }
+    >
       <OperationProgressModal
         open={busyMerge}
         title="Merging Secondary POV"
@@ -828,8 +902,73 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
           setBusyMerge(false);
         }}
       />
-      {/* Quiet Top Bar + [2D Replay | Match Analysis] Toggle */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#101214] px-4 py-2.5">
+      {/* Mobile (<lg) ultra-compact single-row Replay bar */}
+      {isReplayMode && (
+        <div className="no-print lg:hidden shrink-0 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#101214] px-2.5 h-10 replay-landscape-bar">
+          <div className="flex items-center gap-2 min-w-0">
+            {onBackToLibrary && (
+              <button
+                type="button"
+                onClick={onBackToLibrary}
+                aria-label="Back to matches"
+                className="p-1.5 rounded-[5px] border border-white/10 bg-[#08090a] text-ink-2 hover:text-bone shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <div className="min-w-0 flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-bone truncate">
+                {getTacticalMapById(replay.meta.mapId)?.displayName ?? replay.meta.mapName}
+              </span>
+              <span className="text-[10px] font-mono text-ink-3 shrink-0">
+                {formatModeLabel(replay.meta.mode)}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="mobile-enter-fullscreen-btn"
+              onClick={() => setFsRequestNonce((n) => n + 1)}
+              aria-label="Enter fullscreen spectator mode"
+              title="Fullscreen Horizontal Spectator Mode"
+              className="inline-flex items-center justify-center h-7 w-7 rounded-[5px] border border-prism/40 bg-prism/12 text-prism"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("analysis")}
+              aria-label="Open match analysis"
+              className="inline-flex items-center gap-1 h-7 px-2 rounded-[5px] border border-white/10 bg-[#08090a] text-[11px] font-medium text-ink-2"
+            >
+              <BarChart2 className="w-3 h-3 text-amber-400" />
+              <span>Stats</span>
+            </button>
+            <button
+              type="button"
+              data-testid="mobile-toggle-inspector-btn"
+              onClick={() => setInspectorOpen((o) => !o)}
+              aria-label="Toggle match inspector"
+              className={`inline-flex items-center gap-1 h-7 px-2 rounded-[5px] border text-[11px] font-medium ${
+                inspectorOpen
+                  ? "border-prism/60 bg-prism/15 text-prism-hi"
+                  : "border-white/10 bg-[#08090a] text-bone"
+              }`}
+            >
+              <PanelRightOpen className="w-3 h-3 text-prism" />
+              <span>Info</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Quiet Top Bar + [2D Replay | Match Analysis] Toggle (Desktop lg+, or mobile Analysis mode) */}
+      <div
+        className={`no-print ${
+          isReplayMode ? "hidden lg:flex" : "flex"
+        } flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#101214] px-4 py-2.5`}
+      >
         <div className="flex items-center gap-3">
           {onBackToLibrary && (
             <button
@@ -1055,7 +1194,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
 
       {/* VIEW 1: FULL-WIDTH BROADCAST HUD + COLLAPSIBLE INSPECTOR DRAWER */}
       {viewMode === "replay" && (
-        <div className="relative space-y-2.5 max-w-full overflow-x-clip">
+        <div className="relative flex flex-col flex-1 min-h-0 overflow-hidden space-y-0 lg:block lg:overflow-visible lg:space-y-2.5 max-w-full lg:overflow-x-clip">
           {liveBroadcastHud && broadcastIndex && (
             <BroadcastTopBar
               snapshots={broadcastSnapshots}
@@ -1075,13 +1214,20 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
           <div
             className={
               inspectorOpen
-                ? "grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_390px] xl:grid-cols-[minmax(0,1fr)_430px] gap-3 items-start"
-                : "w-full"
+                ? "flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_390px] xl:grid-cols-[minmax(0,1fr)_430px] gap-0 lg:gap-3 lg:items-start"
+                : "flex-1 min-h-0 flex flex-col lg:block w-full"
             }
           >
-            <div className="min-w-0 w-full">
+            <div className="min-w-0 w-full flex-1 min-h-0 flex flex-col lg:block">
               <ReplayCanvas
-              replay={replay}
+                fillMobileViewport
+                mobileOverflowSlot={mobileReplayOverflow}
+                orderedBroadcastPlayers={orderedBroadcastPlayers}
+                liveHudOverride={liveBroadcastHud}
+                targetScore={broadcastIndex?.matchTargetScore ?? 250}
+                modeLabel={formatModeLabel(replay.meta.mode)}
+                fullscreenRequestNonce={fsRequestNonce}
+                replay={replay}
               ghostReplay={ghostReplay}
               calibration={calibration}
               userImageUrl={userImageUrl}
@@ -1122,9 +1268,9 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               onOpenMergePov={() => setShowMergeModal((v) => !v)}
             />
 
-            {/* Collapsible GSN Map Control Strip */}
+            {/* Collapsible GSN Map Control Strip (Desktop lg+) */}
             {analytics?.mapControl?.hasAxis && (
-              <div className="mt-2 rounded-lg border border-white/10 bg-[#101214] overflow-hidden text-xs">
+              <div className="hidden lg:block mt-2 rounded-lg border border-white/10 bg-[#101214] overflow-hidden text-xs">
                 <button
                   type="button"
                   onClick={() => setMapControlOpen((o) => !o)}
@@ -1177,12 +1323,18 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
             )}
           </div>
 
-          {/* Expanded Side-by-Side Inspector Panel (visible alongside 2D Replay view) */}
+          {/* Expanded Side-by-Side Inspector Panel (Desktop lg+) / Slide-up Bottom Sheet (Mobile <lg) */}
           {inspectorOpen && (
-            <aside
-              data-testid="replay-inspector-drawer"
-              className="w-full rounded-lg border border-white/15 bg-[#101214] overflow-hidden flex flex-col h-[clamp(480px,calc(100vh-205px),760px)] shadow-xl"
-            >
+            <>
+              <div
+                aria-hidden="true"
+                onClick={() => setInspectorOpen(false)}
+                className="fixed inset-0 z-[64] bg-black/60 backdrop-blur-[2px] lg:hidden"
+              />
+              <aside
+                data-testid="replay-inspector-drawer"
+                className="fixed inset-x-0 bottom-0 z-[65] h-[78dvh] rounded-t-[14px] border-t border-x border-white/15 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:static lg:inset-auto lg:z-auto lg:w-full lg:rounded-lg lg:border lg:h-[clamp(480px,calc(100vh-205px),760px)] lg:pb-0 bg-[#101214] overflow-hidden flex flex-col shadow-2xl"
+              >
               <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/10 bg-[#08090a]">
                 <span className="text-[11px] font-medium text-[#f4f5f7]">
                   Match Inspector
@@ -1842,7 +1994,8 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 </div>
               )}
               </div>
-            </aside>
+              </aside>
+            </>
           )}
           </div>
         </div>

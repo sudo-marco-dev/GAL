@@ -20,6 +20,8 @@ import {
 import { lookupWeapon, type MatchReplayV1, type TeamId } from "@codm/replay-parser";
 import {
   Crosshair,
+  Eye,
+  EyeOff,
   Flame,
   HelpCircle,
   Layers,
@@ -27,13 +29,17 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  Pause,
   Pencil,
+  Play,
   Plus,
   RotateCcw,
+  Smartphone,
   Target,
   Users,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import {
   ReplayAudioEngine,
@@ -61,13 +67,24 @@ import {
   evaluateSmoothFrame,
   extractSmoothTrails,
   formatClockMs,
+  formatSignedMatchClockMs,
   resolveBombStateAtTime,
   resolveLiveMatchHudAtTime,
+  type LiveMatchHudState,
   screenDeltaToBaseOffset,
   type SmoothedEntityFrame,
 } from "../lib/telemetry";
 import type { BroadcastPlayerSnapshot } from "../lib/broadcastHud";
-import { SelectedPlayerCard } from "./broadcast/SelectedPlayerCard";
+import {
+  clampCamera,
+  computeDoubleTapZoom,
+  computePinchCamera,
+  computeZoomAtPoint,
+  type Point2D,
+  type ReplayCameraState,
+} from "../lib/replayCamera";
+import { CompactSelectedPlayerStrip, SelectedPlayerCard } from "./broadcast/SelectedPlayerCard";
+import { SpectatorHudBar } from "./broadcast/SpectatorHudBar";
 import {
   buildChamferedZonePolygon,
   canonicalHillZoneId,
@@ -77,6 +94,7 @@ import {
   type ZonePoint2D,
 } from "../lib/zoneShapes";
 import { MapAlignOverlay } from "./MapAlignOverlay";
+import { MobileSheet } from "./MotionPrimitives";
 import { ReplayLegendPopover } from "./ReplayLegendPopover";
 import { TelestratorToolbar, TELESTRATOR_COLORS, type DrawToolMode } from "./TelestratorToolbar";
 import { TimelineScrubber } from "./TimelineScrubber";
@@ -124,6 +142,13 @@ export interface ReplayCanvasProps {
   onOpenCalibrator?: () => void;
   allowMapAlign?: boolean;
   onShareTimestamp?: (tMs: number) => void;
+  fillMobileViewport?: boolean;
+  mobileOverflowSlot?: React.ReactNode;
+  orderedBroadcastPlayers?: { us: string[]; opp: string[] };
+  liveHudOverride?: LiveMatchHudState | null;
+  targetScore?: number;
+  modeLabel?: string;
+  fullscreenRequestNonce?: number;
   gunfightStatsByPlayer?: Map<
     string,
     {
@@ -255,6 +280,13 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   onOpenCalibrator,
   allowMapAlign = true,
   onShareTimestamp,
+  fillMobileViewport = false,
+  mobileOverflowSlot,
+  orderedBroadcastPlayers,
+  liveHudOverride,
+  targetScore = 250,
+  modeLabel = "Match",
+  fullscreenRequestNonce = 0,
   gunfightStatsByPlayer,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -508,11 +540,18 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   const [savingNote, setSavingNote] = useState(false);
   const [draftPointsPx, setDraftPointsPx] = useState<Array<{ x: number; y: number }>>([]);
 
-  // Pointer interaction refs
+  // Pointer interaction refs (supports multi-touch pinch-to-zoom + 2-finger pan)
+  const activePointersRef = useRef<Map<number, Point2D>>(new Map());
+  const lastTapRef = useRef<{ t: number; x: number; y: number } | null>(null);
+  const [mobilePlayerExpanded, setMobilePlayerExpanded] = useState(false);
+  const [immersiveHud, setImmersiveHud] = useState(false);
+  const [rotateHintDismissed, setRotateHintDismissed] = useState(false);
+  const lastFsNonceRef = useRef(fullscreenRequestNonce);
   const interactionRef = useRef<
     | { kind: "none" }
     | { kind: "draw" }
     | { kind: "pan"; startX: number; startY: number; basePanX: number; basePanY: number; moved: boolean }
+    | { kind: "pinch"; baseCam: ReplayCameraState; baseP1: Point2D; baseP2: Point2D }
     | { kind: "align_drag"; lastPxX: number; lastPxY: number }
     | { kind: "zone_drag"; zoneId: string; zoneLabel: string }
     | { kind: "erase" }
@@ -2527,38 +2566,94 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     }
 
     const pt = clientToLogical(e.clientX, e.clientY);
-    setCamera((prev) => {
-      const nextZoom = Math.min(6, Math.max(1, prev.zoom * factor));
-      if (nextZoom === 1) return { zoom: 1, panX: 0, panY: 0 };
-      const ratio = nextZoom / prev.zoom;
-      const cx = stageDimsRef.current.w / 2;
-      const cy = stageDimsRef.current.h / 2;
-      return {
-        zoom: nextZoom,
-        panX: pt.x - cx - (pt.x - cx - prev.panX) * ratio,
-        panY: pt.y - cy - (pt.y - cy - prev.panY) * ratio,
-      };
-    });
+    setCamera((prev) =>
+      computeZoomAtPoint(
+        prev,
+        stageDimsRef.current.w,
+        stageDimsRef.current.h,
+        prev.zoom * factor,
+        pt.x,
+        pt.y,
+      ),
+    );
   };
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const onWheelNative = (e: WheelEvent) => handleWheelRef.current(e);
+    const onTouchStartNative = (e: TouchEvent) => {
+      if (e.touches.length > 1) e.preventDefault();
+    };
+    const onTouchMoveNative = (e: TouchEvent) => {
+      e.preventDefault();
+    };
+    const onGestureNative = (e: Event) => {
+      e.preventDefault();
+    };
     canvas.addEventListener("wheel", onWheelNative, { passive: false });
-    return () => canvas.removeEventListener("wheel", onWheelNative);
+    canvas.addEventListener("touchstart", onTouchStartNative, { passive: false });
+    canvas.addEventListener("touchmove", onTouchMoveNative, { passive: false });
+    canvas.addEventListener("gesturestart", onGestureNative, { passive: false });
+    canvas.addEventListener("gesturechange", onGestureNative, { passive: false });
+    canvas.addEventListener("gestureend", onGestureNative, { passive: false });
+    return () => {
+      canvas.removeEventListener("wheel", onWheelNative);
+      canvas.removeEventListener("touchstart", onTouchStartNative);
+      canvas.removeEventListener("touchmove", onTouchMoveNative);
+      canvas.removeEventListener("gesturestart", onGestureNative);
+      canvas.removeEventListener("gesturechange", onGestureNative);
+      canvas.removeEventListener("gestureend", onGestureNative);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!isFullscreen) {
+      setImmersiveHud(false);
+      return;
+    }
+    const prevOverflow = document.body.style.overflow;
+    const prevOverscroll = document.documentElement.style.overscrollBehavior;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overscrollBehavior = "none";
+    const blockGesture = (e: Event) => e.preventDefault();
+    document.addEventListener("gesturestart", blockGesture, { passive: false });
+    document.addEventListener("gesturechange", blockGesture, { passive: false });
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.documentElement.style.overscrollBehavior = prevOverscroll;
+      document.removeEventListener("gesturestart", blockGesture);
+      document.removeEventListener("gesturechange", blockGesture);
+    };
+  }, [isFullscreen]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const pt = clientToLogical(e.clientX, e.clientY);
+    activePointersRef.current.set(e.pointerId, pt);
+
+    // 2nd finger down always transitions seamlessly into pinch-to-zoom + 2-finger pan
+    if (activePointersRef.current.size === 2) {
+      const [baseP1, baseP2] = Array.from(activePointersRef.current.values());
+      setDraftPointsPx([]);
+      if (followedPlayerIdRef.current) updateFollowedPlayer(null);
+      if (autoFocusRef.current) setAutoFocus(false);
+      interactionRef.current = {
+        kind: "pinch",
+        baseCam: { ...cameraRef.current },
+        baseP1,
+        baseP2,
+      };
+      return;
+    }
+
     if (alignOpen && editZonesMode && drawTool === "select") {
       const { scale, offsetX, offsetY } = getViewportTransform(
         stageDimsRef.current.w,
         stageDimsRef.current.h,
       );
       let hitZone: (typeof effectiveHills)[number] | null = null;
-      let minDist = 28;
+      let minDist = e.pointerType === "touch" ? 36 : 28;
       for (const hill of effectiveHills) {
         const p = worldToAlignedPixel(hill.x, hill.z);
         const cx = p.x * scale + offsetX;
@@ -2602,8 +2697,29 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pt = clientToLogical(e.clientX, e.clientY);
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, pt);
+    }
     const inter = interactionRef.current;
     if (inter.kind === "none") return;
+
+    if (inter.kind === "pinch" && activePointersRef.current.size >= 2) {
+      const [curP1, curP2] = Array.from(activePointersRef.current.values());
+      if (followedPlayerIdRef.current) updateFollowedPlayer(null);
+      if (autoFocusRef.current) setAutoFocus(false);
+      setCamera(
+        computePinchCamera(
+          inter.baseCam,
+          inter.baseP1,
+          inter.baseP2,
+          curP1,
+          curP2,
+          stageDimsRef.current.w,
+          stageDimsRef.current.h,
+        ),
+      );
+      return;
+    }
 
     if (inter.kind === "zone_drag") {
       const worldPt = logicalToWorld(pt.x, pt.y);
@@ -2659,11 +2775,17 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       if (cameraRef.current.zoom > 1 && inter.moved) {
         if (followedPlayerIdRef.current) updateFollowedPlayer(null);
         if (autoFocusRef.current) setAutoFocus(false);
-        setCamera((prev) => ({
-          ...prev,
-          panX: inter.basePanX + dx,
-          panY: inter.basePanY + dy,
-        }));
+        setCamera((prev) =>
+          clampCamera(
+            {
+              ...prev,
+              panX: inter.basePanX + dx,
+              panY: inter.basePanY + dy,
+            },
+            stageDimsRef.current.w,
+            stageDimsRef.current.h,
+          ),
+        );
       }
       return;
     }
@@ -2689,7 +2811,26 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
       e.currentTarget.releasePointerCapture?.(e.pointerId);
     }
+    activePointersRef.current.delete(e.pointerId);
     const inter = interactionRef.current;
+
+    if (inter.kind === "pinch") {
+      if (activePointersRef.current.size === 1) {
+        const remaining = Array.from(activePointersRef.current.values())[0];
+        interactionRef.current = {
+          kind: "pan",
+          startX: remaining.x,
+          startY: remaining.y,
+          basePanX: cameraRef.current.panX,
+          basePanY: cameraRef.current.panY,
+          moved: true,
+        };
+      } else {
+        interactionRef.current = { kind: "none" };
+      }
+      return;
+    }
+
     interactionRef.current = { kind: "none" };
 
     if (inter.kind === "pan" && !inter.moved) {
@@ -2700,7 +2841,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       );
       const entities = evaluateSmoothFrame(smoothCache, timeRef.current, playerMap);
       let closestId: string | null = null;
-      let bestDist = 18;
+      let bestDist = e.pointerType === "touch" ? 28 : 18;
       for (const ent of entities) {
         if (!ent.alive) continue;
         const p = worldToAlignedPixel(ent.x, ent.z);
@@ -2713,9 +2854,25 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
         }
       }
       if (closestId) {
+        lastTapRef.current = null;
         onSelectPlayer?.(closestId);
+        updateFollowedPlayer(followedPlayerIdRef.current === closestId ? null : closestId);
+        return;
       }
-      updateFollowedPlayer(followedPlayerIdRef.current === closestId ? null : closestId);
+      // Double-tap on empty map toggles 1x <-> 2.5x zoom around the tapped point
+      const now = Date.now();
+      const prevTap = lastTapRef.current;
+      if (prevTap && now - prevTap.t < 280 && Math.hypot(pt.x - prevTap.x, pt.y - prevTap.y) < 32) {
+        lastTapRef.current = null;
+        if (followedPlayerIdRef.current) updateFollowedPlayer(null);
+        if (autoFocusRef.current) setAutoFocus(false);
+        setCamera((prev) =>
+          computeDoubleTapZoom(prev, stageDimsRef.current.w, stageDimsRef.current.h, pt.x, pt.y),
+        );
+        return;
+      }
+      lastTapRef.current = { t: now, x: pt.x, y: pt.y };
+      updateFollowedPlayer(null);
       return;
     }
 
@@ -2899,12 +3056,33 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
     if (!el || typeof document === "undefined") return;
     const next = !isFullscreen;
     setIsFullscreen(next);
+    const orientation = (screen as unknown as { orientation?: { lock?: (o: string) => Promise<void>; unlock?: () => void } }).orientation;
     if (next) {
-      el.requestFullscreen?.().catch(() => {});
-    } else if (document.fullscreenElement) {
-      document.exitFullscreen?.().catch(() => {});
+      setRotateHintDismissed(false);
+      el.requestFullscreen?.()
+        .then(() => orientation?.lock?.("landscape")?.catch(() => {}))
+        .catch(() => {
+          orientation?.lock?.("landscape")?.catch(() => {});
+        });
+    } else {
+      setImmersiveHud(false);
+      try {
+        orientation?.unlock?.();
+      } catch {
+        // Ignore browsers that block unlock
+      }
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      }
     }
   };
+
+  useEffect(() => {
+    if (fullscreenRequestNonce !== lastFsNonceRef.current) {
+      lastFsNonceRef.current = fullscreenRequestNonce;
+      if (!isFullscreen) toggleFullscreen();
+    }
+  }, [fullscreenRequestNonce]);
 
   const liveHud = useMemo(
     () => resolveLiveMatchHudAtTime(replay, timeMs, rotations),
@@ -2934,15 +3112,41 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`flex flex-col border border-white/10 bg-[#08090a] overflow-hidden ${
-        isFullscreen ? "fixed inset-0 z-50 w-screen h-screen rounded-none border-0" : "relative rounded-lg"
+      className={`flex flex-col bg-[#08090a] overflow-hidden ${
+        isFullscreen
+          ? "fixed inset-0 z-[75] w-screen h-dvh rounded-none border-0 prism-fs-safe"
+          : fillMobileViewport
+            ? "flex-1 min-h-0 relative border-0 lg:flex-none lg:border lg:border-white/10 lg:rounded-lg"
+            : "relative rounded-lg border border-white/10"
       }`}
     >
+      {/* CODM-Style Horizontal Spectator Top Bar (always visible in Fullscreen, incl. Immersive mode) */}
+      {isFullscreen && broadcastSnapshots && orderedBroadcastPlayers && (
+        <SpectatorHudBar
+          snapshots={broadcastSnapshots}
+          orderedPlayers={orderedBroadcastPlayers}
+          liveHud={liveHudOverride ?? liveHud}
+          timeMs={timeMs}
+          liveStartMs={replay.meta.liveStartMs ?? 0}
+          targetScore={targetScore}
+          modeLabel={modeLabel}
+          usTeam={focusTeam}
+          swapTeams={swapTeams}
+          selectedPlayerId={selectedPlayerId ?? null}
+          onSelectPlayer={(pid) => onSelectPlayer?.(pid)}
+          onExitFullscreen={toggleFullscreen}
+        />
+      )}
+
       {/* Main Interactive Map Stage (dynamic stage width × height at uniform 1:1 scale — zero dead space & zero stretch) */}
       <div
         ref={stageRef}
-        className={`relative w-full bg-[#08090a] flex items-center justify-center overflow-hidden ${
-          isFullscreen ? "flex-1 min-h-0" : "h-[clamp(420px,calc(100vh-270px),680px)]"
+        className={`relative w-full bg-[#08090a] flex items-center justify-center overflow-hidden prism-touch-stage ${
+          isFullscreen
+            ? "flex-1 min-h-0"
+            : fillMobileViewport
+              ? "flex-1 min-h-0 lg:flex-none lg:h-[clamp(420px,calc(100vh-270px),680px)]"
+              : "h-[clamp(420px,calc(100vh-270px),680px)]"
         }`}
       >
         <canvas
@@ -2954,15 +3158,18 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
             if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
               e.currentTarget.releasePointerCapture?.(e.pointerId);
             }
-            interactionRef.current = { kind: "none" };
+            activePointersRef.current.delete(e.pointerId);
+            if (activePointersRef.current.size === 0) {
+              interactionRef.current = { kind: "none" };
+            }
             setDraftPointsPx([]);
           }}
           onPointerLeave={() => {
-            if (interactionRef.current.kind !== "none" && interactionRef.current.kind !== "draw") {
+            if (interactionRef.current.kind !== "none" && interactionRef.current.kind !== "draw" && interactionRef.current.kind !== "pinch") {
               interactionRef.current = { kind: "none" };
             }
           }}
-          className={`w-full h-full block select-none ${
+          className={`w-full h-full block select-none prism-touch-stage ${
             drawTool === "eraser"
               ? "cursor-cell"
               : drawTool !== "select"
@@ -2983,8 +3190,24 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           </div>
         )}
 
-        {/* Top-Center Live Score + Hill Rotation Countdown / Control Lives Pill (hidden when BroadcastTopBar owns header) */}
-        {!hideInternalScoreboard && (
+        {/* Non-blocking portrait rotation hint inside Fullscreen (iOS Safari fallback — clear of killfeed & rail) */}
+        {isFullscreen && !rotateHintDismissed && (
+          <div className="sm:hidden absolute bottom-[106px] left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 rounded-full border border-prism/40 bg-[#101214]/92 px-3 py-1 text-[10px] font-mono text-bone backdrop-blur-md shadow-xl whitespace-nowrap">
+            <Smartphone className="w-3 h-3 text-prism rotate-90 shrink-0" />
+            <span>Rotate sideways for Spectator HUD</span>
+            <button
+              type="button"
+              onClick={() => setRotateHintDismissed(true)}
+              aria-label="Dismiss rotate hint"
+              className="text-ink-3 hover:text-bone pl-1"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        {/* Top-Center Live Score + Hill Rotation Countdown / Control Lives Pill (hidden when BroadcastTopBar owns header or Fullscreen) */}
+        {!hideInternalScoreboard && !isFullscreen && (
           <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-3 rounded-lg border border-white/10 bg-[#101214]/90 px-3.5 py-1.5 backdrop-blur-md shadow-lg">
             <span className="text-sm font-semibold font-mono tabular-nums text-prism">
               {effectiveUsTeam === 1 ? liveHud.score1 : liveHud.score0}
@@ -3042,9 +3265,13 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           </div>
         )}
 
-        {/* Top-Right Vertical Rail (keeps center HUD pill and top-left killfeed unobstructed) */}
-        <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-1.5 text-xs">
-          <div className="flex flex-col items-stretch w-[92px] gap-1">
+        {/* Top-Right Vertical Rail (hidden in Immersive fullscreen; flips horizontal on short landscape phones) */}
+        <div
+          className={`absolute top-2.5 lg:top-3 right-2.5 lg:right-3 gap-1.5 text-xs ${
+            isFullscreen && immersiveHud ? "hidden" : "flex flex-col items-end"
+          } ${showLayersMenu || showMapMenu ? "z-[65]" : "z-20"}`}
+        >
+          <div className="flex flex-col items-stretch w-[92px] gap-1 replay-landscape-rail">
             <div className="relative">
               <button
                 type="button"
@@ -3063,7 +3290,29 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                 Layers
               </button>
               {showLayersMenu && (
-                <div className="absolute right-full mr-2 top-0 max-h-[min(340px,calc(100vh-300px))] overflow-y-auto w-56 rounded-lg border border-white/10 bg-[#101214]/95 p-3 shadow-2xl z-30 space-y-1.5 text-xs backdrop-blur-md">
+                <>
+                  <div
+                    aria-hidden="true"
+                    onClick={() => setShowLayersMenu(false)}
+                    className="fixed inset-0 z-[64] bg-black/55 backdrop-blur-[1px] lg:hidden"
+                  />
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Replay layers"
+                    className="fixed inset-x-0 bottom-0 z-[65] max-h-[76dvh] overflow-y-auto overscroll-contain rounded-t-[14px] border-t border-x border-white/15 bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:absolute lg:inset-auto lg:right-full lg:mr-2 lg:top-0 lg:max-h-[min(340px,calc(100vh-300px))] lg:w-56 lg:rounded-lg lg:border lg:border-white/10 lg:bg-[#101214]/95 lg:p-3 lg:pb-3 shadow-2xl lg:z-30 space-y-1.5 text-xs backdrop-blur-md"
+                  >
+                    <div className="flex lg:hidden items-center justify-between pb-2 mb-1 border-b border-white/[0.08]">
+                      <span className="text-sm font-semibold text-bone">Overlay Layers</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowLayersMenu(false)}
+                        aria-label="Close layers sheet"
+                        className="p-1.5 rounded-[6px] border border-white/10 bg-raised text-ink-2 hover:text-bone"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   {(
                     [
                       ["Names", showNames, setShowNames],
@@ -3132,7 +3381,8 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                       </select>
                     )}
                   </div>
-                </div>
+                  </div>
+                </>
               )}
             </div>
 
@@ -3154,7 +3404,29 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                 Map
               </button>
               {showMapMenu && (
-                <div className="absolute right-full mr-2 top-0 w-56 rounded-lg border border-white/10 bg-[#101214]/95 p-3 shadow-2xl z-30 space-y-2 text-xs backdrop-blur-md">
+                <>
+                  <div
+                    aria-hidden="true"
+                    onClick={() => setShowMapMenu(false)}
+                    className="fixed inset-0 z-[64] bg-black/55 backdrop-blur-[1px] lg:hidden"
+                  />
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Map layer settings"
+                    className="fixed inset-x-0 bottom-0 z-[65] max-h-[76dvh] overflow-y-auto overscroll-contain rounded-t-[14px] border-t border-x border-white/15 bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:absolute lg:inset-auto lg:right-full lg:mr-2 lg:top-0 lg:w-56 lg:max-h-none lg:rounded-lg lg:border lg:border-white/10 lg:bg-[#101214]/95 lg:p-3 lg:pb-3 shadow-2xl lg:z-30 space-y-2 text-xs backdrop-blur-md"
+                  >
+                    <div className="flex lg:hidden items-center justify-between pb-2 mb-1 border-b border-white/[0.08]">
+                      <span className="text-sm font-semibold text-bone">Map Layer</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowMapMenu(false)}
+                        aria-label="Close map sheet"
+                        className="p-1.5 rounded-[6px] border border-white/10 bg-raised text-ink-2 hover:text-bone"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   <div className="text-[11px] font-medium text-slate-400">Map Background Layer</div>
                   <div className="grid grid-cols-2 gap-1">
                     {(
@@ -3249,7 +3521,8 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                       Reset Zoom &amp; Fit
                     </button>
                   </div>
-                </div>
+                  </div>
+                </>
               )}
             </div>
 
@@ -3576,8 +3849,12 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
         />
         )}
 
-        {/* Bottom-Left Map Tag, Focus Indicator & Compact Zoom Controls */}
-        <div className="pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-2 text-[11px] font-mono max-w-[360px] z-20">
+        {/* Bottom-Left Map Tag, Focus Indicator & Compact Zoom Controls (lifted above scrubber in portrait FS; hidden in Immersive) */}
+        <div
+          className={`pointer-events-none absolute left-3 gap-2 text-[11px] font-mono max-w-[360px] z-20 ${
+            isFullscreen ? "bottom-[58px] sm:bottom-3" : "bottom-3"
+          } ${isFullscreen && immersiveHud ? "hidden" : "flex flex-col items-start"}`}
+        >
           {!selectedBroadcastSnap && followedPlayer && (
             <div
               data-testid="player-telemetry-card"
@@ -3670,7 +3947,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="rounded border border-white/10 bg-[#101214]/85 px-2 py-1 text-slate-300 backdrop-blur-sm">
+            <div className="hidden lg:block rounded border border-white/10 bg-[#101214]/85 px-2 py-1 text-slate-300 backdrop-blur-sm">
               {activeVectorMeta.displayName}
             </div>
             {/* Zoom & Fullscreen Controls (anchored bottom-left to leave bottom-right free for Broadcast Selected Player card) */}
@@ -3747,9 +4024,13 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
           </div>
         </div>
 
-        {/* Bottom-Right Selected Player Live Broadcast Card */}
-        {selectedBroadcastSnap && !alignOpen && (
-          <div className="pointer-events-none absolute bottom-3 right-3 z-20">
+        {/* Bottom-Right Selected Player Live Broadcast Card (lifted above floating scrubber on short landscape FS; hidden in Immersive) */}
+        {selectedBroadcastSnap && !alignOpen && !(isFullscreen && immersiveHud) && (
+          <div
+            className={`${
+              isFullscreen ? "hidden sm:block bottom-[58px] lg:bottom-3 right-2.5 lg:right-3" : "hidden lg:block bottom-3 right-3"
+            } pointer-events-none absolute z-20`}
+          >
             <SelectedPlayerCard
               snap={selectedBroadcastSnap}
               displaySlot={selectedDisplaySlot}
@@ -3771,35 +4052,142 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
             />
           </div>
         )}
+
+        {/* Floating Fullscreen Bottom-Center Scrubber + Immersive Toggle (always visible in Fullscreen) */}
+        {isFullscreen && (
+          <div
+            data-testid="fullscreen-floating-scrubber"
+            className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 rounded-full border border-white/15 bg-[#0c0e11]/90 backdrop-blur-md px-2.5 py-1.5 shadow-2xl w-[min(460px,calc(100vw-24px))] sm:w-[min(420px,52vw)]"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setPlaying((p) => {
+                  if (!p) audioEngineRef.current?.ensureContext();
+                  return !p;
+                });
+              }}
+              aria-label={playing ? "Pause" : "Play"}
+              className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-bone text-canvas hover:bg-white shrink-0"
+            >
+              {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
+            </button>
+            <input
+              type="range"
+              aria-label="Fullscreen timeline scrubber"
+              min={replay.meta.liveStartMs && !showPreMatch && replay.meta.liveStartMs > 3500 ? Math.max(0, replay.meta.liveStartMs - 3000) : 0}
+              max={Math.max(1, durationMs)}
+              value={Math.min(durationMs, Math.max(0, timeMs))}
+              onChange={(e) => {
+                const ms = Number(e.target.value);
+                timeRef.current = ms;
+                onTimeChange(ms);
+              }}
+              className="flex-1 min-w-0 accent-prism cursor-pointer prism-touch-stage"
+            />
+            <span className="font-mono text-[10px] tabular-nums text-bone shrink-0">
+              {replay.meta.liveStartMs && !showPreMatch && replay.meta.liveStartMs > 3500
+                ? formatSignedMatchClockMs(timeMs, replay.meta.liveStartMs)
+                : formatClockMs(timeMs)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setImmersiveHud((v) => !v)}
+              data-testid="immersive-toggle-btn"
+              aria-pressed={immersiveHud}
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-mono font-medium shrink-0 transition-colors ${
+                immersiveHud
+                  ? "border-prism/60 bg-prism/15 text-prism"
+                  : "border-white/15 bg-raised text-ink-2 hover:text-bone"
+              }`}
+            >
+              {immersiveHud ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+              <span>{immersiveHud ? "Show HUD" : "Immersive"}</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Multi-Track Hill / Round / Kill Scrubber & Transport */}
-      <TimelineScrubber
-        durationMs={durationMs}
-        timeMs={timeMs}
-        liveStartMs={replay.meta.liveStartMs ?? 0}
-        showPreMatch={showPreMatch}
-        onTogglePreMatch={() => setShowPreMatch((v) => !v)}
-        playing={playing}
-        speed={speed}
-        rounds={replay.rounds}
-        events={replay.events}
-        onTimeChange={(ms) => {
-          timeRef.current = ms;
-          onTimeChange(ms);
-        }}
-        onTogglePlay={() => {
-          setPlaying((p) => {
-            if (!p) audioEngineRef.current?.ensureContext();
-            return !p;
-          });
-        }}
-        onSpeedChange={handleSpeedChange}
-        onJumpRoundDelta={jumpToRoundIndex}
-        onJumpKillDelta={jumpToKillDelta}
-        onShareTimestamp={handleShareClick}
-        copiedLink={copiedLink}
-      />
+      {/* Mobile (<lg) compact selected player strip docked directly above scrubber (normal mode only) */}
+      {!isFullscreen && selectedBroadcastSnap && !alignOpen && (
+        <CompactSelectedPlayerStrip
+          snap={selectedBroadcastSnap}
+          displaySlot={selectedDisplaySlot}
+          usTeam={focusTeam}
+          swapTeams={swapTeams}
+          isFollowing={followedPlayerId === selectedBroadcastSnap.player.id}
+          onToggleFollow={() => {
+            const pid = selectedBroadcastSnap.player.id;
+            updateFollowedPlayer(followedPlayerId === pid ? null : pid);
+          }}
+          onExpand={() => setMobilePlayerExpanded(true)}
+          onClose={() => {
+            setMobilePlayerExpanded(false);
+            onSelectPlayer?.(null);
+            if (followedPlayerId === selectedBroadcastSnap.player.id) {
+              updateFollowedPlayer(null);
+            }
+          }}
+        />
+      )}
+
+      {/* Mobile (<lg) expanded player telemetry sheet */}
+      {selectedBroadcastSnap && (
+        <MobileSheet
+          open={mobilePlayerExpanded}
+          onClose={() => setMobilePlayerExpanded(false)}
+          title={selectedBroadcastSnap.ign}
+          subtitle={`${selectedBroadcastSnap.weaponName} · ${selectedBroadcastSnap.alive ? `${selectedBroadcastSnap.hp} HP` : "DEAD"}`}
+          testId="mobile-player-detail-sheet"
+        >
+          <div className="flex justify-center">
+            <SelectedPlayerCard
+              snap={selectedBroadcastSnap}
+              displaySlot={selectedDisplaySlot}
+              mode={replay.meta.mode}
+              usTeam={focusTeam}
+              swapTeams={swapTeams}
+              isFollowing={followedPlayerId === selectedBroadcastSnap.player.id}
+              onToggleFollow={() => {
+                const pid = selectedBroadcastSnap.player.id;
+                updateFollowedPlayer(followedPlayerId === pid ? null : pid);
+              }}
+              gunfightStats={selectedGunfight}
+            />
+          </div>
+        </MobileSheet>
+      )}
+
+      {/* Multi-Track Hill / Round / Kill Scrubber & Transport (hidden in Fullscreen; floating pill takes over) */}
+      {!isFullscreen && (
+        <TimelineScrubber
+          durationMs={durationMs}
+          timeMs={timeMs}
+          liveStartMs={replay.meta.liveStartMs ?? 0}
+          showPreMatch={showPreMatch}
+          onTogglePreMatch={() => setShowPreMatch((v) => !v)}
+          playing={playing}
+          speed={speed}
+          rounds={replay.rounds}
+          events={replay.events}
+          onTimeChange={(ms) => {
+            timeRef.current = ms;
+            onTimeChange(ms);
+          }}
+          onTogglePlay={() => {
+            setPlaying((p) => {
+              if (!p) audioEngineRef.current?.ensureContext();
+              return !p;
+            });
+          }}
+          onSpeedChange={handleSpeedChange}
+          onJumpRoundDelta={jumpToRoundIndex}
+          onJumpKillDelta={jumpToKillDelta}
+          onShareTimestamp={handleShareClick}
+          copiedLink={copiedLink}
+          mobileOverflowSlot={mobileOverflowSlot}
+        />
+      )}
     </div>
   );
 };

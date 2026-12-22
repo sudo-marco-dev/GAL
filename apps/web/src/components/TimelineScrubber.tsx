@@ -4,11 +4,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Link2,
+  MoreHorizontal,
   Pause,
   Play,
   SkipBack,
   SkipForward,
 } from "lucide-react";
+import { MobileSheet } from "./MotionPrimitives";
 import { formatClockMs, formatSignedMatchClockMs } from "../lib/telemetry";
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 4, 8] as const;
@@ -30,6 +32,7 @@ export interface TimelineScrubberProps {
   onJumpKillDelta: (delta: number) => void;
   onShareTimestamp: () => void;
   copiedLink?: boolean;
+  mobileOverflowSlot?: React.ReactNode;
 }
 
 export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
@@ -49,12 +52,14 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
   onJumpKillDelta,
   onShareTimestamp,
   copiedLink = false,
+  mobileOverflowSlot,
 }) => {
   const trackWrapRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLCanvasElement | null>(null);
   const bgCacheRef = useRef<ImageData | null>(null);
   const draggingRef = useRef(false);
   const [hoverTimeMs, setHoverTimeMs] = useState<number | null>(null);
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const [trackDims, setTrackDims] = useState<{ w: number; h: number }>({ w: 920, h: 40 });
   const hasPreMatch = liveStartMs > 3500;
   const windowStartMs = !showPreMatch && hasPreMatch ? Math.max(0, liveStartMs - 3000) : 0;
@@ -213,9 +218,9 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
   };
 
   return (
-    <div className="border-t border-white/10 bg-[#101214] px-3 py-2.5 space-y-2">
+    <div className="shrink-0 border-t border-white/10 bg-[#101214] px-2.5 lg:px-3 py-1.5 lg:py-2.5 space-y-1.5 lg:space-y-2 prism-safe-bottom lg:pb-2.5 replay-landscape-compact">
       {/* Multi-Track Canvas Scrubber */}
-      <div ref={trackWrapRef} className="relative">
+      <div ref={trackWrapRef} className="relative prism-touch-stage">
         <canvas
           ref={trackRef}
           width={920}
@@ -250,7 +255,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
             setHoverTimeMs(null);
             draggingRef.current = false;
           }}
-          className="w-full h-10 rounded border border-white/10 block cursor-pointer select-none"
+          className="w-full h-11 lg:h-10 replay-landscape-scrubber rounded border border-white/10 block cursor-pointer select-none prism-touch-stage"
         />
         {hoverTimeMs !== null && (
           <div className="pointer-events-none absolute -top-6 right-1 rounded bg-[#08090a]/95 border border-white/10 px-1.5 py-0.5 text-[10px] font-mono tabular-nums text-slate-200">
@@ -259,8 +264,154 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
         )}
       </div>
 
-      {/* Transport & Speed Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      {/* Mobile (<lg) single-row compact transport dock */}
+      <div className="flex lg:hidden items-center justify-between gap-1.5 text-xs">
+        <div className="flex items-center gap-1 min-w-0">
+          <button
+            type="button"
+            onClick={onTogglePlay}
+            aria-label={playing ? "Pause" : "Play"}
+            className="inline-flex items-center justify-center gap-1 h-9 min-w-[72px] px-3 rounded-[6px] bg-bone text-canvas font-semibold active:scale-[0.97] transition-[background-color,transform] shrink-0"
+          >
+            {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            <span>{playing ? "Pause" : "Play"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onJumpRoundDelta(-1)}
+            aria-label="Previous round"
+            className="h-9 px-2 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-[11px] text-ink-2 active:text-bone shrink-0"
+          >
+            « P
+          </button>
+          <button
+            type="button"
+            onClick={() => onJumpRoundDelta(1)}
+            aria-label="Next round"
+            className="h-9 px-2 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-[11px] text-ink-2 active:text-bone shrink-0"
+          >
+            P »
+          </button>
+        </div>
+
+        <span className="font-mono tabular-nums text-[11px] text-bone truncate px-1">
+          {hasPreMatch && !showPreMatch
+            ? formatSignedMatchClockMs(timeMs, liveStartMs)
+            : formatClockMs(timeMs)}
+          <span className="text-ink-3">
+            /{hasPreMatch && !showPreMatch
+              ? formatClockMs(Math.max(0, durationMs - liveStartMs))
+              : formatClockMs(durationMs)}
+          </span>
+        </span>
+
+        <button
+          type="button"
+          onClick={() => setMoreSheetOpen(true)}
+          aria-label="More replay controls"
+          data-testid="mobile-controls-sheet-btn"
+          className="inline-flex items-center justify-center h-9 w-9 rounded-[6px] border border-white/12 bg-raised text-bone shrink-0"
+        >
+          <MoreHorizontal className="w-4 h-4" />
+        </button>
+      </div>
+
+      <MobileSheet
+        open={moreSheetOpen}
+        onClose={() => setMoreSheetOpen(false)}
+        title="Replay Controls"
+        subtitle={`Speed ${speed}× · ${formatClockMs(timeMs)}`}
+        testId="mobile-controls-sheet"
+      >
+        <div className="space-y-4 text-xs">
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-mono text-ink-3">Playback speed</div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {SPEEDS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => onSpeedChange(s)}
+                  className={`h-9 rounded-[6px] border font-mono tabular-nums text-xs ${
+                    speed === s
+                      ? "border-prism/60 bg-prism/15 text-prism font-semibold"
+                      : "border-white/10 bg-[#08090a] text-ink-2"
+                  }`}
+                >
+                  {s}×
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-mono text-ink-3">Step &amp; jump</div>
+            <div className="grid grid-cols-4 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onTimeChange(Math.max(0, timeMs - 1000))}
+                className="h-9 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-ink-2"
+              >
+                -1s
+              </button>
+              <button
+                type="button"
+                onClick={() => onTimeChange(Math.min(durationMs, timeMs + 1000))}
+                className="h-9 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-ink-2"
+              >
+                +1s
+              </button>
+              <button
+                type="button"
+                onClick={() => onJumpKillDelta(-1)}
+                className="h-9 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-ink-2"
+              >
+                ← Kill
+              </button>
+              <button
+                type="button"
+                onClick={() => onJumpKillDelta(1)}
+                className="h-9 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-ink-2"
+              >
+                Kill →
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {hasPreMatch && onTogglePreMatch && (
+              <button
+                type="button"
+                onClick={onTogglePreMatch}
+                className={`flex-1 h-9 rounded-[6px] border text-xs font-medium ${
+                  showPreMatch
+                    ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                    : "border-white/10 bg-[#08090a] text-ink-2"
+                }`}
+              >
+                Pre-Match
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onShareTimestamp}
+              className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-[6px] border border-white/12 bg-raised text-bone font-medium"
+            >
+              <Link2 className="w-3.5 h-3.5 text-prism" />
+              {copiedLink ? "Copied link" : "Share ?t="}
+            </button>
+          </div>
+
+          {mobileOverflowSlot && (
+            <div className="pt-3 border-t border-white/[0.08] space-y-2.5">
+              {mobileOverflowSlot}
+            </div>
+          )}
+        </div>
+      </MobileSheet>
+
+      {/* Desktop (lg+) full transport & speed controls */}
+      <div className="hidden lg:flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-1">
           <button
             type="button"

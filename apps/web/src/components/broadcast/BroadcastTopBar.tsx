@@ -1,8 +1,9 @@
-import React from "react";
+import React, { useState } from "react";
 import type { TeamId } from "@codm/replay-parser";
-import { Skull } from "lucide-react";
+import { Skull, Users } from "lucide-react";
 import type { BroadcastPlayerSnapshot } from "../../lib/broadcastHud";
 import { formatSignedMatchClockMs, type LiveMatchHudState } from "../../lib/telemetry";
+import { MobileSheet } from "../MotionPrimitives";
 import { ScorestreakIcon, WeaponSilhouette } from "./WeaponSilhouette";
 
 interface BroadcastTopBarProps {
@@ -209,12 +210,123 @@ export const BroadcastTopBar: React.FC<BroadcastTopBarProps> = ({
   const oppScore = effectiveUs === 1 ? liveHud.score0 : liveHud.score1;
   const usLives = effectiveUs === 1 ? liveHud.lives1 : liveHud.lives0;
   const oppLives = effectiveUs === 1 ? liveHud.lives0 : liveHud.lives1;
+  const [playersSheetOpen, setPlayersSheetOpen] = useState(false);
 
   return (
-    <div
-      data-testid="broadcast-top-bar"
-      className="grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] gap-2 items-stretch rounded-lg border border-white/10 bg-[#08090a]/95 p-2 shadow-lg max-w-full overflow-hidden"
-    >
+    <>
+      {/* Mobile (<lg) ultra-compact single-row live score pill */}
+      <div className="lg:hidden shrink-0 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-sidebar px-2.5 h-10 replay-landscape-bar text-xs">
+        <div className="flex items-center gap-2 min-w-0 font-mono tabular-nums">
+          <span className="inline-flex items-center gap-1">
+            <span className="text-[10px] text-ink-3">US</span>
+            <span className="text-sm font-bold text-prism">{usScore}</span>
+            {usLives !== undefined && (
+              <span className="text-[9px] text-prism-soft/80">{usLives}♥</span>
+            )}
+          </span>
+          <span className="text-white/20">·</span>
+          <span className="inline-flex items-center gap-1">
+            <span className="text-sm font-bold text-rose-400">{oppScore}</span>
+            <span className="text-[10px] text-ink-3">OPP</span>
+            {oppLives !== undefined && (
+              <span className="text-[9px] text-rose-300/80">{oppLives}♥</span>
+            )}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 min-w-0 font-mono text-[10px]">
+          <span
+            className={`font-semibold truncate ${
+              liveHud.isContested
+                ? "text-amber-300"
+                : liveHud.isRotating
+                  ? "text-sky-300"
+                  : "text-bone"
+            }`}
+          >
+            {liveHud.phaseLabel}
+          </span>
+          <span className="text-ink-3 tabular-nums shrink-0">
+            {formatSignedMatchClockMs(timeMs, liveStartMs)}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setPlayersSheetOpen(true)}
+          data-testid="mobile-players-sheet-btn"
+          className="inline-flex items-center gap-1 rounded-[5px] border border-white/12 bg-raised px-2 py-1 text-[11px] font-medium text-bone shrink-0"
+        >
+          <Users className="w-3 h-3 text-prism" />
+          <span>Players</span>
+        </button>
+      </div>
+
+      <MobileSheet
+        open={playersSheetOpen}
+        onClose={() => setPlayersSheetOpen(false)}
+        title="Live Roster"
+        subtitle={`${modeLabel} · ${formatSignedMatchClockMs(timeMs, liveStartMs)} · Target ${targetScore}`}
+        testId="mobile-players-sheet"
+      >
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <div className="text-[11px] font-mono text-prism">
+              Us · {usScore}{usLives !== undefined ? ` (${usLives}♥)` : ""}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {orderedPlayers.us.slice(0, 5).map((pid, idx) => {
+                const snap = snapshots.get(pid);
+                if (!snap) return null;
+                return (
+                  <PlayerSlotCard
+                    key={pid}
+                    snap={snap}
+                    displaySlot={idx + 1}
+                    side="us"
+                    selected={selectedPlayerId === pid}
+                    onClick={() => {
+                      onSelectPlayer(pid);
+                      setPlayersSheetOpen(false);
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-[11px] font-mono text-rose-400">
+              Opponent · {oppScore}{oppLives !== undefined ? ` (${oppLives}♥)` : ""}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {orderedPlayers.opp.slice(0, 5).map((pid, idx) => {
+                const snap = snapshots.get(pid);
+                if (!snap) return null;
+                return (
+                  <PlayerSlotCard
+                    key={pid}
+                    snap={snap}
+                    displaySlot={idx + 1}
+                    side="opp"
+                    selected={selectedPlayerId === pid}
+                    onClick={() => {
+                      onSelectPlayer(pid);
+                      setPlayersSheetOpen(false);
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </MobileSheet>
+
+      {/* Desktop (lg+) full 10-card Broadcast Top Bar */}
+      <div
+        data-testid="broadcast-top-bar"
+        className="hidden lg:grid lg:grid-cols-[1fr_auto_1fr] gap-2 items-stretch rounded-lg border border-white/10 bg-[#08090a]/95 p-2 shadow-lg max-w-full overflow-hidden"
+      >
       {/* Top-Left: Team A (5 Player Cards) */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 min-w-0">
         {orderedPlayers.us.slice(0, 5).map((pid, idx) => {
@@ -301,6 +413,7 @@ export const BroadcastTopBar: React.FC<BroadcastTopBarProps> = ({
           );
         })}
       </div>
-    </div>
+      </div>
+    </>
   );
 };
