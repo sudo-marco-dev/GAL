@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { ZodError } from "zod";
 import { ReplayDecodeError } from "@codm/replay-parser";
+import { cloudCompatAnalyticsRoutes } from "./routes/cloud-compat-analytics.js";
 import { cloudCompatRoutes } from "./routes/cloud-compat.js";
 import { cloudReplaysRoutes } from "./routes/cloud-replays.js";
 import { teamsRoutes } from "./routes/teams.js";
@@ -55,6 +56,7 @@ export async function buildCloudServer(): Promise<FastifyInstance> {
   await app.register(teamsRoutes);
   await app.register(cloudReplaysRoutes);
   await app.register(cloudCompatRoutes);
+  await app.register(cloudCompatAnalyticsRoutes);
 
   await app.ready();
   return app;

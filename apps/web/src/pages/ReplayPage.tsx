@@ -431,8 +431,14 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
     }
     setBusyGhost(true);
     try {
-      const det = await fetchReplayDetail(selectedId);
-      setGhostReplay(det.replay);
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(selectedId);
+      if (authEnabled && activeTeam && isUuid) {
+        const cloud = await fetchCloudReplayInstant(selectedId);
+        setGhostReplay(cloud.replay);
+      } else {
+        const det = await fetchReplayDetail(selectedId);
+        setGhostReplay(det.replay);
+      }
     } catch {
       setGhostReplay(null);
     } finally {

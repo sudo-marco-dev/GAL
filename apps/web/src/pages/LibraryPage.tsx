@@ -197,25 +197,43 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       setCloudBackendReady(Boolean(healthRes?.cloudEnabled));
 
       if (useCloud) {
-        const [cloudRepRes, adbRes, drvRes] = await Promise.all([
-          fetchCloudReplays(),
-          cloudRuntime
-            ? Promise.resolve(null)
-            : fetchAdbStatus({ signal: controller.signal }).catch(() => null),
-          cloudRuntime
-            ? Promise.resolve(null)
-            : fetchDriveStatus({ signal: controller.signal }).catch(() => null),
+        const [repRes, scrimRes, teamsRes] = await Promise.all([
+          fetchReplays({
+            teamTag: appliedFilters.teamTag || undefined,
+            scrimId: appliedFilters.scrimId || undefined,
+            mode: appliedFilters.mode || undefined,
+            roomType: appliedFilters.roomType === "all" ? undefined : appliedFilters.roomType,
+            includeTraining: appliedFilters.includeTraining,
+            signal: controller.signal,
+          }).catch(() => fetchCloudReplays()),
+          fetchScrims({ signal: controller.signal }).catch(() => ({ scrims: [] })),
+          fetchTeams({ signal: controller.signal }).catch(() => ({
+            teams: [],
+            rosters: [],
+            perspective: { playerId: null, rosterId: null },
+          })),
         ]);
         if (controller.signal.aborted) return;
-        const nextReplays = cloudRepRes.replays ?? [];
+        const nextReplays = repRes?.replays ?? [];
+        const nextScrims = scrimRes?.scrims ?? [];
+        const nextTeams = teamsRes?.teams ?? [];
+        const nextRosters = teamsRes?.rosters ?? [];
+        const nextPerspective = teamsRes?.perspective ?? { playerId: null, rosterId: null };
         setReplays(nextReplays);
+        setScrims(nextScrims);
+        setTeams(nextTeams);
+        setRosters(nextRosters);
+        setPerspective(nextPerspective);
         setMemoryCache(cacheKey, nextReplays);
         setLocalSnapshot(cacheKey, nextReplays);
-        if (adbRes) {
-          setAdbStatus(adbRes);
-          setSelectedPackage(adbRes.defaultPackage);
-        }
-        if (drvRes) setDriveStatus(drvRes);
+        setMemoryCache("scrims:all", nextScrims);
+        setLocalSnapshot("scrims:all", nextScrims);
+        setMemoryCache("teams", nextTeams);
+        setLocalSnapshot("teams", nextTeams);
+        setMemoryCache("rosters", nextRosters);
+        setLocalSnapshot("rosters", nextRosters);
+        setMemoryCache("perspective", nextPerspective);
+        setLocalSnapshot("perspective", nextPerspective);
         setInitialLoading(false);
         return;
       }

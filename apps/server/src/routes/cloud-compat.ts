@@ -1,15 +1,22 @@
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import {
-  analyzeSessionDebrief,
-  formatDebriefMarkdown,
-  type CachedReplayAnalysis,
-  type ReplayInputEntry,
-} from "@codm/analytics";
 import { getTacticalMapById, listTacticalMaps } from "@codm/maps";
-import type { GameMode, MatchReplayV1, TeamId } from "@codm/replay-parser";
-import type { CachedReplayAnalyticsV1, MapCalibrationRecord, ReplaySummary } from "../types.js";
+import { decodeCrepV1 } from "@codm/replay-parser/crep";
+import type { MapCalibrationRecord, ReplaySummary } from "../types.js";
+import {
+  computeMentalStats,
+  evaluateObjectiveFromRows,
+  filterCloudMatchRows,
+  loadUserPerspective,
+  normalizeCloudSummary,
+  resolveCloudFocusContext,
+  resolveSummaryFocusTeam,
+  saveUserPerspective,
+  type CloudMatchRow,
+  type CloudScrimRow,
+} from "../services/cloud-analytics.js";
 import {
   getAdminSupabaseClient,
   isCloudSupabaseEnabled,
@@ -77,86 +84,6 @@ async function resolveTeamCtx(
   return { user, teamId, role };
 }
 
-function toPrecomputed(snap: CachedReplayAnalyticsV1 | null | undefined): CachedReplayAnalysis | undefined {
-  if (!snap) return undefined;
-  return {
-    gunfights: snap.gunfights,
-    rating: snap.rating,
-    utility: snap.utility,
-    hardpoint: snap.hardpoint ?? null,
-    snd: snap.snd ?? null,
-    control: snap.control ?? null,
-    mapControl: snap.mapControl ?? null,
-    spawnRelay: snap.spawnRelay ?? null,
-  };
-}
-
-function summaryToShellReplay(summary: ReplaySummary, focusTeam: TeamId): MatchReplayV1 {
-  return {
-    schemaVersion: 1,
-    parserPlugin: "garena-v1",
-    meta: {
-      replayHash: summary.sha256,
-      matchSessionId: summary.matchSessionId,
-      region: summary.region,
-      recordedAt: summary.recordedAt,
-      mapId: summary.mapId,
-      mapName: summary.mapName,
-      mode: summary.mode,
-      durationMs: summary.durationMs,
-      finalScore: summary.finalScore,
-      povPlayerIds: summary.povPlayerIds ?? [],
-      formatVersion: 5002,
-      bounds: { minX: -100, maxX: 100, minZ: -100, maxZ: 100 },
-      roomType: summary.roomType ?? "custom",
-      hasRules: summary.hasRules,
-      liveStartMs: summary.liveStartMs ?? 0,
-    },
-    players: (summary.players ?? []).map((p, idx) => ({
-      id: p.id,
-      entityId: idx + 1,
-      ign: p.ign,
-      team: p.team,
-      slot: idx % 5,
-      isBot: Boolean(p.isBot),
-      isSpectator: Boolean(p.isSpectator),
-      isPov: Boolean(p.isPov || focusTeam === p.team),
-      weaponLoadouts: [],
-      stats: {
-        kills: p.kills,
-        deaths: p.deaths,
-        assists: p.assists,
-        score: p.score,
-        damage: p.damage,
-        objectiveTicks: p.objectiveTicks ?? 0,
-      },
-      movement: p.movement,
-    })),
-    ticks: [],
-    events: [],
-    rounds: [],
-  };
-}
-
-function inferOpponentLabel(
-  players: Array<{ ign: string; team: TeamId; isBot?: boolean; isSpectator?: boolean }>,
-  focusTeam: TeamId,
-): string | null {
-  const oppTeam: TeamId = focusTeam === 0 ? 1 : 0;
-  const oppHumans = players.filter((p) => !p.isSpectator && !p.isBot && p.team === oppTeam);
-  if (oppHumans.length === 0) return null;
-  const counts = new Map<string, number>();
-  for (const p of oppHumans) {
-    const clean = p.ign.trim();
-    const m = clean.match(/^([A-Za-z0-9_.]{2,6})[\s._-]/);
-    const token = m ? m[1] : clean.split(/\s+/)[0] ?? "";
-    if (token.length >= 2) counts.set(token, (counts.get(token) ?? 0) + 1);
-  }
-  const top = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0];
-  if (top && top[1] >= 2) return top[0];
-  return oppHumans[0]?.ign ?? null;
-}
-
 function mapCalibrationRow(row: {
   map_id: string;
   mode: string;
@@ -195,9 +122,43 @@ function mapCalibrationRow(row: {
   };
 }
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
+function formatRosterRow(r: {
+  id: string;
+  name: string;
+  anchor_player_id: string | null;
+  member_ids: string[] | null;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+}) {
+  return {
+    id: r.id,
+    name: r.name,
+    anchorPlayerId: r.anchor_player_id ?? null,
+    memberIds: r.member_ids ?? [],
+    isDefault: Boolean(r.is_default),
+    createdAt: Date.parse(r.created_at) || Date.now(),
+    updatedAt: Date.parse(r.updated_at) || Date.now(),
+  };
 }
+
+const ALL_OBJECTIVE_METRICS = [
+  "untraded_isolated_pct",
+  "utility_pressure_pct",
+  "no_gun_deaths",
+  "hp_3rd_arrival_sec",
+  "snd_first_blood_win_pct",
+  "match_rating",
+  "kd",
+  "late_rotations_pct",
+  "died_rotating_pct",
+  "caught_sprinting_pct",
+  "nade_void_pct",
+  "trades_per_map",
+  "duel_close_pct",
+  "duel_mid_pct",
+  "skill_wasted",
+] as const;
 
 export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
   // --- Global Maps & Calibrations (Developer writes, everyone reads) ---
@@ -266,6 +227,57 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     return { slug: request.params.slug, record };
   });
 
+  fastify.get<{ Params: { slug: string } }>("/api/maps/:slug/guide-cloud", async (request, reply) => {
+    const slug = request.params.slug.trim().toLowerCase();
+    const mapEntry = getTacticalMapById(slug);
+    if (!mapEntry) return reply.code(404).send({ error: "Unknown map slug" });
+    const admin = getAdminSupabaseClient();
+    const { data } = await admin
+      .from("platform_settings")
+      .select("value_json")
+      .eq("key", `map_guide_cloud:${mapEntry.slug}`)
+      .maybeSingle();
+    if (data?.value_json && typeof data.value_json === "object") {
+      return data.value_json;
+    }
+    return {
+      slug: mapEntry.slug,
+      hasTelemetry: false,
+      pts: [],
+      hills: [],
+      plants: [],
+      spawns: [],
+      anchors: [],
+    };
+  });
+
+  fastify.patch<{ Params: { mapId: string } }>("/api/maps/:mapId", async (request, reply) => {
+    const user = await resolveUser(request.headers.authorization);
+    if (!user?.isPlatformAdmin) return reply.code(403).send({ error: "Platform Admin required" });
+    const idNum = Number(request.params.mapId);
+    if (!Number.isInteger(idNum) || idNum <= 0) {
+      return reply.code(400).send({ error: "Invalid numeric mapId" });
+    }
+    const body = z
+      .object({ displayName: z.string().trim().max(80).nullable() })
+      .parse(request.body ?? {});
+    const admin = getAdminSupabaseClient();
+    const trimmed = body.displayName?.trim() || "";
+    if (!trimmed) {
+      await admin.from("global_map_names").delete().eq("map_id", idNum);
+    } else {
+      await admin.from("global_map_names").upsert({
+        map_id: idNum,
+        display_name: trimmed,
+        updated_by: user.userId,
+      });
+    }
+    return {
+      mapId: idNum,
+      displayName: trimmed || getTacticalMapById(idNum)?.displayName || `Map #${idNum}`,
+    };
+  });
+
   fastify.get<{ Params: { mapId: string } }>("/api/maps/:mapId", async (request, reply) => {
     const mapId = request.params.mapId;
     const tacticalMap = getTacticalMapById(mapId) ?? null;
@@ -322,26 +334,136 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     return { calibration: mapCalibrationRow(data) };
   });
 
-  // --- Team-Scoped Replays / Scrims / Rosters / Players ---
+  // --- Team-Scoped Replays ---
   fastify.get("/api/replays", async (request, reply) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const q = z
+      .object({
+        scrimId: z.string().min(1).optional(),
+        teamTag: z.string().trim().min(1).optional(),
+        mode: z.enum(["hardpoint", "snd", "control", "training", "unknown"]).optional(),
+        roomType: z.enum(["custom", "ranked", "training", "all"]).optional(),
+        mapId: z.coerce.number().int().optional(),
+        includeTraining: z
+          .enum(["true", "false", "1", "0"])
+          .optional()
+          .transform((v) => (v === undefined ? true : v === "true" || v === "1")),
+      })
+      .parse(request.query ?? {});
+
     const admin = getAdminSupabaseClient();
-    const { data, error } = await admin
-      .from("matches")
-      .select("id, crep_version, pov_count, summary_json")
-      .eq("team_id", ctx.teamId)
-      .order("recorded_at", { ascending: false })
-      .limit(250);
-    if (error) return reply.code(500).send({ error: error.message });
+    const [mRes, rRes] = await Promise.all([
+      admin
+        .from("matches")
+        .select(
+          "id, scrim_id, room_type, mode, map_id, map_name, score_team0, score_team1, focus_team, team_tag, recorded_at, created_at, crep_version, pov_count, notes, duration_ms, summary_json",
+        )
+        .eq("team_id", ctx.teamId)
+        .order("recorded_at", { ascending: false })
+        .limit(250),
+      admin.from("team_rosters").select("id, name, anchor_player_id, member_ids, is_default, created_at, updated_at").eq("team_id", ctx.teamId),
+    ]);
+    if (mRes.error) return reply.code(500).send({ error: mRes.error.message });
+
+    const filtered = filterCloudMatchRows(
+      (mRes.data ?? []) as CloudMatchRow[],
+      {
+        scrimId: q.scrimId,
+        teamTag: q.teamTag,
+        mode: q.mode,
+        roomType: q.roomType,
+        mapId: q.mapId,
+        includeTraining: q.includeTraining,
+      },
+      { rosters: (rRes.data ?? []) as never },
+    );
+
     return {
-      replays: (data ?? []).map((r) => ({
-        ...(r.summary_json as ReplaySummary),
-        id: r.id,
-        crepVersion: r.crep_version,
-        povCount: r.pov_count,
+      replays: filtered.map((r) => normalizeCloudSummary(r)),
+    };
+  });
+
+  fastify.get<{ Params: { id: string } }>("/api/replays/:id", async (request, reply) => {
+    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const matchId = uuidSchema.safeParse(request.params.id);
+    if (!matchId.success) return reply.code(400).send({ error: "Invalid replay ID" });
+
+    const admin = getAdminSupabaseClient();
+    const { data: match, error } = await admin
+      .from("matches")
+      .select(
+        "id, team_id, scrim_id, match_session_id, primary_sha256, filename, crep_storage_path, crep_version, pov_count, region, package_name, recorded_at, map_id, map_name, mode, room_type, duration_ms, score_team0, score_team1, focus_team, team_tag, notes, summary_json, created_at",
+      )
+      .eq("id", matchId.data)
+      .eq("team_id", ctx.teamId)
+      .maybeSingle();
+    if (error) return reply.code(500).send({ error: error.message });
+    if (!match) return reply.code(404).send({ error: "Replay not found" });
+
+    const [povRes, dlRes] = await Promise.all([
+      admin
+        .from("match_povs")
+        .select("id, match_id, sha256, filename, pov_player_uid, created_at")
+        .eq("match_id", match.id)
+        .eq("team_id", ctx.teamId)
+        .order("created_at", { ascending: true }),
+      admin.storage.from("replays-crep").download(match.crep_storage_path),
+    ]);
+    if (dlRes.error || !dlRes.data) {
+      return reply.code(500).send({ error: "Failed to load replay .crep from storage" });
+    }
+    const bytes = new Uint8Array(await dlRes.data.arrayBuffer());
+    const replay = decodeCrepV1(bytes, (c) => new Uint8Array(zlib.gunzipSync(c)));
+    const summary = normalizeCloudSummary(match as unknown as CloudMatchRow);
+    const body = {
+      replay,
+      metaRow: {
+        id: summary.id,
+        sha256: summary.sha256,
+        filename: summary.filename,
+        rawPath: "",
+        region: summary.region,
+        packageName: summary.packageName,
+        matchSessionId: summary.matchSessionId,
+        recordedAt: summary.recordedAt,
+        mapId: summary.mapId,
+        mapName: summary.mapName,
+        mode: summary.mode,
+        roomType: summary.roomType,
+        durationMs: summary.durationMs,
+        scoreTeam0: summary.finalScore[0],
+        scoreTeam1: summary.finalScore[1],
+        scrimId: summary.scrimId,
+        teamTag: summary.teamTag ?? null,
+        notes: summary.notes,
+        createdAt: summary.createdAt,
+      },
+      summary,
+      povs: (povRes.data ?? []).map((p) => ({
+        id: p.id,
+        replayId: p.match_id,
+        sha256: p.sha256,
+        povPlayerId: p.pov_player_uid,
+        rawPath: "",
+        createdAt: Date.parse(String(p.created_at)) || summary.createdAt,
       })),
     };
+
+    const acceptEnc = String(request.headers["accept-encoding"] ?? "");
+    if (acceptEnc.includes("gzip")) {
+      const jsonStr = JSON.stringify(body);
+      if (jsonStr.length > 65_536) {
+        const gz = zlib.gzipSync(Buffer.from(jsonStr, "utf8"));
+        return reply
+          .header("Content-Type", "application/json; charset=utf-8")
+          .header("Content-Encoding", "gzip")
+          .header("Vary", "Accept-Encoding")
+          .send(gz);
+      }
+    }
+    return body;
   });
 
   fastify.patch<{ Params: { id: string } }>("/api/replays/:id", async (request, reply) => {
@@ -356,21 +478,39 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
       })
       .parse(request.body ?? {});
     const admin = getAdminSupabaseClient();
-    const patch: Record<string, unknown> = {};
+    const { data: existing } = await admin
+      .from("matches")
+      .select("summary_json")
+      .eq("id", request.params.id)
+      .eq("team_id", ctx.teamId)
+      .maybeSingle();
+    if (!existing) return reply.code(404).send({ error: "Replay not found" });
+
+    const nextSummary: ReplaySummary = {
+      ...(existing.summary_json as ReplaySummary),
+      ...(body.scrimId !== undefined ? { scrimId: body.scrimId } : {}),
+      ...(body.teamTag !== undefined ? { teamTag: body.teamTag } : {}),
+      ...(body.mapName !== undefined ? { mapName: body.mapName } : {}),
+      ...(body.notes !== undefined ? { notes: body.notes } : {}),
+    };
+    const patch: Record<string, unknown> = { summary_json: nextSummary };
     if (body.scrimId !== undefined) patch.scrim_id = body.scrimId;
     if (body.teamTag !== undefined) patch.team_tag = body.teamTag;
     if (body.mapName !== undefined) patch.map_name = body.mapName;
     if (body.notes !== undefined) patch.notes = body.notes;
+
     const { data, error } = await admin
       .from("matches")
       .update(patch)
       .eq("id", request.params.id)
       .eq("team_id", ctx.teamId)
-      .select("summary_json")
+      .select(
+        "id, scrim_id, room_type, mode, map_id, map_name, score_team0, score_team1, focus_team, team_tag, recorded_at, created_at, crep_version, pov_count, notes, duration_ms, summary_json",
+      )
       .maybeSingle();
     if (error) return reply.code(500).send({ error: error.message });
     if (!data) return reply.code(404).send({ error: "Replay not found" });
-    return { summary: data.summary_json };
+    return { summary: normalizeCloudSummary(data as CloudMatchRow) };
   });
 
   fastify.delete<{ Params: { id: string } }>("/api/replays/:id", async (request, reply) => {
@@ -389,26 +529,61 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     return { deleted: true, id: match.id };
   });
 
+  // --- Scrims / Teams / Rosters / Players / Perspective ---
   fastify.get("/api/scrims", async (request, reply) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const q = z.object({ teamTag: z.string().trim().min(1).optional() }).parse(request.query ?? {});
     const admin = getAdminSupabaseClient();
-    const { data, error } = await admin
-      .from("scrims")
-      .select("id, name, opponent, team_tag, played_at, notes, created_at")
-      .eq("team_id", ctx.teamId)
-      .order("played_at", { ascending: false, nullsFirst: false });
-    if (error) return reply.code(500).send({ error: error.message });
+
+    const [scrimRes, matchRes, focusCtx] = await Promise.all([
+      admin
+        .from("scrims")
+        .select("id, name, opponent, team_tag, played_at, notes, created_at")
+        .eq("team_id", ctx.teamId)
+        .order("played_at", { ascending: false, nullsFirst: false }),
+      admin
+        .from("matches")
+        .select("id, scrim_id, room_type, mode, map_id, map_name, score_team0, score_team1, focus_team, team_tag, recorded_at, created_at, summary_json")
+        .eq("team_id", ctx.teamId),
+      resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId, { teamTag: q.teamTag }),
+    ]);
+    if (scrimRes.error) return reply.code(500).send({ error: scrimRes.error.message });
+
+    const isRosterFilter = Boolean(q.teamTag?.startsWith("roster:"));
+    const scrims = ((scrimRes.data ?? []) as CloudScrimRow[]).filter(
+      (s) => !q.teamTag || isRosterFilter || (s.team_tag ?? "").toLowerCase() === q.teamTag.toLowerCase(),
+    );
+    const replays = filterCloudMatchRows(
+      (matchRes.data ?? []) as CloudMatchRow[],
+      { includeTraining: false, teamTag: q.teamTag },
+      { rosters: focusCtx.rosters },
+    ).map((r) => normalizeCloudSummary(r));
+
     return {
-      scrims: (data ?? []).map((s) => ({
-        id: s.id,
-        name: s.name,
-        opponent: s.opponent,
-        teamTag: s.team_tag,
-        playedAt: s.played_at,
-        notes: s.notes,
-        createdAt: Date.parse(s.created_at) || Date.now(),
-      })),
+      scrims: scrims.map((s) => {
+        const linked = replays.filter((r) => r.scrimId === s.id);
+        let wins = 0;
+        let losses = 0;
+        for (const r of linked) {
+          const ft = resolveSummaryFocusTeam(r, focusCtx.focusPlayerIds, focusCtx.focusClanTag);
+          const opp = ft === 0 ? 1 : 0;
+          if (r.finalScore[ft] > r.finalScore[opp]) wins += 1;
+          else if (r.finalScore[ft] < r.finalScore[opp]) losses += 1;
+        }
+        return {
+          id: s.id,
+          name: s.name,
+          opponent: s.opponent,
+          teamTag: s.team_tag,
+          playedAt: s.played_at,
+          notes: s.notes,
+          createdAt: Date.parse(s.created_at) || Date.now(),
+          replayCount: linked.length,
+          wins,
+          losses,
+        };
+      }),
     };
   });
 
@@ -452,6 +627,47 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     });
   });
 
+  fastify.patch<{ Params: { id: string } }>("/api/scrims/:id", async (request, reply) => {
+    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"], ["captain", "coach"]);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const body = z
+      .object({
+        name: z.string().trim().min(1).max(200).optional(),
+        opponent: z.string().trim().max(200).nullable().optional(),
+        teamTag: z.string().trim().max(80).nullable().optional(),
+        playedAt: z.number().int().nullable().optional(),
+        notes: z.string().max(4000).nullable().optional(),
+      })
+      .parse(request.body ?? {});
+    const patch: Record<string, unknown> = {};
+    if (body.name !== undefined) patch.name = body.name;
+    if (body.opponent !== undefined) patch.opponent = body.opponent;
+    if (body.teamTag !== undefined) patch.team_tag = body.teamTag;
+    if (body.playedAt !== undefined) patch.played_at = body.playedAt;
+    if (body.notes !== undefined) patch.notes = body.notes;
+    const admin = getAdminSupabaseClient();
+    const { data, error } = await admin
+      .from("scrims")
+      .update(patch)
+      .eq("id", request.params.id)
+      .eq("team_id", ctx.teamId)
+      .select("id, name, opponent, team_tag, played_at, notes, created_at")
+      .maybeSingle();
+    if (error) return reply.code(500).send({ error: error.message });
+    if (!data) return reply.code(404).send({ error: "Scrim not found" });
+    return {
+      scrim: {
+        id: data.id,
+        name: data.name,
+        opponent: data.opponent,
+        teamTag: data.team_tag,
+        playedAt: data.played_at,
+        notes: data.notes,
+        createdAt: Date.parse(data.created_at) || Date.now(),
+      },
+    };
+  });
+
   fastify.delete<{ Params: { id: string } }>("/api/scrims/:id", async (request, reply) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"], ["captain", "coach"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
@@ -464,29 +680,18 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
     const admin = getAdminSupabaseClient();
-    const [rostersRes, tagRes, teamRes] = await Promise.all([
+    const [rostersRes, tagRes, perspective] = await Promise.all([
       admin.from("team_rosters").select("*").eq("team_id", ctx.teamId).order("is_default", { ascending: false }),
       admin.from("matches").select("team_tag").eq("team_id", ctx.teamId).not("team_tag", "is", null),
-      admin.from("teams").select("default_roster_id").eq("id", ctx.teamId).maybeSingle(),
+      loadUserPerspective(admin, ctx.teamId, ctx.user.userId),
     ]);
     const tags = Array.from(
       new Set((tagRes.data ?? []).map((t) => String(t.team_tag ?? "").trim()).filter(Boolean)),
     ).sort();
     return {
       teams: tags,
-      rosters: (rostersRes.data ?? []).map((r) => ({
-        id: r.id,
-        name: r.name,
-        anchorPlayerId: r.anchor_player_id ?? null,
-        memberIds: r.member_ids ?? [],
-        isDefault: Boolean(r.is_default),
-        createdAt: Date.parse(r.created_at) || Date.now(),
-        updatedAt: Date.parse(r.updated_at) || Date.now(),
-      })),
-      perspective: {
-        playerId: null,
-        rosterId: teamRes.data?.default_roster_id ?? null,
-      },
+      rosters: (rostersRes.data ?? []).map(formatRosterRow),
+      perspective,
     };
   });
 
@@ -526,23 +731,12 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     };
   });
 
-  fastify.get("/api/rosters", async (request, reply) => {
+  fastify.get("/api/perspective", async (request, reply) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
     const admin = getAdminSupabaseClient();
-    const { data } = await admin.from("team_rosters").select("*").eq("team_id", ctx.teamId);
-    return {
-      rosters: (data ?? []).map((r) => ({
-        id: r.id,
-        name: r.name,
-        anchorPlayerId: r.anchor_player_id ?? null,
-        memberIds: r.member_ids ?? [],
-        isDefault: Boolean(r.is_default),
-        createdAt: Date.parse(r.created_at) || Date.now(),
-        updatedAt: Date.parse(r.updated_at) || Date.now(),
-      })),
-      perspective: { playerId: null, rosterId: null },
-    };
+    const perspective = await loadUserPerspective(admin, ctx.teamId, ctx.user.userId);
+    return { perspective };
   });
 
   fastify.put("/api/perspective", async (request, reply) => {
@@ -554,11 +748,103 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
         rosterId: z.string().uuid().nullable().optional(),
       })
       .parse(request.body ?? {});
-    if (body.rosterId !== undefined) {
-      const admin = getAdminSupabaseClient();
-      await admin.from("teams").update({ default_roster_id: body.rosterId }).eq("id", ctx.teamId);
+    const admin = getAdminSupabaseClient();
+    const canSetDefault = ctx.role === "captain" || ctx.role === "coach" || ctx.role === "admin";
+    const perspective = await saveUserPerspective(admin, ctx.teamId, ctx.user.userId, body, canSetDefault);
+    return { perspective };
+  });
+
+  fastify.get("/api/rosters", async (request, reply) => {
+    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const admin = getAdminSupabaseClient();
+    const [rostersRes, perspective] = await Promise.all([
+      admin.from("team_rosters").select("*").eq("team_id", ctx.teamId).order("is_default", { ascending: false }),
+      loadUserPerspective(admin, ctx.teamId, ctx.user.userId),
+    ]);
+    return {
+      rosters: (rostersRes.data ?? []).map(formatRosterRow),
+      perspective,
+    };
+  });
+
+  fastify.post("/api/rosters", async (request, reply) => {
+    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"], ["captain", "coach"]);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const body = z
+      .object({
+        id: z.string().uuid().optional(),
+        name: z.string().trim().min(1).max(120),
+        anchorPlayerId: z.string().trim().min(1).nullable().optional(),
+        memberIds: z.array(z.string().trim().min(1)).default([]),
+        isDefault: z.boolean().optional().default(false),
+      })
+      .parse(request.body ?? {});
+    const admin = getAdminSupabaseClient();
+    if (body.isDefault) {
+      await admin.from("team_rosters").update({ is_default: false }).eq("team_id", ctx.teamId);
     }
-    return { perspective: { playerId: body.playerId ?? null, rosterId: body.rosterId ?? null } };
+    const { data, error } = await admin
+      .from("team_rosters")
+      .upsert({
+        id: body.id ?? crypto.randomUUID(),
+        team_id: ctx.teamId,
+        name: body.name,
+        anchor_player_id: body.anchorPlayerId ?? null,
+        member_ids: body.memberIds,
+        is_default: body.isDefault,
+      })
+      .select("*")
+      .single();
+    if (error) return reply.code(500).send({ error: error.message });
+    if (body.isDefault) {
+      await admin.from("teams").update({ default_roster_id: data.id }).eq("id", ctx.teamId);
+    }
+    return reply.code(201).send({ roster: formatRosterRow(data) });
+  });
+
+  fastify.patch<{ Params: { id: string } }>("/api/rosters/:id", async (request, reply) => {
+    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"], ["captain", "coach"]);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const body = z
+      .object({
+        name: z.string().trim().min(1).max(120).optional(),
+        anchorPlayerId: z.string().trim().min(1).nullable().optional(),
+        memberIds: z.array(z.string().trim().min(1)).optional(),
+        isDefault: z.boolean().optional(),
+      })
+      .parse(request.body ?? {});
+    const admin = getAdminSupabaseClient();
+    if (body.isDefault) {
+      await admin.from("team_rosters").update({ is_default: false }).eq("team_id", ctx.teamId);
+    }
+    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (body.name !== undefined) patch.name = body.name;
+    if (body.anchorPlayerId !== undefined) patch.anchor_player_id = body.anchorPlayerId;
+    if (body.memberIds !== undefined) patch.member_ids = body.memberIds;
+    if (body.isDefault !== undefined) patch.is_default = body.isDefault;
+
+    const { data, error } = await admin
+      .from("team_rosters")
+      .update(patch)
+      .eq("id", request.params.id)
+      .eq("team_id", ctx.teamId)
+      .select("*")
+      .maybeSingle();
+    if (error) return reply.code(500).send({ error: error.message });
+    if (!data) return reply.code(404).send({ error: "Roster not found" });
+    if (body.isDefault) {
+      await admin.from("teams").update({ default_roster_id: data.id }).eq("id", ctx.teamId);
+    }
+    return { roster: formatRosterRow(data) };
+  });
+
+  fastify.delete<{ Params: { id: string } }>("/api/rosters/:id", async (request, reply) => {
+    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"], ["captain", "coach"]);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const admin = getAdminSupabaseClient();
+    await admin.from("team_rosters").delete().eq("id", request.params.id).eq("team_id", ctx.teamId);
+    return { deleted: true, id: request.params.id };
   });
 
   // --- Annotations ---
@@ -796,25 +1082,26 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
     const admin = getAdminSupabaseClient();
-    const { data } = await admin
-      .from("objectives")
-      .select("*")
-      .eq("team_id", ctx.teamId)
-      .eq("user_id", ctx.user.userId)
-      .order("created_at", { ascending: false });
+    const [objRes, matchRes, focusCtx] = await Promise.all([
+      admin
+        .from("objectives")
+        .select("*")
+        .eq("team_id", ctx.teamId)
+        .eq("user_id", ctx.user.userId)
+        .order("created_at", { ascending: false }),
+      admin
+        .from("matches")
+        .select("id, scrim_id, room_type, mode, map_id, map_name, score_team0, score_team1, focus_team, team_tag, recorded_at, created_at, summary_json, analytics_json")
+        .eq("team_id", ctx.teamId)
+        .neq("mode", "training")
+        .order("recorded_at", { ascending: false })
+        .limit(30),
+      resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId),
+    ]);
+    const rows = (matchRes.data ?? []) as CloudMatchRow[];
+    const perspId = focusCtx.perspectivePlayerId ?? undefined;
     return {
-      objectives: (data ?? []).map((o) => ({
-        id: o.id,
-        title: o.title,
-        metricKey: o.metric_key,
-        targetValue: o.target_value,
-        comparator: o.comparator,
-        scopeMode: o.scope_mode,
-        notes: o.notes,
-        active: Boolean(o.active),
-        createdAt: Date.parse(o.created_at) || Date.now(),
-        progress: null,
-      })),
+      objectives: (objRes.data ?? []).map((o) => evaluateObjectiveFromRows(o, rows, perspId)),
     };
   });
 
@@ -824,7 +1111,7 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     const body = z
       .object({
         title: z.string().trim().min(1).max(160),
-        metricKey: z.string().min(1),
+        metricKey: z.enum(ALL_OBJECTIVE_METRICS),
         targetValue: z.number().finite(),
         comparator: z.enum(["lte", "gte"]),
         scopeMode: z.enum(["all", "hardpoint", "snd", "control"]).default("all"),
@@ -832,35 +1119,85 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
       })
       .parse(request.body);
     const admin = getAdminSupabaseClient();
-    const { data, error } = await admin
-      .from("objectives")
-      .insert({
-        team_id: ctx.teamId,
-        user_id: ctx.user.userId,
-        title: body.title,
-        metric_key: body.metricKey,
-        target_value: body.targetValue,
-        comparator: body.comparator,
-        scope_mode: body.scopeMode,
-        notes: body.notes ?? null,
-        active: true,
-      })
-      .select("*")
-      .single();
-    if (error) return reply.code(500).send({ error: error.message });
+    const [insRes, matchRes, focusCtx] = await Promise.all([
+      admin
+        .from("objectives")
+        .insert({
+          team_id: ctx.teamId,
+          user_id: ctx.user.userId,
+          title: body.title,
+          metric_key: body.metricKey,
+          target_value: body.targetValue,
+          comparator: body.comparator,
+          scope_mode: body.scopeMode,
+          notes: body.notes ?? null,
+          active: true,
+        })
+        .select("*")
+        .single(),
+      admin
+        .from("matches")
+        .select("id, scrim_id, room_type, mode, map_id, map_name, score_team0, score_team1, focus_team, team_tag, recorded_at, created_at, summary_json, analytics_json")
+        .eq("team_id", ctx.teamId)
+        .neq("mode", "training")
+        .order("recorded_at", { ascending: false })
+        .limit(30),
+      resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId),
+    ]);
+    if (insRes.error) return reply.code(500).send({ error: insRes.error.message });
     return reply.code(201).send({
-      objective: {
-        id: data.id,
-        title: data.title,
-        metricKey: data.metric_key,
-        targetValue: data.target_value,
-        comparator: data.comparator,
-        scopeMode: data.scope_mode,
-        notes: data.notes,
-        active: Boolean(data.active),
-        createdAt: Date.parse(data.created_at) || Date.now(),
-      },
+      objective: evaluateObjectiveFromRows(
+        insRes.data,
+        (matchRes.data ?? []) as CloudMatchRow[],
+        focusCtx.perspectivePlayerId ?? undefined,
+      ),
     });
+  });
+
+  fastify.patch<{ Params: { id: string } }>("/api/objectives/:id", async (request, reply) => {
+    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const body = z
+      .object({
+        active: z.boolean().optional(),
+        targetValue: z.number().finite().optional(),
+        title: z.string().trim().min(1).max(160).optional(),
+        notes: z.string().max(500).nullable().optional(),
+      })
+      .parse(request.body ?? {});
+    const patch: Record<string, unknown> = {};
+    if (body.active !== undefined) patch.active = body.active;
+    if (body.targetValue !== undefined) patch.target_value = body.targetValue;
+    if (body.title !== undefined) patch.title = body.title;
+    if (body.notes !== undefined) patch.notes = body.notes;
+    const admin = getAdminSupabaseClient();
+    const [updRes, matchRes, focusCtx] = await Promise.all([
+      admin
+        .from("objectives")
+        .update(patch)
+        .eq("id", request.params.id)
+        .eq("team_id", ctx.teamId)
+        .eq("user_id", ctx.user.userId)
+        .select("*")
+        .maybeSingle(),
+      admin
+        .from("matches")
+        .select("id, scrim_id, room_type, mode, map_id, map_name, score_team0, score_team1, focus_team, team_tag, recorded_at, created_at, summary_json, analytics_json")
+        .eq("team_id", ctx.teamId)
+        .neq("mode", "training")
+        .order("recorded_at", { ascending: false })
+        .limit(30),
+      resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId),
+    ]);
+    if (updRes.error) return reply.code(500).send({ error: updRes.error.message });
+    if (!updRes.data) return reply.code(404).send({ error: "Objective not found" });
+    return {
+      objective: evaluateObjectiveFromRows(
+        updRes.data,
+        (matchRes.data ?? []) as CloudMatchRow[],
+        focusCtx.perspectivePlayerId ?? undefined,
+      ),
+    };
   });
 
   fastify.delete<{ Params: { id: string } }>("/api/objectives/:id", async (request, reply) => {
@@ -880,13 +1217,21 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
     const admin = getAdminSupabaseClient();
-    const { data } = await admin
-      .from("mental_logs")
-      .select("*")
-      .eq("team_id", ctx.teamId)
-      .eq("user_id", ctx.user.userId)
-      .order("logged_date", { ascending: false });
-    const logs = (data ?? []).map((l) => ({
+    const [logsRes, matchRes, perspective] = await Promise.all([
+      admin
+        .from("mental_logs")
+        .select("*")
+        .eq("team_id", ctx.teamId)
+        .eq("user_id", ctx.user.userId)
+        .order("logged_date", { ascending: false }),
+      admin
+        .from("matches")
+        .select("id, mode, recorded_at, created_at, focus_team, summary_json, analytics_json")
+        .eq("team_id", ctx.teamId)
+        .neq("mode", "training"),
+      loadUserPerspective(admin, ctx.teamId, ctx.user.userId),
+    ]);
+    const logs = (logsRes.data ?? []).map((l) => ({
       id: l.id,
       loggedDate: l.logged_date,
       energy: l.energy,
@@ -896,21 +1241,7 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
       notes: l.notes,
       createdAt: Date.parse(l.created_at) || Date.now(),
     }));
-    const last7 = logs.slice(0, 7);
-    const rolling7d =
-      last7.length > 0
-        ? {
-            daysLogged: last7.length,
-            avgEnergy: round2(last7.reduce((s, l) => s + l.energy, 0) / last7.length),
-            avgSleep: round2(last7.reduce((s, l) => s + l.sleep, 0) / last7.length),
-            avgStress: round2(last7.reduce((s, l) => s + l.stress, 0) / last7.length),
-            avgMood: round2(last7.reduce((s, l) => s + l.mood, 0) / last7.length),
-            avgReadiness: round2(
-              last7.reduce((s, l) => s + (l.energy + l.sleep + l.mood + (11 - l.stress)) / 4, 0) / last7.length,
-            ),
-          }
-        : null;
-    return { logs, rolling7d, correlationR: null, correlationSeries: [] };
+    return computeMentalStats(logs, (matchRes.data ?? []) as CloudMatchRow[], perspective.playerId);
   });
 
   fastify.post("/api/mental", async (request, reply) => {
@@ -960,6 +1291,19 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     });
   });
 
+  fastify.delete<{ Params: { id: string } }>("/api/mental/:id", async (request, reply) => {
+    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const admin = getAdminSupabaseClient();
+    await admin
+      .from("mental_logs")
+      .delete()
+      .eq("id", request.params.id)
+      .eq("team_id", ctx.teamId)
+      .eq("user_id", ctx.user.userId);
+    return { deleted: true, id: request.params.id };
+  });
+
   fastify.get("/api/reviews", async (request, reply) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
@@ -987,386 +1331,70 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     };
   });
 
-  // --- Cloud Analytics powered by precomputed snapshots + normalized match_players ---
-  fastify.get("/api/analytics/overview", async (request, reply) => {
+  fastify.post("/api/reviews", async (request, reply) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
-    const q = z
+    const body = z
       .object({
-        mode: z.string().optional(),
-        mapId: z.coerce.number().int().optional(),
+        id: z.string().uuid().optional(),
+        sessionKey: z.string().trim().min(1).max(160),
+        scrimId: z.string().uuid().nullable().optional(),
+        reviewerName: z.string().trim().min(1).max(80),
+        focusPlayerId: z.string().trim().min(1).nullable().optional(),
+        stars: z.number().int().min(1).max(5),
+        comms: z.number().int().min(1).max(5),
+        teamwork: z.number().int().min(1).max(5),
+        mental: z.number().int().min(1).max(5),
+        aim: z.number().int().min(1).max(5),
+        notes: z.string().max(2000).nullable().optional(),
       })
-      .parse(request.query);
-
+      .parse(request.body);
     const admin = getAdminSupabaseClient();
-    let mQuery = admin
-      .from("matches")
-      .select("id, map_id, map_name, mode, score_team0, score_team1, focus_team, duration_ms, recorded_at, summary_json")
-      .eq("team_id", ctx.teamId)
-      .order("recorded_at", { ascending: false });
-    if (q.mode) mQuery = mQuery.eq("mode", q.mode);
-    if (q.mapId) mQuery = mQuery.eq("map_id", q.mapId);
-
-    const [mRes, pRes] = await Promise.all([
-      mQuery,
-      admin
-        .from("match_players")
-        .select(
-          "match_id, player_uid, ign, kills, deaths, assists, damage, shots_hit, headshots, objective_ticks, match_rating, trades_made, untraded_deaths, no_gun_deaths",
-        )
-        .eq("team_id", ctx.teamId)
-        .eq("is_bot", false)
-        .eq("is_spectator", false),
-    ]);
-
-    const matches = mRes.data ?? [];
-    const matchIds = new Set(matches.map((m) => m.id));
-    let wins = 0;
-    let losses = 0;
-    let draws = 0;
-    const byMode = new Map<string, { mode: GameMode; matches: number; wins: number; winRate: number }>();
-    const byMap = new Map<number, { mapId: number; mapName: string; matches: number; wins: number; winRate: number }>();
-
-    for (const m of matches) {
-      const ft = m.focus_team === 1 ? 1 : 0;
-      const us = ft === 0 ? Number(m.score_team0) : Number(m.score_team1);
-      const opp = ft === 0 ? Number(m.score_team1) : Number(m.score_team0);
-      const won = us > opp;
-      if (won) wins += 1;
-      else if (us < opp) losses += 1;
-      else draws += 1;
-
-      const md = byMode.get(m.mode) ?? { mode: m.mode as GameMode, matches: 0, wins: 0, winRate: 0 };
-      md.matches += 1;
-      if (won) md.wins += 1;
-      md.winRate = round2((md.wins / md.matches) * 100);
-      byMode.set(m.mode, md);
-
-      const mp = byMap.get(m.map_id) ?? {
-        mapId: m.map_id,
-        mapName: getTacticalMapById(m.map_id)?.displayName ?? m.map_name,
-        matches: 0,
-        wins: 0,
-        winRate: 0,
-      };
-      mp.matches += 1;
-      if (won) mp.wins += 1;
-      mp.winRate = round2((mp.wins / mp.matches) * 100);
-      byMap.set(m.map_id, mp);
-    }
-
-    const pAgg = new Map<
-      string,
-      {
-        playerId: string;
-        ign: string;
-        matches: number;
-        wins: number;
-        kills: number;
-        deaths: number;
-        assists: number;
-        damage: number;
-        shotsHit: number;
-        headshots: number;
-        trades: number;
-        untradedIsolatedDeaths: number;
-        noGunDeaths: number;
-        objectiveTicks: number;
-        ratingSum: number;
-        ratingN: number;
-      }
-    >();
-
-    for (const r of pRes.data ?? []) {
-      if (!matchIds.has(r.match_id)) continue;
-      const uid = String(r.player_uid);
-      const cur = pAgg.get(uid) ?? {
-        playerId: uid,
-        ign: String(r.ign),
-        matches: 0,
-        wins: 0,
-        kills: 0,
-        deaths: 0,
-        assists: 0,
-        damage: 0,
-        shotsHit: 0,
-        headshots: 0,
-        trades: 0,
-        untradedIsolatedDeaths: 0,
-        noGunDeaths: 0,
-        objectiveTicks: 0,
-        ratingSum: 0,
-        ratingN: 0,
-      };
-      cur.matches += 1;
-      cur.kills += Number(r.kills ?? 0);
-      cur.deaths += Number(r.deaths ?? 0);
-      cur.assists += Number(r.assists ?? 0);
-      cur.damage += Number(r.damage ?? 0);
-      cur.shotsHit += Number(r.shots_hit ?? 0);
-      cur.headshots += Number(r.headshots ?? 0);
-      cur.trades += Number(r.trades_made ?? 0);
-      cur.untradedIsolatedDeaths += Number(r.untraded_deaths ?? 0);
-      cur.noGunDeaths += Number(r.no_gun_deaths ?? 0);
-      cur.objectiveTicks += Number(r.objective_ticks ?? 0);
-      if (r.match_rating !== null && r.match_rating !== undefined) {
-        cur.ratingSum += Number(r.match_rating);
-        cur.ratingN += 1;
-      }
-      pAgg.set(uid, cur);
-    }
-
-    return {
-      totals: {
-        matches: matches.length,
-        wins,
-        losses,
-        draws,
-        winRate: matches.length > 0 ? round2((wins / matches.length) * 100) : 0,
+    const { data, error } = await admin
+      .from("session_reviews")
+      .upsert({
+        id: body.id ?? crypto.randomUUID(),
+        team_id: ctx.teamId,
+        session_key: body.sessionKey,
+        scrim_id: body.scrimId ?? null,
+        reviewer_name: body.reviewerName,
+        focus_player_id: body.focusPlayerId ?? null,
+        stars: body.stars,
+        comms: body.comms,
+        teamwork: body.teamwork,
+        mental: body.mental,
+        aim: body.aim,
+        notes: body.notes ?? null,
+        created_by: ctx.user.userId,
+        updated_at: new Date().toISOString(),
+      })
+      .select("*")
+      .single();
+    if (error) return reply.code(500).send({ error: error.message });
+    return reply.code(201).send({
+      review: {
+        id: data.id,
+        sessionKey: data.session_key,
+        scrimId: data.scrim_id,
+        reviewerName: data.reviewer_name,
+        focusPlayerId: data.focus_player_id,
+        stars: data.stars,
+        comms: data.comms,
+        teamwork: data.teamwork,
+        mental: data.mental,
+        aim: data.aim,
+        notes: data.notes,
+        createdAt: Date.parse(data.created_at) || Date.now(),
+        updatedAt: Date.parse(data.updated_at) || Date.now(),
       },
-      modeBreakdown: Array.from(byMode.values()),
-      mapBreakdown: Array.from(byMap.values()),
-      zoneBreakdown: [],
-      players: Array.from(pAgg.values())
-        .map((p) => ({
-          playerId: p.playerId,
-          ign: p.ign,
-          matches: p.matches,
-          wins: p.wins,
-          kills: p.kills,
-          deaths: p.deaths,
-          assists: p.assists,
-          kd: p.deaths > 0 ? round2(p.kills / p.deaths) : p.kills,
-          damage: p.damage,
-          weaponDamage: p.damage,
-          shotsHit: p.shotsHit,
-          headshots: p.headshots,
-          headshotPct: p.shotsHit > 0 ? round2((p.headshots / p.shotsHit) * 100) : 0,
-          weakEscapes: 0,
-          adr: p.matches > 0 ? Math.round(p.damage / p.matches) : 0,
-          trades: p.trades,
-          tradedDeaths: 0,
-          untradedIsolatedDeaths: p.untradedIsolatedDeaths,
-          spawnKills: 0,
-          noGunDeaths: p.noGunDeaths,
-          objectiveTicks: p.objectiveTicks,
-          hillTimeMs: p.objectiveTicks * 1000,
-          avgRating: p.ratingN > 0 ? round2(p.ratingSum / p.ratingN) : 1.0,
-          avgMapControlPct: 0,
-        }))
-        .sort((a, b) => b.avgRating - a.avgRating),
-    };
-  });
-
-  fastify.get("/api/analytics/debrief/sessions", async (request, reply) => {
-    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
-    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
-    const admin = getAdminSupabaseClient();
-    const { data } = await admin
-      .from("matches")
-      .select("id, scrim_id, room_type, mode, score_team0, score_team1, focus_team, recorded_at, summary_json")
-      .eq("team_id", ctx.teamId)
-      .order("recorded_at", { ascending: false });
-
-    const groups = new Map<
-      string,
-      {
-        sessionKey: string;
-        label: string;
-        date: string;
-        scrimId: string | null;
-        roomType: "custom" | "ranked" | "training";
-        opponent: string | null;
-        mapCount: number;
-        wins: number;
-        losses: number;
-        draws: number;
-        modes: Set<GameMode>;
-        replayIds: string[];
-        latestAt: number;
-      }
-    >();
-
-    for (const m of data ?? []) {
-      const s = m.summary_json as ReplaySummary;
-      const recordedAt = Number(m.recorded_at || s.recordedAt || Date.now());
-      const date = new Date(recordedAt).toISOString().slice(0, 10);
-      const rt = (m.room_type as "custom" | "ranked" | "training") ?? "custom";
-      const sessionKey = m.scrim_id ? `scrim:${m.scrim_id}` : `date:${date}:${rt}`;
-      const ft: TeamId = m.focus_team === 1 ? 1 : 0;
-      const opp = inferOpponentLabel(s.players ?? [], ft);
-      let g = groups.get(sessionKey);
-      if (!g) {
-        g = {
-          sessionKey,
-          label: `${date} · Scrim Block`,
-          date,
-          scrimId: m.scrim_id ?? null,
-          roomType: rt,
-          opponent: opp,
-          mapCount: 0,
-          wins: 0,
-          losses: 0,
-          draws: 0,
-          modes: new Set<GameMode>(),
-          replayIds: [],
-          latestAt: recordedAt,
-        };
-        groups.set(sessionKey, g);
-      }
-      g.mapCount += 1;
-      g.replayIds.push(m.id);
-      g.modes.add(m.mode as GameMode);
-      const us = ft === 0 ? Number(m.score_team0) : Number(m.score_team1);
-      const op = ft === 0 ? Number(m.score_team1) : Number(m.score_team0);
-      if (us > op) g.wins += 1;
-      else if (us < op) g.losses += 1;
-      else g.draws += 1;
-    }
-
-    return {
-      sessions: Array.from(groups.values()).map((g) => ({
-        ...g,
-        modes: Array.from(g.modes),
-      })),
-    };
-  });
-
-  fastify.get("/api/analytics/debrief/session", async (request, reply) => {
-    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
-    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
-    const q = z
-      .object({
-        sessionKey: z.string().optional(),
-        focusSide: z.enum(["us", "opponent"]).optional().default("us"),
-        focusTeam: z.coerce.number().int().min(0).max(1).optional(),
-      })
-      .parse(request.query);
-
-    const admin = getAdminSupabaseClient();
-    const { data } = await admin
-      .from("matches")
-      .select("id, scrim_id, room_type, mode, score_team0, score_team1, focus_team, recorded_at, summary_json, analytics_json")
-      .eq("team_id", ctx.teamId)
-      .order("recorded_at", { ascending: false });
-
-    const allRows = data ?? [];
-    const filterDate = q.sessionKey?.startsWith("date:") ? q.sessionKey.split(":")[1] : null;
-    const filterScrim = q.sessionKey?.startsWith("scrim:") ? q.sessionKey.slice("scrim:".length) : null;
-
-    const matched = allRows.filter((m) => {
-      if (filterScrim) return m.scrim_id === filterScrim;
-      if (filterDate) return new Date(Number(m.recorded_at)).toISOString().slice(0, 10) === filterDate;
-      return true;
     });
-
-    const chosen = q.sessionKey ? matched : allRows.slice(0, 5);
-    const entries: ReplayInputEntry[] = chosen.map((m) => {
-      const s = m.summary_json as ReplaySummary;
-      const ft: TeamId = m.focus_team === 1 ? 1 : 0;
-      return {
-        replayId: m.id,
-        recordedAt: Number(m.recorded_at),
-        opponent: inferOpponentLabel(s.players ?? [], ft),
-        roomType: (m.room_type as "custom" | "ranked" | "training") ?? "custom",
-        replay: summaryToShellReplay(s, ft),
-        precomputed: toPrecomputed(m.analytics_json as CachedReplayAnalyticsV1 | null),
-      };
-    });
-
-    const debrief = analyzeSessionDebrief(entries, {
-      focusSide: q.focusSide,
-      focusTeam: q.focusTeam as TeamId | undefined,
-    });
-
-    return {
-      sessionKey: q.sessionKey ?? null,
-      session: chosen.length
-        ? {
-            sessionKey: q.sessionKey ?? "latest",
-            label: filterDate ? `${filterDate} · Scrim Block` : "Latest Scrim Block",
-            date: new Date(Number(chosen[0].recorded_at)).toISOString().slice(0, 10),
-            scrimId: filterScrim,
-            roomType: "custom",
-            opponent: entries[0]?.opponent ?? null,
-            mapCount: chosen.length,
-          }
-        : null,
-      debrief,
-      reviews: [],
-    };
   });
 
-  fastify.get<{ Params: { id: string } }>("/api/analytics/debrief/:id", async (request, reply) => {
-    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
-    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
-    const q = z.object({ format: z.string().optional() }).parse(request.query);
-    const admin = getAdminSupabaseClient();
-    const { data } = await admin
-      .from("matches")
-      .select("id, analytics_json")
-      .eq("id", request.params.id)
-      .eq("team_id", ctx.teamId)
-      .maybeSingle();
-    if (!data?.analytics_json) return reply.code(404).send({ error: "Replay debrief not found" });
-    const snap = data.analytics_json as CachedReplayAnalyticsV1;
-    if (q.format === "markdown") {
-      return reply.type("text/markdown; charset=utf-8").send(formatDebriefMarkdown(snap.debrief));
-    }
-    return { id: data.id, debrief: snap.debrief };
-  });
-
-  fastify.get<{ Params: { id: string } }>("/api/analytics/replay/:id", async (request, reply) => {
+  fastify.delete<{ Params: { id: string } }>("/api/reviews/:id", async (request, reply) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
     const admin = getAdminSupabaseClient();
-    const { data } = await admin
-      .from("matches")
-      .select("id, mode, room_type, analytics_json")
-      .eq("id", request.params.id)
-      .eq("team_id", ctx.teamId)
-      .maybeSingle();
-    if (!data?.analytics_json) return reply.code(404).send({ error: "Replay analytics not found" });
-    const snap = data.analytics_json as CachedReplayAnalyticsV1;
-    return {
-      id: data.id,
-      mode: data.mode,
-      roomType: data.room_type,
-      gunfights: snap.gunfights,
-      coaching: snap.coaching,
-      mapControl: snap.mapControl,
-      spawnRelay: snap.spawnRelay,
-      rating: snap.rating,
-      utility: snap.utility,
-      modeAnalytics: snap.hardpoint ?? snap.snd ?? snap.control ?? null,
-    };
+    await admin.from("session_reviews").delete().eq("id", request.params.id).eq("team_id", ctx.teamId);
+    return { deleted: true, id: request.params.id };
   });
-
-  fastify.get<{ Params: { id: string } }>("/api/analytics/utility/:id", async (request, reply) => {
-    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
-    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
-    const admin = getAdminSupabaseClient();
-    const { data } = await admin
-      .from("matches")
-      .select("id, analytics_json")
-      .eq("id", request.params.id)
-      .eq("team_id", ctx.teamId)
-      .maybeSingle();
-    if (!data?.analytics_json) return reply.code(404).send({ error: "Utility analytics not found" });
-    return { id: data.id, utility: (data.analytics_json as CachedReplayAnalyticsV1).utility };
-  });
-
-  // Cloud headless Chromium PDF/PNG is unavailable on Vercel -> signal browser print-to-PDF fallback
-  for (const ep of [
-    "/api/analytics/debrief/pdf",
-    "/api/analytics/debrief/png",
-    "/api/analytics/debrief/png-chunks",
-  ]) {
-    fastify.post(ep, async (_request, reply) =>
-      reply.code(501).send({
-        error: "Server PDF/PNG rendering is not available in serverless mode — use browser Print-to-PDF.",
-        code: "PDF_BROWSER_NOT_FOUND",
-      }),
-    );
-  }
 };
