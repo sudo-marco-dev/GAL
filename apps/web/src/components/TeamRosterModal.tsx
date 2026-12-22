@@ -324,8 +324,8 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
                           </span>
                         )}
                       </div>
-                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                        {p.customCount}C / {p.matchesCount}M
+                      <span className="text-[10px] font-mono text-[#7a8296] shrink-0" title={`UID ${p.id}`}>
+                        …{p.id.slice(-6)} · {p.customCount}C/{p.matchesCount}M
                       </span>
                     </label>
                   );

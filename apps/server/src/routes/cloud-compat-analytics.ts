@@ -15,6 +15,8 @@ import zlib from "node:zlib";
 import type { CachedReplayAnalyticsV1 } from "../types.js";
 import {
   aggregateCachedUtilityMeta,
+  applyAliasesToList,
+  applyAliasesToSummary,
   buildDebriefGroups,
   buildOverviewFromSnapshots,
   computeRoomCounts,
@@ -22,6 +24,7 @@ import {
   fetchAllRows,
   filterCloudMatchRows,
   inferOpponentLabel,
+  loadTeamAliasMap,
   normalizeCloudSummary,
   parseTimestampFilter,
   resolveCloudFocusContext,
@@ -331,11 +334,12 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
       matchQuery = matchQuery.neq("mode", "training");
     }
 
-    const [matchRes, roomRes, scrimMap, focusCtx] = await Promise.all([
+    const [matchRes, roomRes, scrimMap, focusCtx, aliasMap] = await Promise.all([
       matchQuery,
       admin.from("matches").select("room_type, mode").eq("team_id", ctx.teamId),
       fetchScrimMap(ctx.teamId),
       resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId, { teamTag: q.teamTag }),
+      loadTeamAliasMap(admin, ctx.teamId),
     ]);
     if (matchRes.error) return reply.code(500).send({ error: matchRes.error.message });
 
@@ -358,13 +362,17 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
       { scrimMap, rosters: focusCtx.rosters },
     );
 
-    return buildOverviewFromSnapshots(filtered, roomCounts, {
+    const overview = buildOverviewFromSnapshots(filtered, roomCounts, {
       includeTraining,
       includeBots,
       roomType: q.roomType ?? "all",
       focusPlayerIds: focusCtx.focusPlayerIds,
       focusClanTag: focusCtx.focusClanTag,
     });
+    return {
+      ...overview,
+      players: applyAliasesToList(overview.players, aliasMap),
+    };
   });
 
   fastify.get("/api/analytics/utility", async (request, reply) => {
@@ -399,10 +407,11 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
     if (q.roomType && q.roomType !== "all") uQuery = uQuery.eq("room_type", q.roomType);
     if (q.scrimId) uQuery = uQuery.eq("scrim_id", q.scrimId);
 
-    const [matchRes, scrimMap, focusCtx] = await Promise.all([
+    const [matchRes, scrimMap, focusCtx, aliasMap] = await Promise.all([
       uQuery,
       fetchScrimMap(ctx.teamId),
       resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId, { teamTag: q.teamTag }),
+      loadTeamAliasMap(admin, ctx.teamId),
     ]);
     if (matchRes.error) return reply.code(500).send({ error: matchRes.error.message });
 
@@ -429,7 +438,15 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
         utility: r.analytics_json!.utility,
       }));
 
-    return aggregateCachedUtilityMeta(items);
+    const utilMeta = aggregateCachedUtilityMeta(items);
+    return {
+      ...utilMeta,
+      topThrowers: applyAliasesToList(utilMeta.topThrowers, aliasMap),
+      loadoutMeta: {
+        ...utilMeta.loadoutMeta,
+        playerPresets: applyAliasesToList(utilMeta.loadoutMeta.playerPresets, aliasMap),
+      },
+    };
   });
 
   fastify.get("/api/analytics/my-stats", async (request, reply) => {
@@ -463,7 +480,7 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
       .order("recorded_at", { ascending: false });
     if (q.roomType && q.roomType !== "all") msQuery = msQuery.eq("room_type", q.roomType);
 
-    const [matchRes, scrimMap, focusCtx, objRes, mentalRes] = await Promise.all([
+    const [matchRes, scrimMap, focusCtx, objRes, mentalRes, aliasMap] = await Promise.all([
       msQuery,
       fetchScrimMap(ctx.teamId),
       resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId, {
@@ -481,6 +498,7 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
         .select("logged_date, energy, sleep, stress, mood")
         .eq("team_id", ctx.teamId)
         .eq("user_id", ctx.user.userId),
+      loadTeamAliasMap(admin, ctx.teamId),
     ]);
     if (matchRes.error) return reply.code(500).send({ error: matchRes.error.message });
 
@@ -499,7 +517,7 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
     );
 
     const entries: ReplayInputEntry[] = filtered.map((row) => {
-      const s = normalizeCloudSummary(row);
+      const s = applyAliasesToSummary(normalizeCloudSummary(row), aliasMap);
       const scrim = s.scrimId ? scrimMap.get(s.scrimId) : undefined;
       const ft = resolveSummaryFocusTeam(s, focusCtx.focusPlayerIds, focusCtx.focusClanTag);
       return {
@@ -917,10 +935,11 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
     if (q.roomType && q.roomType !== "all") scQuery = scQuery.eq("room_type", q.roomType);
     if (q.scrimId) scQuery = scQuery.eq("scrim_id", q.scrimId);
 
-    const [matchRes, scrimMap, focusCtx] = await Promise.all([
+    const [matchRes, scrimMap, focusCtx, aliasMap] = await Promise.all([
       scQuery,
       fetchScrimMap(ctx.teamId),
       resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId, { teamTag: q.teamTag }),
+      loadTeamAliasMap(admin, ctx.teamId),
     ]);
     if (matchRes.error) return reply.code(500).send({ error: matchRes.error.message });
 
@@ -969,7 +988,7 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
       }
     }
 
-    return computeScoutingFromSnapshots(filtered, {
+    const scouting = computeScoutingFromSnapshots(filtered, {
       opponentKey: q.opponentKey,
       mapId: q.mapId,
       focusTeam: q.focusTeam as TeamId | undefined,
@@ -978,6 +997,14 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
       includeBots: q.includeBots,
       weaponKillsByMatchPlayer,
     });
+    return {
+      ...scouting,
+      opponents: scouting.opponents.map((opp) => ({
+        ...opp,
+        standoutPlayers: applyAliasesToList(opp.standoutPlayers, aliasMap),
+        opening25sRoutes: applyAliasesToList(opp.opening25sRoutes, aliasMap),
+      })),
+    };
   });
 
   fastify.get("/api/analytics/debrief/sessions", async (request, reply) => {
@@ -1143,13 +1170,14 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
     );
 
     // Fetch analytics_json ONLY for target + baseline matches (much faster than fetching all 44!)
-    const [analyticsById, reviewsRes] = await Promise.all([
+    const [analyticsById, reviewsRes, aliasMap] = await Promise.all([
       fetchAnalyticsByIds(ctx.teamId, neededIds),
       admin.from("session_reviews").select("*").eq("team_id", ctx.teamId).eq("session_key", targetGroup.sessionKey),
+      loadTeamAliasMap(admin, ctx.teamId),
     ]);
 
     const toEntry = (item: (typeof targetGroup.items)[number]): ReplayInputEntry => {
-      const s = normalizeCloudSummary(item.row);
+      const s = applyAliasesToSummary(normalizeCloudSummary(item.row), aliasMap);
       return {
         replayId: item.replayId,
         recordedAt: item.recordedAt,
@@ -1163,7 +1191,7 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
     const sessionEntries = targetGroup.items.map(toEntry);
     const baselineEntries = baselineCandidates.map(toEntry);
 
-    const debrief = analyzeSessionDebrief(sessionEntries, {
+    const rawDebrief = analyzeSessionDebrief(sessionEntries, {
       focusPlayerId: q.focusPlayerId,
       focusTeam: q.focusTeam as TeamId | undefined,
       focusSide: q.focusSide,
@@ -1173,6 +1201,10 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
       baselineEntries,
       includeBots: q.includeBots,
     });
+    const debrief = {
+      ...rawDebrief,
+      playerCards: applyAliasesToList(rawDebrief.playerCards, aliasMap),
+    };
 
     const reviews = (reviewsRes.data ?? []).map((r) => ({
       id: r.id,

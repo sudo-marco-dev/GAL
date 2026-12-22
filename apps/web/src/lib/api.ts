@@ -145,6 +145,10 @@ export interface TeamRosterRecord {
 export interface KnownPlayerRecord {
   id: string;
   ign: string;
+  latestIgn?: string;
+  canonicalName?: string | null;
+  aliasOverride?: boolean;
+  notes?: string | null;
   allIgns: string[];
   matchesCount: number;
   customCount: number;

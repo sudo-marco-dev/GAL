@@ -7,7 +7,7 @@ export interface ReplayLegendPopoverProps {
 }
 
 const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="text-[10px] font-mono font-semibold uppercase tracking-wider text-teal-300 border-b border-white/10 pb-1 mb-1.5">
+  <div className="text-[11px] font-mono font-medium text-teal-300 border-b border-white/10 pb-1 mb-1.5">
     {children}
   </div>
 );

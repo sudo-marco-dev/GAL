@@ -5,10 +5,13 @@ import { z } from "zod";
 import { getTacticalMapById, listTacticalMaps } from "@codm/maps";
 import { decodeCrepV1 } from "@codm/replay-parser/crep";
 import type { MapCalibrationRecord, ReplaySummary } from "../types.js";
+import { recordTeamAuditLog } from "../services/audit-log.js";
 import {
+  applyAliasesToSummary,
   computeMentalStats,
   evaluateObjectiveFromRows,
   filterCloudMatchRows,
+  loadTeamAliasMap,
   loadUserPerspective,
   normalizeCloudSummary,
   resolveCloudFocusContext,
@@ -379,7 +382,7 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
       .parse(request.query ?? {});
 
     const admin = getAdminSupabaseClient();
-    const [mRes, focusCtx] = await Promise.all([
+    const [mRes, focusCtx, aliasMap] = await Promise.all([
       admin
         .from("matches")
         .select(
@@ -389,6 +392,7 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
         .order("recorded_at", { ascending: false })
         .limit(250),
       resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId, { teamTag: q.teamTag }),
+      loadTeamAliasMap(admin, ctx.teamId),
     ]);
     if (mRes.error) return reply.code(500).send({ error: mRes.error.message });
 
@@ -407,7 +411,7 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
 
     return {
       replays: filtered.map((r) => {
-        const s = normalizeCloudSummary(r);
+        const s = applyAliasesToSummary(normalizeCloudSummary(r), aliasMap);
         return {
           ...s,
           focusTeam: resolveSummaryFocusTeam(s, focusCtx.focusPlayerIds, focusCtx.focusClanTag),
@@ -542,6 +546,16 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
       .maybeSingle();
     if (error) return reply.code(500).send({ error: error.message });
     if (!data) return reply.code(404).send({ error: "Replay not found" });
+    await recordTeamAuditLog(admin, {
+      teamId: ctx.teamId,
+      user: ctx.user,
+      actorRole: ctx.role,
+      action: "replay.update",
+      entityType: "replay",
+      entityId: request.params.id,
+      summary: `Updated replay metadata for ${nextSummary.mapName ?? request.params.id}`,
+      metadata: { fields: Object.keys(body) },
+    });
     return { summary: normalizeCloudSummary(data as CloudMatchRow) };
   });
 
@@ -551,13 +565,23 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     const admin = getAdminSupabaseClient();
     const { data: match } = await admin
       .from("matches")
-      .select("id, crep_storage_path")
+      .select("id, crep_storage_path, map_name, mode, filename")
       .eq("id", request.params.id)
       .eq("team_id", ctx.teamId)
       .maybeSingle();
     if (!match) return reply.code(404).send({ error: "Replay not found" });
     await admin.from("matches").delete().eq("id", match.id).eq("team_id", ctx.teamId);
     await admin.storage.from("replays-crep").remove([match.crep_storage_path]).catch(() => {});
+    await recordTeamAuditLog(admin, {
+      teamId: ctx.teamId,
+      user: ctx.user,
+      actorRole: ctx.role,
+      action: "replay.delete",
+      entityType: "replay",
+      entityId: match.id,
+      summary: `Deleted replay ${match.map_name ?? match.filename ?? match.id} (${String(match.mode ?? "").toUpperCase()})`,
+      metadata: { filename: match.filename, mapName: match.map_name, mode: match.mode },
+    });
     return { deleted: true, id: match.id };
   });
 
@@ -646,6 +670,16 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
       .select("id, name, opponent, team_tag, played_at, notes, created_at")
       .single();
     if (error) return reply.code(500).send({ error: error.message });
+    await recordTeamAuditLog(admin, {
+      teamId: ctx.teamId,
+      user: ctx.user,
+      actorRole: ctx.role,
+      action: "scrim.create",
+      entityType: "scrim",
+      entityId: data.id,
+      summary: `Created scrim "${data.name}"${data.opponent ? ` vs ${data.opponent}` : ""}`,
+      metadata: { name: data.name, opponent: data.opponent, teamTag: data.team_tag },
+    });
     return reply.code(201).send({
       scrim: {
         id: data.id,
@@ -687,6 +721,16 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
       .maybeSingle();
     if (error) return reply.code(500).send({ error: error.message });
     if (!data) return reply.code(404).send({ error: "Scrim not found" });
+    await recordTeamAuditLog(admin, {
+      teamId: ctx.teamId,
+      user: ctx.user,
+      actorRole: ctx.role,
+      action: "scrim.update",
+      entityType: "scrim",
+      entityId: data.id,
+      summary: `Updated scrim "${data.name}"`,
+      metadata: { fields: Object.keys(body) },
+    });
     return {
       scrim: {
         id: data.id,
@@ -704,7 +748,22 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"], ["captain", "coach"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
     const admin = getAdminSupabaseClient();
+    const { data: scRow } = await admin
+      .from("scrims")
+      .select("name")
+      .eq("id", request.params.id)
+      .eq("team_id", ctx.teamId)
+      .maybeSingle();
     await admin.from("scrims").delete().eq("id", request.params.id).eq("team_id", ctx.teamId);
+    await recordTeamAuditLog(admin, {
+      teamId: ctx.teamId,
+      user: ctx.user,
+      actorRole: ctx.role,
+      action: "scrim.delete",
+      entityType: "scrim",
+      entityId: request.params.id,
+      summary: `Deleted scrim "${scRow?.name ?? request.params.id}"`,
+    });
     return { deleted: true, id: request.params.id };
   });
 
@@ -731,37 +790,218 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
     const admin = getAdminSupabaseClient();
-    const { data } = await admin
-      .from("match_players")
-      .select("player_uid, ign")
-      .eq("team_id", ctx.teamId)
-      .eq("is_bot", false)
-      .eq("is_spectator", false);
-    const map = new Map<string, { id: string; ign: string; allIgns: Set<string>; matchesCount: number }>();
-    for (const r of data ?? []) {
+    const [pRes, aRes] = await Promise.all([
+      admin
+        .from("match_players")
+        .select("player_uid, ign, matches!inner(recorded_at)")
+        .eq("team_id", ctx.teamId)
+        .eq("is_bot", false)
+        .eq("is_spectator", false),
+      admin
+        .from("player_aliases")
+        .select("player_key, canonical_name, alias, notes, created_at")
+        .eq("team_id", ctx.teamId),
+    ]);
+
+    const aliasByUid = new Map<string, { canonicalName: string | null; notes: string | null }>();
+    for (const a of aRes.data ?? []) {
+      aliasByUid.set(String(a.player_key), {
+        canonicalName: a.canonical_name ? String(a.canonical_name).trim() : null,
+        notes: a.notes ? String(a.notes) : null,
+      });
+    }
+
+    const map = new Map<
+      string,
+      { id: string; latestIgn: string; latestAt: number; allIgns: Set<string>; matchesCount: number }
+    >();
+    for (const r of pRes.data ?? []) {
       const uid = String(r.player_uid);
       const clean = String(r.ign || uid).trim();
+      const matchObj = Array.isArray(r.matches) ? r.matches[0] : r.matches;
+      const recordedAt = Number((matchObj as { recorded_at?: number | string } | null)?.recorded_at ?? 0);
       const cur = map.get(uid);
       if (!cur) {
-        map.set(uid, { id: uid, ign: clean, allIgns: new Set([clean]), matchesCount: 1 });
+        map.set(uid, {
+          id: uid,
+          latestIgn: clean,
+          latestAt: recordedAt,
+          allIgns: new Set([clean]),
+          matchesCount: 1,
+        });
       } else {
         cur.matchesCount += 1;
         cur.allIgns.add(clean);
+        if (recordedAt >= cur.latestAt) {
+          cur.latestAt = recordedAt;
+          cur.latestIgn = clean;
+        }
       }
     }
+
     return {
       players: Array.from(map.values())
-        .map((p) => ({
-          id: p.id,
-          ign: p.ign,
-          allIgns: Array.from(p.allIgns),
-          matchesCount: p.matchesCount,
-          customCount: p.matchesCount,
-          lastSeenAt: Date.now(),
-        }))
+        .map((p) => {
+          const ov = aliasByUid.get(p.id);
+          const canonical = ov?.canonicalName || null;
+          return {
+            id: p.id,
+            ign: canonical ?? p.latestIgn,
+            latestIgn: p.latestIgn,
+            canonicalName: canonical,
+            aliasOverride: Boolean(canonical),
+            notes: ov?.notes ?? null,
+            allIgns: Array.from(p.allIgns).sort(),
+            matchesCount: p.matchesCount,
+            customCount: p.matchesCount,
+            lastSeenAt: p.latestAt || Date.now(),
+          };
+        })
         .sort((a, b) => b.matchesCount - a.matchesCount),
     };
   });
+
+  fastify.get("/api/players/aliases", async (request, reply) => {
+    const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
+    if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+    const admin = getAdminSupabaseClient();
+    const { data, error } = await admin
+      .from("player_aliases")
+      .select("id, player_key, alias, canonical_name, team_tag, notes, created_at")
+      .eq("team_id", ctx.teamId)
+      .order("created_at", { ascending: false });
+    if (error) return reply.code(500).send({ error: error.message });
+    return {
+      aliases: (data ?? []).map((a) => ({
+        id: a.id,
+        playerUid: a.player_key,
+        alias: a.alias,
+        canonicalName: a.canonical_name,
+        teamTag: a.team_tag,
+        notes: a.notes,
+        createdAt: a.created_at,
+      })),
+    };
+  });
+
+  fastify.put<{ Params: { playerUid: string } }>(
+    "/api/players/:playerUid/alias",
+    async (request, reply) => {
+      const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
+      if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+      const playerUid = z.string().trim().min(1).max(64).parse(request.params.playerUid);
+      const body = z
+        .object({
+          canonicalName: z.string().trim().min(1).max(64),
+          alias: z.string().trim().max(64).optional(),
+          notes: z.string().trim().max(240).nullable().optional(),
+        })
+        .parse(request.body ?? {});
+
+      const admin = getAdminSupabaseClient();
+      const isStaff = ctx.user.isPlatformAdmin || ctx.role === "captain" || ctx.role === "coach";
+      if (!isStaff) {
+        const { data: prof } = await admin
+          .from("profiles")
+          .select("codm_player_uid")
+          .eq("id", ctx.user.userId)
+          .maybeSingle();
+        if (!prof?.codm_player_uid || String(prof.codm_player_uid) !== playerUid) {
+          return reply.code(403).send({ error: "Only Captains, Coaches, or the linked player can rename this UID" });
+        }
+      }
+
+      const { data: prev } = await admin
+        .from("player_aliases")
+        .select("canonical_name")
+        .eq("team_id", ctx.teamId)
+        .eq("player_key", playerUid)
+        .maybeSingle();
+
+      const { data, error } = await admin
+        .from("player_aliases")
+        .upsert(
+          {
+            team_id: ctx.teamId,
+            player_key: playerUid,
+            alias: body.alias?.trim() || body.canonicalName,
+            canonical_name: body.canonicalName,
+            notes: body.notes ?? null,
+          },
+          { onConflict: "team_id,player_key" },
+        )
+        .select("id, player_key, alias, canonical_name, notes, created_at")
+        .single();
+      if (error) return reply.code(500).send({ error: error.message });
+
+      await recordTeamAuditLog(admin, {
+        teamId: ctx.teamId,
+        user: ctx.user,
+        actorRole: ctx.role,
+        action: "player.alias_update",
+        entityType: "player",
+        entityId: playerUid,
+        summary: `Set IGN for UID ${playerUid} to "${body.canonicalName}"${prev?.canonical_name ? ` (was "${prev.canonical_name}")` : ""}`,
+        metadata: {
+          playerUid,
+          fromName: prev?.canonical_name ?? null,
+          toName: body.canonicalName,
+        },
+      });
+
+      return {
+        alias: {
+          id: data.id,
+          playerUid: data.player_key,
+          alias: data.alias,
+          canonicalName: data.canonical_name,
+          notes: data.notes,
+          createdAt: data.created_at,
+        },
+      };
+    },
+  );
+
+  fastify.delete<{ Params: { playerUid: string } }>(
+    "/api/players/:playerUid/alias",
+    async (request, reply) => {
+      const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
+      if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
+      const playerUid = z.string().trim().min(1).max(64).parse(request.params.playerUid);
+      const admin = getAdminSupabaseClient();
+      const isStaff = ctx.user.isPlatformAdmin || ctx.role === "captain" || ctx.role === "coach";
+      if (!isStaff) {
+        const { data: prof } = await admin
+          .from("profiles")
+          .select("codm_player_uid")
+          .eq("id", ctx.user.userId)
+          .maybeSingle();
+        if (!prof?.codm_player_uid || String(prof.codm_player_uid) !== playerUid) {
+          return reply.code(403).send({ error: "Only Captains, Coaches, or the linked player can reset this UID" });
+        }
+      }
+      const { data: prev } = await admin
+        .from("player_aliases")
+        .select("canonical_name")
+        .eq("team_id", ctx.teamId)
+        .eq("player_key", playerUid)
+        .maybeSingle();
+      await admin.from("player_aliases").delete().eq("team_id", ctx.teamId).eq("player_key", playerUid);
+      if (prev) {
+        await recordTeamAuditLog(admin, {
+          teamId: ctx.teamId,
+          user: ctx.user,
+          actorRole: ctx.role,
+          action: "player.alias_reset",
+          entityType: "player",
+          entityId: playerUid,
+          summary: `Reset custom IGN for UID ${playerUid} (was "${prev.canonical_name}")`,
+          metadata: { playerUid, prevName: prev.canonical_name },
+        });
+      }
+      return { deleted: true, playerUid };
+    },
+  );
 
   fastify.get("/api/perspective", async (request, reply) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"]);
@@ -832,6 +1072,16 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     if (body.isDefault) {
       await admin.from("teams").update({ default_roster_id: data.id }).eq("id", ctx.teamId);
     }
+    await recordTeamAuditLog(admin, {
+      teamId: ctx.teamId,
+      user: ctx.user,
+      actorRole: ctx.role,
+      action: "roster.create",
+      entityType: "roster",
+      entityId: data.id,
+      summary: `Saved roster "${data.name}" (${body.memberIds.length} members)`,
+      metadata: { name: data.name, memberCount: body.memberIds.length, isDefault: body.isDefault },
+    });
     return reply.code(201).send({ roster: formatRosterRow(data) });
   });
 
@@ -868,6 +1118,16 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     if (body.isDefault) {
       await admin.from("teams").update({ default_roster_id: data.id }).eq("id", ctx.teamId);
     }
+    await recordTeamAuditLog(admin, {
+      teamId: ctx.teamId,
+      user: ctx.user,
+      actorRole: ctx.role,
+      action: "roster.update",
+      entityType: "roster",
+      entityId: data.id,
+      summary: `Updated roster "${data.name}"`,
+      metadata: { fields: Object.keys(body) },
+    });
     return { roster: formatRosterRow(data) };
   });
 
@@ -875,7 +1135,22 @@ export const cloudCompatRoutes: FastifyPluginAsync = async (fastify) => {
     const ctx = await resolveTeamCtx(request.headers.authorization, request.headers["x-team-id"], ["captain", "coach"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
     const admin = getAdminSupabaseClient();
+    const { data: rRow } = await admin
+      .from("team_rosters")
+      .select("name")
+      .eq("id", request.params.id)
+      .eq("team_id", ctx.teamId)
+      .maybeSingle();
     await admin.from("team_rosters").delete().eq("id", request.params.id).eq("team_id", ctx.teamId);
+    await recordTeamAuditLog(admin, {
+      teamId: ctx.teamId,
+      user: ctx.user,
+      actorRole: ctx.role,
+      action: "roster.delete",
+      entityType: "roster",
+      entityId: request.params.id,
+      summary: `Deleted roster "${rRow?.name ?? request.params.id}"`,
+    });
     return { deleted: true, id: request.params.id };
   });
 

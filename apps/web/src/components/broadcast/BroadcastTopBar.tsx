@@ -148,7 +148,7 @@ const PlayerSlotCard: React.FC<{
           }`}
           className={`inline-flex items-center justify-center px-1 py-0.5 rounded text-[8px] font-mono font-semibold leading-none tabular-nums border shrink-0 ${
             opState === "active"
-              ? "border-amber-400 bg-amber-400/25 text-amber-200 animate-pulse"
+              ? "border-amber-400 bg-amber-400/20 text-amber-200"
               : opState === "ready"
                 ? "border-emerald-400/80 bg-emerald-500/20 text-emerald-200"
                 : opPct !== null
@@ -173,7 +173,7 @@ const PlayerSlotCard: React.FC<{
                 title={`${st.name} (${st.cost} pts) · ${st.state.toUpperCase()}`}
                 className={`inline-flex items-center justify-center w-3.5 h-3.5 rounded border ${
                   st.state === "active"
-                    ? "border-amber-400 bg-amber-400/25 text-amber-200 animate-pulse"
+                    ? "border-amber-400 bg-amber-400/20 text-amber-200"
                     : st.state === "ready"
                       ? "border-teal-400 bg-teal-400/20 text-teal-200"
                       : st.state === "used"
@@ -234,9 +234,9 @@ export const BroadcastTopBar: React.FC<BroadcastTopBarProps> = ({
       </div>
 
       {/* Top-Center: Broadcast Scoreboard */}
-      <div className="flex flex-col items-center justify-center rounded-md border border-white/15 bg-gradient-to-b from-[#161c26] to-[#0f131a] px-4 py-1.5 min-w-[210px] shrink-0">
-        <div className="text-[9px] font-mono uppercase tracking-widest text-slate-400">
-          Match Time {formatSignedMatchClockMs(timeMs, liveStartMs)} · {modeLabel}
+      <div className="flex flex-col items-center justify-center rounded-md border border-white/10 bg-[#13171f] px-4 py-1.5 min-w-[210px] shrink-0">
+        <div className="text-[10px] font-mono text-[#a3a9b8] tabular-nums">
+          Match time {formatSignedMatchClockMs(timeMs, liveStartMs)} · {modeLabel}
         </div>
         <div className="mt-0.5 flex items-center justify-center gap-3 w-full">
           <div className="text-center min-w-[38px]">
@@ -249,7 +249,7 @@ export const BroadcastTopBar: React.FC<BroadcastTopBarProps> = ({
           </div>
 
           <div className="flex flex-col items-center px-2 border-x border-white/10">
-            <span className="text-[8px] font-mono uppercase tracking-wider text-slate-400">
+            <span className="text-[9px] font-mono text-[#a3a9b8]">
               Target
             </span>
             <span className="text-xs font-mono font-bold text-slate-100 tabular-nums">

@@ -367,3 +367,75 @@ export async function revokeTeamInvite(teamId: string, inviteId: string): Promis
     method: "DELETE",
   });
 }
+
+export interface TeamAuditLogEntry {
+  id: string;
+  teamId: string;
+  actorUserId: string | null;
+  actorName: string;
+  actorEmail: string | null;
+  actorRole: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  summary: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export async function fetchTeamAuditLogs(
+  teamId: string,
+  params?: { actionPrefix?: string; entityType?: string; search?: string; limit?: number; offset?: number },
+): Promise<{ logs: TeamAuditLogEntry[]; total: number }> {
+  const sp = new URLSearchParams();
+  if (params?.actionPrefix) sp.set("actionPrefix", params.actionPrefix);
+  if (params?.entityType) sp.set("entityType", params.entityType);
+  if (params?.search) sp.set("search", params.search);
+  if (params?.limit) sp.set("limit", String(params.limit));
+  if (params?.offset) sp.set("offset", String(params.offset));
+  const qs = sp.toString();
+  return cloudJson(`/api/teams/${encodeURIComponent(teamId)}/audit-logs${qs ? `?${qs}` : ""}`);
+}
+
+export async function updateTeamMemberRole(
+  teamId: string,
+  userId: string,
+  role: "captain" | "coach" | "player",
+): Promise<{ ok: boolean; role: string }> {
+  return cloudJson(`/api/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role }),
+  });
+}
+
+export async function removeTeamMember(teamId: string, userId: string): Promise<{ ok: boolean }> {
+  return cloudJson(`/api/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function linkOwnCodmUid(codmPlayerUid: string | null): Promise<{ profile: unknown }> {
+  return cloudJson("/api/me", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ codmPlayerUid }),
+  });
+}
+
+export async function setPlayerAlias(
+  playerUid: string,
+  input: { canonicalName: string; alias?: string; notes?: string | null },
+): Promise<{ alias: { id: string; playerUid: string; canonicalName: string } }> {
+  return cloudJson(`/api/players/${encodeURIComponent(playerUid)}/alias`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function resetPlayerAlias(playerUid: string): Promise<{ deleted: boolean; playerUid: string }> {
+  return cloudJson(`/api/players/${encodeURIComponent(playerUid)}/alias`, {
+    method: "DELETE",
+  });
+}

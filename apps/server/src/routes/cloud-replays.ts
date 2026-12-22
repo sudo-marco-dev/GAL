@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import type { ReplayRegion } from "@codm/replay-parser";
+import { recordTeamAuditLog } from "../services/audit-log.js";
 import {
   ingestRawBufferToTeam,
   RAW_UPLOADS_BUCKET,
@@ -270,7 +271,7 @@ export const cloudReplaysRoutes: FastifyPluginAsync = async (fastify) => {
     const admin = getAdminSupabaseClient();
     const { data: match } = await admin
       .from("matches")
-      .select("id, crep_storage_path")
+      .select("id, crep_storage_path, map_name, mode, filename")
       .eq("id", matchId.data)
       .eq("team_id", ctx.teamId)
       .maybeSingle();
@@ -290,6 +291,17 @@ export const cloudReplaysRoutes: FastifyPluginAsync = async (fastify) => {
     if (rawPaths.length > 0) {
       await admin.storage.from("replays-raw").remove(rawPaths).catch(() => {});
     }
+
+    await recordTeamAuditLog(admin, {
+      teamId: ctx.teamId,
+      user: ctx.user,
+      actorRole: ctx.role,
+      action: "replay.delete",
+      entityType: "replay",
+      entityId: match.id,
+      summary: `Deleted replay ${match.map_name ?? match.filename ?? match.id} (${String(match.mode ?? "").toUpperCase()})`,
+      metadata: { filename: match.filename, mapName: match.map_name, mode: match.mode },
+    });
 
     return { ok: true, id: match.id };
   });

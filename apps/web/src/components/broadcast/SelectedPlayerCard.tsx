@@ -46,8 +46,8 @@ export const SelectedPlayerCard: React.FC<SelectedPlayerCardProps> = ({
       <div
         className={`flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-white/10 ${
           isUs
-            ? "bg-gradient-to-r from-teal-500/20 via-[#151d28] to-[#151d28]"
-            : "bg-gradient-to-r from-rose-500/20 via-[#1d151d] to-[#151d28]"
+            ? "bg-[#142023]"
+            : "bg-[#22161a]"
         }`}
       >
         <div className="flex items-center gap-2 min-w-0">
@@ -221,7 +221,7 @@ export const SelectedPlayerCard: React.FC<SelectedPlayerCardProps> = ({
                   title={`${st.name} (${st.cost} pts) · ${st.state.toUpperCase()}`}
                   className={`flex flex-col items-center justify-center w-9 py-1 rounded border ${
                     st.state === "active"
-                      ? "border-amber-400 bg-amber-400/25 text-amber-200 animate-pulse"
+                      ? "border-amber-400 bg-amber-400/20 text-amber-200"
                       : st.state === "ready"
                         ? "border-teal-400/80 bg-teal-500/20 text-teal-200"
                         : st.state === "used"

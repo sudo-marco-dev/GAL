@@ -1116,7 +1116,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   className="w-full px-3.5 py-2 flex items-center justify-between hover:bg-white/[0.03] transition-colors"
                 >
                   <div className="flex items-center gap-3 font-mono">
-                    <span className="text-[11px] uppercase tracking-wider text-slate-400">
+                    <span className="text-[11px] text-[#a3a9b8]">
                       {mapControlOpen ? "▼" : "▶"} Map Control
                     </span>
                     <span className="text-teal-400 font-semibold tabular-nums">
@@ -1169,7 +1169,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
               className="w-full rounded-lg border border-white/15 bg-[#12161d] overflow-hidden flex flex-col h-[clamp(480px,calc(100vh-205px),760px)] shadow-xl"
             >
               <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/10 bg-[#0b0d11]">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                <span className="text-[11px] font-medium text-[#eef0f5]">
                   Match Inspector
                 </span>
                 <button

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
+import { recordTeamAuditLog } from "../services/audit-log.js";
 import {
   getAdminSupabaseClient,
   isCloudSupabaseEnabled,
@@ -61,6 +62,31 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
         return { ...team, role: row.role };
       }),
     };
+  });
+
+  fastify.patch("/api/me", async (request, reply) => {
+    if (!isCloudSupabaseEnabled()) return reply.code(503).send({ error: "Supabase not configured" });
+    const user = await verifySupabaseRequestUser(request.headers.authorization);
+    if (!user) return reply.code(401).send({ error: "Authentication required" });
+    const body = z
+      .object({
+        displayName: z.string().trim().min(1).max(80).optional(),
+        codmPlayerUid: z.string().trim().regex(/^\d{5,30}$/).nullable().optional(),
+      })
+      .parse(request.body ?? {});
+    const patch: Record<string, unknown> = {};
+    if (body.displayName !== undefined) patch.display_name = body.displayName;
+    if (body.codmPlayerUid !== undefined) patch.codm_player_uid = body.codmPlayerUid;
+    if (Object.keys(patch).length === 0) return reply.code(400).send({ error: "No updates provided" });
+    const admin = getAdminSupabaseClient();
+    const { data, error } = await admin
+      .from("profiles")
+      .update(patch)
+      .eq("id", user.userId)
+      .select("id, email, display_name, avatar_url, codm_player_uid, is_platform_admin, default_team_id")
+      .single();
+    if (error) return reply.code(500).send({ error: error.message });
+    return { profile: data };
   });
 
   fastify.get("/api/admin/teams", async (request, reply) => {
@@ -222,6 +248,16 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
       .single();
 
     if (error) return reply.code(500).send({ error: error.message });
+    await recordTeamAuditLog(admin, {
+      teamId,
+      user,
+      actorRole: user.isPlatformAdmin ? "admin" : membership?.role ?? "staff",
+      action: "invite.create",
+      entityType: "invite",
+      entityId: invite.id,
+      summary: `Created ${body.role} invite code ${invite.code}`,
+      metadata: { code: invite.code, role: body.role, maxUses: body.maxUses ?? null, expiresAt },
+    });
     return reply.code(201).send({ invite });
   });
 
@@ -246,12 +282,182 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.code(403).send({ error: "Captain or Coach role required" });
       }
 
+      const { data: invRow } = await admin
+        .from("team_invites")
+        .select("code")
+        .eq("id", inviteId)
+        .eq("team_id", teamId)
+        .maybeSingle();
+
       const { error } = await admin
         .from("team_invites")
         .update({ revoked: true })
         .eq("id", inviteId)
         .eq("team_id", teamId);
       if (error) return reply.code(500).send({ error: error.message });
+      await recordTeamAuditLog(admin, {
+        teamId,
+        user,
+        actorRole: user.isPlatformAdmin ? "admin" : membership?.role ?? "staff",
+        action: "invite.revoke",
+        entityType: "invite",
+        entityId: inviteId,
+        summary: `Revoked invite code ${invRow?.code ?? inviteId}`,
+        metadata: { code: invRow?.code ?? null },
+      });
+      return { ok: true };
+    },
+  );
+
+  fastify.get<{ Params: { teamId: string } }>("/api/teams/:teamId/audit-logs", async (request, reply) => {
+    if (!isCloudSupabaseEnabled()) return reply.code(503).send({ error: "Supabase not configured" });
+    const user = await verifySupabaseRequestUser(request.headers.authorization);
+    if (!user) return reply.code(401).send({ error: "Authentication required" });
+
+    const teamId = z.string().uuid().parse(request.params.teamId);
+    const q = z
+      .object({
+        actionPrefix: z.string().trim().max(40).optional(),
+        entityType: z.string().trim().max(32).optional(),
+        search: z.string().trim().max(120).optional(),
+        limit: z.coerce.number().int().min(1).max(200).optional().default(100),
+        offset: z.coerce.number().int().min(0).optional().default(0),
+      })
+      .parse(request.query ?? {});
+
+    const admin = getAdminSupabaseClient();
+    const { data: membership } = await admin
+      .from("team_members")
+      .select("role")
+      .eq("team_id", teamId)
+      .eq("user_id", user.userId)
+      .maybeSingle();
+
+    if (!user.isPlatformAdmin && membership?.role !== "captain" && membership?.role !== "coach") {
+      return reply.code(403).send({ error: "Captain or Coach role required" });
+    }
+
+    let query = admin
+      .from("team_audit_logs")
+      .select("id, team_id, actor_user_id, actor_name, actor_email, actor_role, action, entity_type, entity_id, summary, metadata_json, created_at", { count: "exact" })
+      .eq("team_id", teamId)
+      .order("created_at", { ascending: false })
+      .range(q.offset, q.offset + q.limit - 1);
+
+    if (q.actionPrefix) query = query.like("action", `${q.actionPrefix}%`);
+    if (q.entityType) query = query.eq("entity_type", q.entityType);
+    if (q.search) {
+      const safe = q.search.replace(/[,()%]/g, " ").trim();
+      if (safe) query = query.or(`summary.ilike.%${safe}%,actor_name.ilike.%${safe}%,actor_email.ilike.%${safe}%`);
+    }
+
+    const { data, error, count } = await query;
+    if (error) return reply.code(500).send({ error: error.message });
+    return {
+      logs: (data ?? []).map((r) => ({
+        id: r.id,
+        teamId: r.team_id,
+        actorUserId: r.actor_user_id,
+        actorName: r.actor_name,
+        actorEmail: r.actor_email,
+        actorRole: r.actor_role,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        summary: r.summary,
+        metadata: r.metadata_json ?? {},
+        createdAt: r.created_at,
+      })),
+      total: count ?? 0,
+    };
+  });
+
+  fastify.patch<{ Params: { teamId: string; userId: string } }>(
+    "/api/teams/:teamId/members/:userId",
+    async (request, reply) => {
+      if (!isCloudSupabaseEnabled()) return reply.code(503).send({ error: "Supabase not configured" });
+      const user = await verifySupabaseRequestUser(request.headers.authorization);
+      if (!user) return reply.code(401).send({ error: "Authentication required" });
+      const teamId = z.string().uuid().parse(request.params.teamId);
+      const targetUserId = z.string().uuid().parse(request.params.userId);
+      const body = z.object({ role: z.enum(["captain", "coach", "player"]) }).parse(request.body);
+      const admin = getAdminSupabaseClient();
+      const { data: membership } = await admin
+        .from("team_members")
+        .select("role")
+        .eq("team_id", teamId)
+        .eq("user_id", user.userId)
+        .maybeSingle();
+      if (!user.isPlatformAdmin && membership?.role !== "captain") {
+        return reply.code(403).send({ error: "Captain role required to change member roles" });
+      }
+      const { data: prev } = await admin
+        .from("team_members")
+        .select("role, profiles(display_name, email)")
+        .eq("team_id", teamId)
+        .eq("user_id", targetUserId)
+        .maybeSingle();
+      if (!prev) return reply.code(404).send({ error: "Member not found" });
+      const { error } = await admin
+        .from("team_members")
+        .update({ role: body.role })
+        .eq("team_id", teamId)
+        .eq("user_id", targetUserId);
+      if (error) return reply.code(500).send({ error: error.message });
+      const prof = Array.isArray(prev.profiles) ? prev.profiles[0] : prev.profiles;
+      const targetLabel = prof?.display_name || prof?.email || targetUserId;
+      await recordTeamAuditLog(admin, {
+        teamId,
+        user,
+        actorRole: user.isPlatformAdmin ? "admin" : membership?.role ?? "captain",
+        action: "member.role_update",
+        entityType: "member",
+        entityId: targetUserId,
+        summary: `Changed ${targetLabel}'s role from ${prev.role} to ${body.role}`,
+        metadata: { targetUserId, fromRole: prev.role, toRole: body.role },
+      });
+      return { ok: true, role: body.role };
+    },
+  );
+
+  fastify.delete<{ Params: { teamId: string; userId: string } }>(
+    "/api/teams/:teamId/members/:userId",
+    async (request, reply) => {
+      if (!isCloudSupabaseEnabled()) return reply.code(503).send({ error: "Supabase not configured" });
+      const user = await verifySupabaseRequestUser(request.headers.authorization);
+      if (!user) return reply.code(401).send({ error: "Authentication required" });
+      const teamId = z.string().uuid().parse(request.params.teamId);
+      const targetUserId = z.string().uuid().parse(request.params.userId);
+      const admin = getAdminSupabaseClient();
+      const { data: membership } = await admin
+        .from("team_members")
+        .select("role")
+        .eq("team_id", teamId)
+        .eq("user_id", user.userId)
+        .maybeSingle();
+      if (!user.isPlatformAdmin && membership?.role !== "captain") {
+        return reply.code(403).send({ error: "Captain role required to remove members" });
+      }
+      const { data: prev } = await admin
+        .from("team_members")
+        .select("role, profiles(display_name, email)")
+        .eq("team_id", teamId)
+        .eq("user_id", targetUserId)
+        .maybeSingle();
+      if (!prev) return reply.code(404).send({ error: "Member not found" });
+      await admin.from("team_members").delete().eq("team_id", teamId).eq("user_id", targetUserId);
+      const prof = Array.isArray(prev.profiles) ? prev.profiles[0] : prev.profiles;
+      const targetLabel = prof?.display_name || prof?.email || targetUserId;
+      await recordTeamAuditLog(admin, {
+        teamId,
+        user,
+        actorRole: user.isPlatformAdmin ? "admin" : membership?.role ?? "captain",
+        action: "member.remove",
+        entityType: "member",
+        entityId: targetUserId,
+        summary: `Removed ${targetLabel} (${prev.role}) from team`,
+        metadata: { targetUserId, prevRole: prev.role },
+      });
       return { ok: true };
     },
   );

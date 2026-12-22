@@ -1,23 +1,53 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
 @layer base {
   :root {
     color-scheme: dark;
+    --bg-canvas: #0b0d11;
+    --bg-sidebar: #0e1116;
+    --bg-surface: #13171f;
+    --bg-raised: #1c212b;
+    --border-hairline: rgba(238, 240, 245, 0.08);
+    --text-primary: #eef0f5;
+    --text-secondary: #a3a9b8;
+    --text-muted: #7a8296;
+    --accent-signal: #2dd4bf;
+    --ease-tactical: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   body {
-    background-color: #0b0d11;
-    color: #e2e8f0;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
   }
 
   * {
-    border-color: rgba(255, 255, 255, 0.08);
+    border-color: var(--border-hairline);
+  }
+
+  :focus-visible {
+    outline: 1.5px solid rgba(45, 212, 191, 0.65);
+    outline-offset: 2px;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Signature tactical hairline inset on active navigation & primary controls */
+.prism-active-surface {
+  background-color: var(--bg-raised);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 @keyframes loading-bar-slide {
@@ -30,7 +60,7 @@
 }
 
 .loading-bar-slide {
-  animation: loading-bar-slide 1.2s ease-in-out infinite;
+  animation: loading-bar-slide 1.2s var(--ease-tactical) infinite;
 }
 
 .print-report-sheet {
@@ -52,7 +82,7 @@
   #root > div,
   main {
     background: #0b0d11 !important;
-    color: #e2e8f0 !important;
+    color: #eef0f5 !important;
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
@@ -70,7 +100,6 @@
   .no-print {
     display: none !important;
   }
-  /* When a dedicated DebriefPrintReport is mounted, hide the screen web layout and print ONLY the dark report */
   .has-print-report .print-screen-view {
     display: none !important;
   }
@@ -80,39 +109,39 @@
     min-height: 100% !important;
     padding: 8mm 9mm !important;
     background: #0b0d11 !important;
-    color: #e2e8f0 !important;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+    color: #eef0f5 !important;
+    font-family: var(--font-sans) !important;
   }
   .print-report-sheet :is(.bg-white, .bg-slate-50) {
-    background-color: #12161d !important;
-    border-color: rgba(255, 255, 255, 0.1) !important;
+    background-color: #13171f !important;
+    border-color: rgba(238, 240, 245, 0.1) !important;
   }
   .print-report-sheet .bg-slate-100 {
-    background-color: #171c25 !important;
-    border-color: rgba(255, 255, 255, 0.1) !important;
+    background-color: #1c212b !important;
+    border-color: rgba(238, 240, 245, 0.1) !important;
   }
   .print-report-sheet :is(.text-slate-900, .text-slate-800) {
-    color: #f8fafc !important;
+    color: #eef0f5 !important;
   }
   .print-report-sheet :is(.text-slate-700, .text-slate-600) {
-    color: #cbd5e1 !important;
+    color: #c5cbd8 !important;
   }
   .print-report-sheet :is(.border-slate-300, .border-slate-900) {
-    border-color: rgba(255, 255, 255, 0.14) !important;
+    border-color: rgba(238, 240, 245, 0.14) !important;
   }
   .print-report-sheet :is(.bg-teal-50, [class*="bg-teal-50/"]) {
-    background-color: rgba(20, 184, 166, 0.14) !important;
-    border-color: rgba(45, 212, 191, 0.45) !important;
+    background-color: rgba(45, 212, 191, 0.12) !important;
+    border-color: rgba(45, 212, 191, 0.4) !important;
     color: #99f6e4 !important;
   }
   .print-report-sheet :is(.bg-amber-50, [class*="bg-amber-50/"]) {
-    background-color: rgba(245, 158, 11, 0.14) !important;
-    border-color: rgba(251, 191, 36, 0.45) !important;
+    background-color: rgba(245, 158, 11, 0.12) !important;
+    border-color: rgba(251, 191, 36, 0.4) !important;
     color: #fde68a !important;
   }
   .print-report-sheet :is(.bg-rose-50, [class*="bg-rose-50/"]) {
-    background-color: rgba(244, 63, 94, 0.14) !important;
-    border-color: rgba(251, 113, 133, 0.45) !important;
+    background-color: rgba(244, 63, 94, 0.12) !important;
+    border-color: rgba(251, 113, 133, 0.4) !important;
     color: #fecdd3 !important;
   }
   .print-report-sheet .pr-card {
@@ -124,37 +153,36 @@
     page-break-before: always;
   }
   .print-section {
-    background: #12161d !important;
-    border-color: rgba(255, 255, 255, 0.1) !important;
-    color: #e2e8f0 !important;
+    background: #13171f !important;
+    border-color: rgba(238, 240, 245, 0.1) !important;
+    color: #eef0f5 !important;
     box-shadow: none !important;
     break-inside: auto;
   }
   .print-card {
-    background: #12161d !important;
-    border-color: rgba(255, 255, 255, 0.1) !important;
-    color: #e2e8f0 !important;
+    background: #13171f !important;
+    border-color: rgba(238, 240, 245, 0.1) !important;
+    color: #eef0f5 !important;
     box-shadow: none !important;
     break-inside: avoid;
     page-break-inside: avoid;
   }
 }
 
-/* Custom subtle dark scrollbars */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0b0f14;
+  background: #0b0d11;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #24303f;
+  background: #232a36;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334459;
+  background: #313b4b;
 }

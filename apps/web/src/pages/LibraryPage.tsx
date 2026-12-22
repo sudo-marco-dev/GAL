@@ -10,6 +10,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Search,
   Smartphone,
   Trash2,
   Upload,
@@ -25,6 +26,7 @@ import {
   useGlobalLoadingIndicator,
 } from "../components/LoadingUI";
 import { TeamRosterModal } from "../components/TeamRosterModal";
+import { SortableHeader, toggleSort, type SortState } from "../components/SortableHeader";
 import { useAuth } from "../context/AuthContext";
 import {
   deleteCloudReplay,
@@ -132,6 +134,11 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       getLocalSnapshot<PerspectiveSettings>("perspective") ?? { playerId: null, rosterId: null },
   );
   const [rosterModalOpen, setRosterModalOpen] = useState(false);
+  const [tableSearch, setTableSearch] = useState("");
+  const [tableSort, setTableSort] = useState<SortState<"date" | "map" | "mode" | "result" | "duration">>({
+    key: "date",
+    dir: "desc",
+  });
   const [adbStatus, setAdbStatus] = useState<AdbStatusResponse | null>(null);
   const [driveStatus, setDriveStatus] = useState<DriveStatusResponse | null>(null);
 
@@ -730,9 +737,56 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       if (usScore > oppScore) w++;
       else if (oppScore > usScore) l++;
     }
-    const wr = nonTrain.length > 0 ? Math.round((w / nonTrain.length) * 100) : 0;
+    const wr = nonTrain.length > 0 ? Number(((w / nonTrain.length) * 100).toFixed(1)) : 0;
     return { count: replays.length, wins: w, losses: l, winRate: wr };
   }, [replays, resolveFocusScores]);
+
+  const visibleReplays = useMemo(() => {
+    const q = tableSearch.trim().toLowerCase();
+    const filtered = q
+      ? replays.filter((r) => {
+          const mapName = (getTacticalMapById(r.mapId)?.displayName ?? r.mapName).toLowerCase();
+          const modeLabel = formatModeLabel(r.mode).toLowerCase();
+          const scrimName = (scrims.find((s) => s.id === r.scrimId)?.name ?? "").toLowerCase();
+          const playerHit = (r.players ?? []).some((p) => p.ign.toLowerCase().includes(q));
+          return (
+            mapName.includes(q) ||
+            modeLabel.includes(q) ||
+            r.filename.toLowerCase().includes(q) ||
+            scrimName.includes(q) ||
+            playerHit
+          );
+        })
+      : replays;
+
+    const dir = tableSort.dir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (tableSort.key) {
+        case "map": {
+          const ma = getTacticalMapById(a.mapId)?.displayName ?? a.mapName;
+          const mb = getTacticalMapById(b.mapId)?.displayName ?? b.mapName;
+          return ma.localeCompare(mb) * dir;
+        }
+        case "mode":
+          return formatModeLabel(a.mode).localeCompare(formatModeLabel(b.mode)) * dir;
+        case "result": {
+          const sa = resolveFocusScores(a);
+          const sb = resolveFocusScores(b);
+          const da = sa.usScore - sa.oppScore;
+          const db = sb.usScore - sb.oppScore;
+          return (da - db) * dir;
+        }
+        case "duration":
+          return (a.durationMs - b.durationMs) * dir;
+        case "date":
+        default: {
+          const ta = a.recordedAt ?? 0;
+          const tb = b.recordedAt ?? 0;
+          return (ta - tb) * dir;
+        }
+      }
+    });
+  }, [replays, tableSearch, tableSort, scrims, resolveFocusScores]);
 
   return (
     <div
@@ -1111,7 +1165,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 </div>
               </div>
               <div className="text-right font-mono tabular-nums">
-                <div className="text-lg font-semibold text-teal-400">{summaryStats.winRate}% Win Rate</div>
+                <div className="text-lg font-semibold font-mono tabular-nums text-teal-400">{summaryStats.winRate.toFixed(1)}% Win Rate</div>
                 <div className="text-xs text-slate-400">
                   {summaryStats.wins}W – {summaryStats.losses}L
                 </div>
@@ -1283,6 +1337,17 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#7a8296] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={tableSearch}
+                onChange={(e) => setTableSearch(e.target.value)}
+                placeholder="Search map, player, scrim..."
+                aria-label="Search matches"
+                className="w-48 pl-7 pr-2.5 py-1 rounded border border-white/10 bg-[#0b0d11] text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-teal-400/60"
+              />
+            </div>
             {!initialLoading && isRefreshing && <UpdatingBadge />}
             {isFiltersDirty && (
               <span className="px-2 py-0.5 rounded border border-amber-500/40 bg-amber-500/15 text-amber-200 font-medium">
@@ -1316,25 +1381,63 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           <table className="w-full text-left text-xs">
             <thead className="border-b border-white/10 bg-[#0b0d11] text-slate-400">
               <tr>
-                <th className="px-4 py-2.5 font-medium">Map &amp; Replay</th>
-                <th className="px-4 py-2.5 font-medium">Mode</th>
-                <th className="px-4 py-2.5 font-medium">Result</th>
-                <th className="px-4 py-2.5 font-medium">Duration</th>
-                <th className="px-4 py-2.5 font-medium">Scrim</th>
-                <th className="px-4 py-2.5 text-right font-medium">Actions</th>
+                <SortableHeader
+                  label="Map & Replay"
+                  sortKey="map"
+                  sort={tableSort}
+                  onSort={(k) => setTableSort((prev) => toggleSort(prev, k, "asc"))}
+                  align="left"
+                  className="px-4"
+                />
+                <SortableHeader
+                  label="Date"
+                  sortKey="date"
+                  sort={tableSort}
+                  onSort={(k) => setTableSort((prev) => toggleSort(prev, k, "desc"))}
+                  align="left"
+                />
+                <SortableHeader
+                  label="Mode"
+                  sortKey="mode"
+                  sort={tableSort}
+                  onSort={(k) => setTableSort((prev) => toggleSort(prev, k, "asc"))}
+                  align="left"
+                />
+                <SortableHeader
+                  label="Result"
+                  sortKey="result"
+                  sort={tableSort}
+                  onSort={(k) => setTableSort((prev) => toggleSort(prev, k, "desc"))}
+                  align="left"
+                />
+                <SortableHeader
+                  label="Duration"
+                  sortKey="duration"
+                  sort={tableSort}
+                  onSort={(k) => setTableSort((prev) => toggleSort(prev, k, "asc"))}
+                  align="left"
+                />
+                <th className="px-4 py-2.5 font-medium text-[#a3a9b8]">Scrim</th>
+                <th className="px-4 py-2.5 text-right font-medium text-[#a3a9b8]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
               {initialLoading ? (
-                <TableSkeletonRows rows={6} cols={6} />
-              ) : replays.length === 0 ? (
+                <TableSkeletonRows rows={6} cols={7} />
+              ) : visibleReplays.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
-                    No replays loaded yet. Click <span className="text-slate-200 font-medium">Import Replays</span> or drag `.bin` files anywhere on this window.
+                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                    {replays.length === 0 ? (
+                      <>
+                        No replays loaded yet. Click <span className="text-slate-200 font-medium">Import Replays</span> or drag `.bin` files anywhere on this window.
+                      </>
+                    ) : (
+                      <>No matches match &ldquo;{tableSearch}&rdquo;.</>
+                    )}
                   </td>
                 </tr>
               ) : (
-                replays.map((r) => {
+                visibleReplays.map((r) => {
                   const { usScore, oppScore } = resolveFocusScores(r);
                   const won = usScore > oppScore;
                   const lost = oppScore > usScore;
@@ -1352,16 +1455,16 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       <td className="px-4 py-3" title={r.filename}>
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-slate-100">{resolvedMapName}</span>
-                          <span className="px-1.5 py-0.5 rounded bg-teal-500/15 border border-teal-500/30 font-mono text-[10px] uppercase text-teal-300">
-                            CUSTOM ROOM
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded bg-white/5 font-mono text-[10px] uppercase text-slate-400">
+                          <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 font-mono text-[10px] text-[#a3a9b8]">
                             {r.region}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-400 truncate max-w-[280px] mt-0.5">
-                          {playedLabel} · {r.killsCount} kills
+                        <div className="text-[11px] text-slate-400 truncate max-w-[260px] mt-0.5">
+                          Custom Room · {r.killsCount} kills
                         </div>
+                      </td>
+                      <td className="px-3 py-3 font-mono tabular-nums text-[11px] text-[#a3a9b8] whitespace-nowrap">
+                        {playedLabel}
                       </td>
                       <td className="px-4 py-3 text-slate-300">{formatModeLabel(r.mode)}</td>
                       <td className="px-4 py-3 font-mono tabular-nums">

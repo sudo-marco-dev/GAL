@@ -7,6 +7,26 @@ import { cloudReplaysRoutes } from "./routes/cloud-replays.js";
 import { teamsRoutes } from "./routes/teams.js";
 import { isCloudSupabaseEnabled } from "./services/supabase.js";
 
+const DEFAULT_ALLOWED_ORIGINS = new Set([
+  "https://prism-codm.vercel.app",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+]);
+
+function resolveAllowedOrigin(rawOrigin: unknown): string | null {
+  if (typeof rawOrigin !== "string" || !rawOrigin.trim()) return null;
+  const origin = rawOrigin.trim().replace(/\/+$/, "");
+  if (DEFAULT_ALLOWED_ORIGINS.has(origin)) return origin;
+  const extra = (process.env.ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((s) => s.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+  if (extra.includes(origin)) return origin;
+  // Allow Vercel preview deploys strictly for prism-codm
+  if (/^https:\/\/prism-codm(-[a-z0-9-]+)?\.vercel\.app$/i.test(origin)) return origin;
+  return null;
+}
+
 /**
  * Serverless Fastify application for Vercel Fluid Compute (`api/index.ts`).
  * Uses 100% Supabase Postgres + Storage with ZERO local SQLite or filesystem dependency.
@@ -18,7 +38,11 @@ export async function buildCloudServer(): Promise<FastifyInstance> {
   });
 
   app.addHook("onRequest", async (request, reply) => {
-    reply.header("Access-Control-Allow-Origin", "*");
+    const allowedOrigin = resolveAllowedOrigin(request.headers.origin);
+    if (allowedOrigin) {
+      reply.header("Access-Control-Allow-Origin", allowedOrigin);
+      reply.header("Vary", "Origin");
+    }
     reply.header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
     reply.header("Access-Control-Allow-Headers", "Content-Type,X-Filename,Authorization,X-Team-Id");
     if (request.method === "OPTIONS") {

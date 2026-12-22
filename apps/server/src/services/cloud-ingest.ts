@@ -14,6 +14,7 @@ import {
   computeReplayAnalyticsSnapshot,
   resolveReplayFocusTeam,
 } from "./analytics-cache.js";
+import { recordTeamAuditLog } from "./audit-log.js";
 import { extractOpening25sRoutes } from "./cloud-analytics.js";
 import { buildReplaySummary, computeSha256Hex, sanitizeFilename } from "./replay-ingest.js";
 import { extractNormalizedMatchRows } from "./replay-normalizer.js";
@@ -312,6 +313,16 @@ export async function ingestRawBufferToTeam(input: CloudIngestInput): Promise<Cl
           )
         `;
 
+        await recordTeamAuditLog(getAdminSupabaseClient(), {
+          teamId: input.teamId,
+          actorUserId: input.uploadedBy ?? null,
+          action: "replay.merge_pov",
+          entityType: "replay",
+          entityId: cur.id,
+          summary: `Merged POV (${filename}) into ${mergedReplay.meta.mapName} (${mergedReplay.meta.mode.toUpperCase()}) · v${nextVersion}`,
+          metadata: { filename, sha256, povPlayerUid, crepVersion: nextVersion, povCount: nextPovCount },
+        });
+
         return {
           duplicate: false,
           merged: true,
@@ -405,6 +416,16 @@ export async function ingestRawBufferToTeam(input: CloudIngestInput): Promise<Cl
           ${input.uploadedBy ?? null}::uuid
         )
       `;
+
+      await recordTeamAuditLog(getAdminSupabaseClient(), {
+        teamId: input.teamId,
+        actorUserId: input.uploadedBy ?? null,
+        action: "replay.import",
+        entityType: "replay",
+        entityId: matchId,
+        summary: `Imported ${parsed.meta.mapName} (${parsed.meta.mode.toUpperCase()}) from ${filename}`,
+        metadata: { filename, sha256, povPlayerUid, roomType: resolvedRoomType },
+      });
 
       await writeNormalizedRows(matchId, normalized, false);
 

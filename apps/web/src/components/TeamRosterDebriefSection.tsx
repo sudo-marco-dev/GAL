@@ -95,7 +95,7 @@ export const TeamBriefOverviewPanel: React.FC<TeamBriefOverviewPanelProps> = ({ 
     <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-4 print-section">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-3">
         <div>
-          <div className="text-[11px] font-mono uppercase tracking-wide text-teal-400">
+          <div className="text-[11px] font-mono text-teal-400">
             Whole-Team Coaching Summary · {teamBrief.focusTeamLabel} vs {teamBrief.opponentTeamLabel}
           </div>
           <h2 className="text-sm font-semibold text-slate-100 mt-0.5">{teamBrief.verdictTitle}</h2>

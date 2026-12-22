@@ -227,7 +227,11 @@ const AppShell: React.FC = () => {
 
   const navItems: Array<{
     group: string;
-    items: Array<{ id: AppView; label: string; Icon: React.ComponentType<{ className?: string }> }>;
+    items: Array<{
+      id: AppView;
+      label: string;
+      Icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+    }>;
   }> = [
     {
       group: "Team Hub",
@@ -277,7 +281,7 @@ const AppShell: React.FC = () => {
     >
       <TopProgressBar active={globalLoading || navigatingReplay} />
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-40 w-56 border-r border-white/10 bg-[#12161d] flex flex-col justify-between transition-transform lg:static lg:translate-x-0 ${
+        className={`no-print fixed inset-y-0 left-0 z-40 w-60 border-r border-white/[0.08] bg-[#0e1116] flex flex-col justify-between transition-transform lg:static lg:translate-x-0 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -350,11 +354,11 @@ const AppShell: React.FC = () => {
                       onClick={() => navigate(id)}
                       className={`w-full flex items-center gap-2.5 px-2.5 h-8 rounded-md text-xs font-medium transition-colors ${
                         active
-                          ? "bg-white/10 text-white"
-                          : "text-slate-400 hover:text-slate-100 hover:bg-white/5"
+                          ? "prism-active-surface text-[#eef0f5]"
+                          : "text-[#a3a9b8] hover:text-[#eef0f5] hover:bg-white/[0.04]"
                       }`}
                     >
-                      <Icon className={`w-4 h-4 ${active ? "text-teal-400" : "text-slate-500"}`} />
+                      <Icon className={`w-4 h-4 shrink-0 ${active ? "text-teal-400" : "text-[#7a8296]"}`} strokeWidth={1.6} />
                       <span>{id === "replay" && navigatingReplay ? "Opening Replay..." : label}</span>
                     </button>
                   );

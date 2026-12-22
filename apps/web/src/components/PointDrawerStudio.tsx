@@ -1813,7 +1813,7 @@ export const PointDrawerStudio: React.FC = () => {
             pinToScreen ? "h-full overflow-y-auto overscroll-contain" : "h-fit"
           }`}
         >
-          <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <div className="px-2 py-1 text-[11px] font-medium text-[#a3a9b8]">
             2026 Pool ({poolMaps.length} Maps)
           </div>
           {poolMaps.map((m) => {

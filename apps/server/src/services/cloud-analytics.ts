@@ -96,6 +96,50 @@ export function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+export async function loadTeamAliasMap(
+  admin: SupabaseClient,
+  teamId: string,
+): Promise<Map<string, string>> {
+  const { data } = await admin
+    .from("player_aliases")
+    .select("player_key, canonical_name")
+    .eq("team_id", teamId)
+    .not("canonical_name", "is", null);
+  const map = new Map<string, string>();
+  for (const r of data ?? []) {
+    const key = String(r.player_key ?? "").trim();
+    const val = String(r.canonical_name ?? "").trim();
+    if (key && val) map.set(key, val);
+  }
+  return map;
+}
+
+export function applyAliasesToSummary(
+  summary: ReplaySummary,
+  aliasMap?: Map<string, string>,
+): ReplaySummary {
+  if (!aliasMap || aliasMap.size === 0) return summary;
+  return {
+    ...summary,
+    players: (summary.players ?? []).map((p) => {
+      const override = aliasMap.get(p.id);
+      return override ? { ...p, ign: override } : p;
+    }),
+  };
+}
+
+export function applyAliasesToList<T extends { playerId?: string; id?: string; ign: string }>(
+  items: T[],
+  aliasMap?: Map<string, string>,
+): T[] {
+  if (!aliasMap || aliasMap.size === 0) return items;
+  return items.map((item) => {
+    const uid = item.playerId ?? item.id ?? "";
+    const override = uid ? aliasMap.get(uid) : undefined;
+    return override ? { ...item, ign: override } : item;
+  });
+}
+
 export function parseTimestampFilter(raw?: string): number | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();

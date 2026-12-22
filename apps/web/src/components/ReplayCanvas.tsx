@@ -2978,7 +2978,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
 
         {bgLoading && (
           <div className="pointer-events-none absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-[#12161d]/90 px-2.5 py-1 text-[11px] font-medium text-teal-300 backdrop-blur-md shadow">
-            <span className="inline-block w-2 h-2 rounded-full bg-teal-400 animate-pulse" />
+            <span className="inline-block w-2 h-2 rounded-full bg-teal-400" />
             Loading map layer...
           </div>
         )}

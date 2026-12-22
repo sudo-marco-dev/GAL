@@ -11,8 +11,28 @@ import {
 } from "@codm/analytics";
 import { getEquivalentMapIds, getTacticalMapById, listTacticalMaps } from "@codm/maps";
 import type { GameMode, TeamId } from "@codm/replay-parser";
-import { Award, BarChart3, Compass, Flame, Filter, Loader2, RefreshCw, Shield, Target } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Award,
+  BarChart3,
+  Check,
+  Compass,
+  Copy,
+  Flame,
+  Filter,
+  Loader2,
+  Pencil,
+  RefreshCw,
+  Search,
+  Shield,
+  Target,
+} from "lucide-react";
+import { PlayerAliasModal } from "../components/PlayerAliasModal";
 import { PlayerProfilePanel } from "../components/PlayerProfilePanel";
+import { SortableHeader, toggleSort, type SortState } from "../components/SortableHeader";
+import { STAT_HELP } from "../components/StatTooltip";
+import { useAuth } from "../context/AuthContext";
 import {
   InlineErrorBanner,
   isAbortError,
@@ -25,6 +45,7 @@ import { TeamRosterModal } from "../components/TeamRosterModal";
 import {
   fetchHardpointSpawns,
   fetchHeatmap,
+  fetchKnownPlayers,
   fetchMaps,
   fetchOverviewAnalytics,
   fetchReplays,
@@ -34,12 +55,14 @@ import {
   fetchUtilityMetaOverview,
   updateMapDisplayName,
   type CatalogMapEntry,
+  type KnownPlayerRecord,
   type OverviewAnalyticsResponse,
   type PerspectiveSettings,
   type ReplaySummary,
   type ScrimRecord,
   type TeamRosterRecord,
 } from "../lib/api";
+import { formatOverviewDiscordBrief } from "../lib/discordBrief";
 import {
   getLocalSnapshot,
   getMemoryCache,
@@ -81,7 +104,29 @@ function filtersEqual<T>(a: T, b: T): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+type PlayerSortKey =
+  | "ign"
+  | "matches"
+  | "rating"
+  | "kills"
+  | "kd"
+  | "adr"
+  | "hs"
+  | "hill"
+  | "ctrl"
+  | "trades"
+  | "untraded";
+
+type UtilSortKey = "ign" | "throws" | "direct" | "pressure" | "pressurePct" | "wasted" | "trophy";
+type ScoutSortKey = "avgRating" | "matches" | "kd" | "kills" | "deaths";
+
 export const StatsPage: React.FC = () => {
+  const { authEnabled, activeTeam, profile: authProfile } = useAuth();
+  const isStaff =
+    !authEnabled ||
+    Boolean(authProfile?.isPlatformAdmin) ||
+    activeTeam?.role === "captain" ||
+    activeTeam?.role === "coach";
   const [subTab, setSubTab] = useState<StatsSubTab>("overview");
   const initialSavedFilters = useMemo(
     () => getLocalSnapshot<StatsFilterState>("stats:appliedFilters") ?? DEFAULT_STATS_FILTERS,
@@ -114,6 +159,31 @@ export const StatsPage: React.FC = () => {
       getLocalSnapshot<PerspectiveSettings>("perspective") ?? { playerId: null, rosterId: null },
   );
   const [rosterModalOpen, setRosterModalOpen] = useState(false);
+  const [knownPlayers, setKnownPlayers] = useState<KnownPlayerRecord[]>([]);
+  const [playerSearch, setPlayerSearch] = useState("");
+  const [rosterOnly, setRosterOnly] = useState(false);
+  const [playerSort, setPlayerSort] = useState<SortState<PlayerSortKey>>({
+    key: "rating",
+    dir: "desc",
+  });
+  const [utilSearch, setUtilSearch] = useState("");
+  const [utilSort, setUtilSort] = useState<SortState<UtilSortKey>>({
+    key: "pressurePct",
+    dir: "desc",
+  });
+  const [scoutSearch, setScoutSearch] = useState("");
+  const [scoutSort, setScoutSort] = useState<SortState<ScoutSortKey>>({
+    key: "avgRating",
+    dir: "desc",
+  });
+  const [aliasTarget, setAliasTarget] = useState<{
+    playerUid: string;
+    currentIgn: string;
+    latestIgn?: string;
+    allIgns: string[];
+    aliasOverride?: boolean;
+  } | null>(null);
+  const [copiedBrief, setCopiedBrief] = useState(false);
   const [renameMapInput, setRenameMapInput] = useState("");
   const [savingMapName, setSavingMapName] = useState(false);
   const [replays, setReplays] = useState<ReplaySummary[]>(
@@ -177,7 +247,7 @@ export const StatsPage: React.FC = () => {
 
   const loadMetadata = useCallback(async (signal?: AbortSignal) => {
     try {
-      const [scrimRes, repRes, mapsRes, teamsRes] = await Promise.all([
+      const [scrimRes, repRes, mapsRes, teamsRes, playersRes] = await Promise.all([
         fetchScrims({ signal }),
         fetchReplays({ includeTraining: true, signal }),
         fetchMaps({ signal }).catch(() => ({ maps: [], calibrations: [] })),
@@ -186,6 +256,7 @@ export const StatsPage: React.FC = () => {
           rosters: [],
           perspective: { playerId: null, rosterId: null },
         })),
+        fetchKnownPlayers({ signal }).catch(() => ({ players: [] })),
       ]);
       if (signal?.aborted) return;
       const nextScrims = scrimRes?.scrims ?? [];
@@ -200,6 +271,7 @@ export const StatsPage: React.FC = () => {
       setTeams(nextTeams);
       setRosters(nextRosters);
       setPerspective(nextPerspective);
+      setKnownPlayers(playersRes?.players ?? []);
       setMemoryCache("scrims:all", nextScrims);
       setLocalSnapshot("scrims:all", nextScrims);
       setMemoryCache("replays:all", nextReplays);
@@ -843,6 +915,157 @@ export const StatsPage: React.FC = () => {
     );
   }, [scouting, selectedOpponentKey]);
 
+  const knownPlayerById = useMemo(() => {
+    const map = new Map<string, KnownPlayerRecord>();
+    for (const kp of knownPlayers) map.set(kp.id, kp);
+    return map;
+  }, [knownPlayers]);
+
+  const rosterPlayerIdSet = useMemo(() => {
+    const ids = new Set<string>();
+    const activeRoster =
+      (perspective.rosterId ? rosters.find((r) => r.id === perspective.rosterId) : undefined) ??
+      rosters.find((r) => r.isDefault) ??
+      rosters[0];
+    if (activeRoster) {
+      for (const id of activeRoster.memberIds) ids.add(id);
+    }
+    if (perspective.playerId) ids.add(perspective.playerId);
+    if (authProfile?.codmPlayerUid) ids.add(authProfile.codmPlayerUid);
+    return ids;
+  }, [rosters, perspective, authProfile?.codmPlayerUid]);
+
+  const canEditPlayerUid = useCallback(
+    (uid: string) =>
+      authEnabled &&
+      Boolean(activeTeam) &&
+      (isStaff || (Boolean(authProfile?.codmPlayerUid) && authProfile?.codmPlayerUid === uid)),
+    [authEnabled, activeTeam, isStaff, authProfile?.codmPlayerUid],
+  );
+
+  const visiblePlayers = useMemo(() => {
+    const list = overview?.players ?? [];
+    const q = playerSearch.trim().toLowerCase();
+    const filtered = list.filter((p) => {
+      if (rosterOnly && rosterPlayerIdSet.size > 0 && !rosterPlayerIdSet.has(p.playerId)) {
+        return false;
+      }
+      if (!q) return true;
+      const kp = knownPlayerById.get(p.playerId);
+      const allIgnsHit = kp?.allIgns.some((name) => name.toLowerCase().includes(q)) ?? false;
+      return (
+        p.ign.toLowerCase().includes(q) ||
+        p.playerId.toLowerCase().includes(q) ||
+        allIgnsHit
+      );
+    });
+    const dir = playerSort.dir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (playerSort.key) {
+        case "ign":
+          return a.ign.localeCompare(b.ign) * dir;
+        case "matches":
+          return (a.matches - b.matches) * dir;
+        case "kills":
+          return (a.kills - b.kills) * dir;
+        case "kd":
+          return (a.kd - b.kd) * dir;
+        case "adr":
+          return (a.adr - b.adr) * dir;
+        case "hs":
+          return ((a.headshotPct ?? 0) - (b.headshotPct ?? 0)) * dir;
+        case "hill":
+          return ((a.hillTimeMs ?? 0) - (b.hillTimeMs ?? 0)) * dir;
+        case "ctrl":
+          return ((a.avgMapControlPct ?? 0) - (b.avgMapControlPct ?? 0)) * dir;
+        case "trades":
+          return (a.trades - b.trades) * dir;
+        case "untraded":
+          return (a.untradedIsolatedDeaths - b.untradedIsolatedDeaths) * dir;
+        case "rating":
+        default:
+          return ((a.avgRating ?? 0) - (b.avgRating ?? 0)) * dir;
+      }
+    });
+  }, [overview?.players, playerSearch, rosterOnly, rosterPlayerIdSet, knownPlayerById, playerSort]);
+
+  const visibleThrowers = useMemo(() => {
+    const list = utilityMeta?.topThrowers ?? [];
+    const q = utilSearch.trim().toLowerCase();
+    const filtered = q
+      ? list.filter((p) => p.ign.toLowerCase().includes(q) || p.playerId.toLowerCase().includes(q))
+      : list;
+    const dir = utilSort.dir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (utilSort.key) {
+        case "ign":
+          return a.ign.localeCompare(b.ign) * dir;
+        case "throws":
+          return (a.throws - b.throws) * dir;
+        case "direct":
+          return (a.direct - b.direct) * dir;
+        case "pressure":
+          return (a.pressure - b.pressure) * dir;
+        case "wasted":
+          return (a.wasted - b.wasted) * dir;
+        case "trophy":
+          return (a.trophyIntercepts - b.trophyIntercepts) * dir;
+        case "pressurePct":
+        default:
+          return (a.pressurePct - b.pressurePct) * dir;
+      }
+    });
+  }, [utilityMeta?.topThrowers, utilSearch, utilSort]);
+
+  const visibleStandouts = useMemo(() => {
+    const list = activeOpponent?.standoutPlayers ?? [];
+    const q = scoutSearch.trim().toLowerCase();
+    const filtered = q
+      ? list.filter(
+          (sp) =>
+            sp.ign.toLowerCase().includes(q) ||
+            sp.playerId.toLowerCase().includes(q) ||
+            sp.primaryWeapons.some((w) => w.toLowerCase().includes(q)),
+        )
+      : list;
+    const dir = scoutSort.dir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (scoutSort.key) {
+        case "matches":
+          return (a.matches - b.matches) * dir;
+        case "kd":
+          return (a.kd - b.kd) * dir;
+        case "kills":
+          return (a.kills - b.kills) * dir;
+        case "deaths":
+          return (a.deaths - b.deaths) * dir;
+        case "avgRating":
+        default:
+          return (a.avgRating - b.avgRating) * dir;
+      }
+    });
+  }, [activeOpponent?.standoutPlayers, scoutSearch, scoutSort]);
+
+  const handleCopyOverviewBrief = useCallback(async () => {
+    if (!overview) return;
+    const parts: string[] = [];
+    if (appliedFilters.roomType !== "all") parts.push(appliedFilters.roomType === "custom" ? "Custom Scrims" : "Ranked");
+    if (appliedFilters.mode) parts.push(formatModeLabel(appliedFilters.mode as GameMode));
+    if (appliedFilters.opponent) parts.push(`vs ${appliedFilters.opponent}`);
+    const text = formatOverviewDiscordBrief(overview, {
+      filterLabel: parts.join(" · ") || undefined,
+      rosterOnly,
+      topPlayers: visiblePlayers,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedBrief(true);
+      window.setTimeout(() => setCopiedBrief(false), 2000);
+    } catch {
+      // clipboard blocked
+    }
+  }, [overview, appliedFilters, rosterOnly, visiblePlayers]);
+
   // Draw Opponent Opening 25s Routes on Scouting Canvas
   useEffect(() => {
     if (subTab !== "scouting" || !activeOpponent) return;
@@ -1139,40 +1362,40 @@ export const StatsPage: React.FC = () => {
         ) : (
           <>
         <div className="lg:col-span-4 grid grid-cols-3 gap-3">
-          <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4">
-            <div className="text-xs text-slate-400 font-mono uppercase">Matches</div>
-            <div className="text-2xl font-bold font-mono tabular-nums text-slate-100 mt-1">
+          <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-4">
+            <div className="text-xs text-[#a3a9b8]">Matches</div>
+            <div className="text-2xl font-bold font-mono tabular-nums text-[#eef0f5] mt-1">
               {overview?.matchCount ?? 0}
             </div>
           </div>
-          <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4">
-            <div className="text-xs text-slate-400 font-mono uppercase">Win Rate</div>
+          <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-4">
+            <div className="text-xs text-[#a3a9b8]">Win rate</div>
             <div className="text-2xl font-bold font-mono tabular-nums text-teal-400 mt-1">
-              {overview?.winRate ?? 0}%
+              {(overview?.winRate ?? 0).toFixed(1)}%
             </div>
           </div>
-          <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4">
-            <div className="text-xs text-slate-400 font-mono uppercase">W - L - D</div>
-            <div className="text-base font-bold font-mono tabular-nums whitespace-nowrap text-slate-200 mt-2">
-              {overview?.wins ?? 0}-{overview?.losses ?? 0}-{overview?.draws ?? 0}
+          <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-4">
+            <div className="text-xs text-[#a3a9b8]">W – L – D</div>
+            <div className="text-base font-bold font-mono tabular-nums whitespace-nowrap text-[#eef0f5] mt-2">
+              {overview?.wins ?? 0}–{overview?.losses ?? 0}–{overview?.draws ?? 0}
             </div>
           </div>
         </div>
 
-        <div className="lg:col-span-4 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2">
-          <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+        <div className="lg:col-span-4 rounded-lg border border-white/[0.08] bg-[#13171f] p-4 space-y-2">
+          <div className="text-xs font-semibold text-[#eef0f5] flex items-center gap-1.5">
             <BarChart3 className="w-3.5 h-3.5 text-teal-400" />
-            Mode Breakdown
+            Mode breakdown
           </div>
           {(overview?.modeBreakdown ?? []).length === 0 ? (
-            <div className="text-xs text-slate-500">No matches in filter</div>
+            <div className="text-xs text-[#7a8296]">No matches in filter</div>
           ) : (
             <div className="space-y-1.5 text-xs">
               {overview!.modeBreakdown.map((m) => (
                 <div key={m.mode} className="flex items-center justify-between font-mono tabular-nums">
-                  <span className="text-slate-300">{formatModeLabel(m.mode)}</span>
-                  <span className="text-slate-400">
-                    {m.wins}/{m.matches} ({m.winRate}%)
+                  <span className="text-[#eef0f5]">{formatModeLabel(m.mode)}</span>
+                  <span className="text-[#a3a9b8]">
+                    {m.wins}/{m.matches} ({m.winRate.toFixed(1)}%)
                   </span>
                 </div>
               ))}
@@ -1180,20 +1403,20 @@ export const StatsPage: React.FC = () => {
           )}
         </div>
 
-        <div className="lg:col-span-4 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2">
-          <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+        <div className="lg:col-span-4 rounded-lg border border-white/[0.08] bg-[#13171f] p-4 space-y-2">
+          <div className="text-xs font-semibold text-[#eef0f5] flex items-center gap-1.5">
             <BarChart3 className="w-3.5 h-3.5 text-amber-400" />
-            Map Breakdown
+            Map breakdown
           </div>
           {(overview?.mapBreakdown ?? []).length === 0 ? (
-            <div className="text-xs text-slate-500">No maps in filter</div>
+            <div className="text-xs text-[#7a8296]">No maps in filter</div>
           ) : (
             <div className="space-y-1.5 text-xs">
               {overview!.mapBreakdown.map((m) => (
                 <div key={m.mapId} className="flex items-center justify-between font-mono tabular-nums">
-                  <span className="text-slate-300 truncate max-w-[160px]">{m.mapName}</span>
-                  <span className="text-slate-400">
-                    {m.wins}/{m.matches} ({m.winRate}%)
+                  <span className="text-[#eef0f5] truncate max-w-[160px]">{m.mapName}</span>
+                  <span className="text-[#a3a9b8]">
+                    {m.wins}/{m.matches} ({m.winRate.toFixed(1)}%)
                   </span>
                 </div>
               ))}
@@ -1204,73 +1427,241 @@ export const StatsPage: React.FC = () => {
         )}
       </div>
 
-      {/* Gunfight Player Table */}
-      <div className={`rounded-lg border border-white/[0.08] bg-[#12161d] overflow-hidden transition-opacity ${overview && loadingOverview ? "opacity-60" : ""}`}>
-        <div className="border-b border-white/[0.08] bg-[#171c25] px-4 py-2.5 text-sm font-semibold text-slate-100">
-          Player Gunfight Telemetry ({overview?.players.length ?? 0})
+      {/* Player Stats Table */}
+      <div className={`rounded-lg border border-white/[0.08] bg-[#13171f] overflow-hidden transition-opacity ${overview && loadingOverview ? "opacity-60" : ""}`}>
+        <div className="border-b border-white/[0.08] bg-[#171c25] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="text-sm font-semibold text-[#eef0f5]">
+            Player Stats{" "}
+            <span className="font-mono text-xs font-normal text-[#7a8296]">
+              ({visiblePlayers.length}
+              {visiblePlayers.length !== (overview?.players.length ?? 0)
+                ? ` of ${overview?.players.length ?? 0}`
+                : ""}
+              )
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#7a8296] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={playerSearch}
+                onChange={(e) => setPlayerSearch(e.target.value)}
+                placeholder="Search player or UID..."
+                aria-label="Search player stats"
+                className="w-48 pl-7 pr-2.5 py-1 rounded border border-white/10 bg-[#0b0d11] text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-teal-400/60"
+              />
+            </div>
+            {rosterPlayerIdSet.size > 0 && (
+              <div className="inline-flex rounded border border-white/10 bg-[#0b0d11] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setRosterOnly(false)}
+                  className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                    !rosterOnly ? "bg-white/10 text-[#eef0f5]" : "text-[#7a8296] hover:text-[#eef0f5]"
+                  }`}
+                >
+                  All Lobby
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRosterOnly(true)}
+                  className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                    rosterOnly ? "bg-teal-500/20 text-teal-300" : "text-[#7a8296] hover:text-[#eef0f5]"
+                  }`}
+                >
+                  My Roster
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={handleCopyOverviewBrief}
+              disabled={!overview || overview.players.length === 0}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-white/10 bg-[#0b0d11] text-[#eef0f5] hover:bg-white/[0.06] disabled:opacity-40 transition-colors"
+              title="Copy formatted stats summary for Discord"
+            >
+              {copiedBrief ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-teal-400" />
+                  <span className="text-teal-300">Copied brief</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-[#a3a9b8]" />
+                  <span>Copy Discord brief</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-white/[0.08] bg-[#0b0d11] text-slate-400 font-mono uppercase">
+            <thead className="border-b border-white/[0.08] bg-[#0e1116]">
               <tr>
-                <th className="px-4 py-2.5">Player</th>
-                <th className="px-3 py-2.5 text-right">Matches</th>
-                <th className="px-3 py-2.5 text-right">Rating</th>
-                <th className="px-3 py-2.5 text-right">K / D / A</th>
-                <th className="px-3 py-2.5 text-right">K/D</th>
-                <th className="px-3 py-2.5 text-right">ADR</th>
-                <th className="px-3 py-2.5 text-right">Shots / HS%</th>
-                <th className="px-3 py-2.5 text-right">Hill Min</th>
-                <th className="px-3 py-2.5 text-right">Ctrl %</th>
-                <th className="px-3 py-2.5 text-right">Trades</th>
-                <th className="px-3 py-2.5 text-right">Untraded</th>
+                <SortableHeader
+                  label="Player"
+                  sortKey="ign"
+                  sort={playerSort}
+                  onSort={(k) => setPlayerSort((prev) => toggleSort(prev, k, "asc"))}
+                  align="left"
+                  className="px-4"
+                />
+                <SortableHeader
+                  label="Matches"
+                  sortKey="matches"
+                  sort={playerSort}
+                  onSort={(k) => setPlayerSort((prev) => toggleSort(prev, k, "desc"))}
+                  tip={STAT_HELP.matches}
+                />
+                <SortableHeader
+                  label="Rating"
+                  sortKey="rating"
+                  sort={playerSort}
+                  onSort={(k) => setPlayerSort((prev) => toggleSort(prev, k, "desc"))}
+                  tip={STAT_HELP.rating}
+                />
+                <SortableHeader
+                  label="K / D / A"
+                  sortKey="kills"
+                  sort={playerSort}
+                  onSort={(k) => setPlayerSort((prev) => toggleSort(prev, k, "desc"))}
+                  tip={STAT_HELP.kda}
+                />
+                <SortableHeader
+                  label="K/D"
+                  sortKey="kd"
+                  sort={playerSort}
+                  onSort={(k) => setPlayerSort((prev) => toggleSort(prev, k, "desc"))}
+                  tip={STAT_HELP.kd}
+                />
+                <SortableHeader
+                  label="ADR"
+                  sortKey="adr"
+                  sort={playerSort}
+                  onSort={(k) => setPlayerSort((prev) => toggleSort(prev, k, "desc"))}
+                  tip={STAT_HELP.adr}
+                />
+                <SortableHeader
+                  label="Shots / HS%"
+                  sortKey="hs"
+                  sort={playerSort}
+                  onSort={(k) => setPlayerSort((prev) => toggleSort(prev, k, "desc"))}
+                  tip={STAT_HELP.hs}
+                />
+                <SortableHeader
+                  label="Hill min"
+                  sortKey="hill"
+                  sort={playerSort}
+                  onSort={(k) => setPlayerSort((prev) => toggleSort(prev, k, "desc"))}
+                  tip={STAT_HELP.hill}
+                />
+                <SortableHeader
+                  label="Ctrl %"
+                  sortKey="ctrl"
+                  sort={playerSort}
+                  onSort={(k) => setPlayerSort((prev) => toggleSort(prev, k, "desc"))}
+                  tip={STAT_HELP.ctrl}
+                />
+                <SortableHeader
+                  label="Trades"
+                  sortKey="trades"
+                  sort={playerSort}
+                  onSort={(k) => setPlayerSort((prev) => toggleSort(prev, k, "desc"))}
+                  tip={STAT_HELP.trades}
+                />
+                <SortableHeader
+                  label="Untraded"
+                  sortKey="untraded"
+                  sort={playerSort}
+                  onSort={(k) => setPlayerSort((prev) => toggleSort(prev, k, "asc"))}
+                  tip={STAT_HELP.untraded}
+                />
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.08]">
+            <tbody className="divide-y divide-white/[0.06]">
               {!overview && loadingOverview ? (
                 <TableSkeletonRows rows={5} cols={11} />
-              ) : (overview?.players ?? []).length === 0 ? (
+              ) : visiblePlayers.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-6 text-center text-slate-400">
-                    No player gunfight stats for the active filters.
+                  <td colSpan={11} className="px-4 py-6 text-center text-[#7a8296]">
+                    {(overview?.players ?? []).length === 0
+                      ? "No player stats for the active filters."
+                      : `No players match "${playerSearch}"${rosterOnly ? " in My Roster" : ""}.`}
                   </td>
                 </tr>
               ) : (
-                overview!.players.map((p) => (
-                  <tr key={p.playerId} className="hover:bg-[#171c25]/60">
-                    <td className="px-4 py-2 font-medium text-slate-100">{p.ign}</td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-300">
-                      {p.matches}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums text-amber-300 font-semibold">
-                      {(p.avgRating ?? 0).toFixed(2)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-200">
-                      {p.kills} / {p.deaths} / {p.assists}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums text-teal-300">
-                      {p.kd.toFixed(2)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-200">
-                      {p.adr.toFixed(1)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-300">
-                      {p.shotsHit ?? 0} ({(p.headshotPct ?? 0).toFixed(0)}%)
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-300">
-                      {((p.hillTimeMs ?? 0) / 60000).toFixed(1)}m
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-300">
-                      {(p.avgMapControlPct ?? 0).toFixed(0)}%
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums text-emerald-300">
-                      {p.trades}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums text-rose-300">
-                      {p.untradedIsolatedDeaths}
-                    </td>
-                  </tr>
-                ))
+                visiblePlayers.map((p) => {
+                  const kp = knownPlayerById.get(p.playerId);
+                  const editable = canEditPlayerUid(p.playerId);
+                  const hasMultipleIgns = (kp?.allIgns.length ?? 0) > 1;
+                  return (
+                    <tr key={p.playerId} className="group hover:bg-white/[0.03] transition-colors">
+                      <td className="px-4 py-2 font-medium text-[#eef0f5] whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <span title={`UID ${p.playerId}`}>{p.ign}</span>
+                          {hasMultipleIgns && (
+                            <span
+                              className="px-1 py-0.5 rounded bg-white/[0.06] font-mono text-[10px] text-[#7a8296]"
+                              title={`Seen IGNs: ${kp!.allIgns.join(", ")}`}
+                            >
+                              {kp!.allIgns.length} IGNs
+                            </span>
+                          )}
+                          {editable && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAliasTarget({
+                                  playerUid: p.playerId,
+                                  currentIgn: p.ign,
+                                  latestIgn: kp?.latestIgn,
+                                  allIgns: kp?.allIgns ?? [p.ign],
+                                  aliasOverride: kp?.aliasOverride,
+                                })
+                              }
+                              aria-label={`Edit IGN for ${p.ign}`}
+                              title="Edit player display IGN"
+                              className="opacity-60 group-hover:opacity-100 p-0.5 rounded text-[#7a8296] hover:text-teal-300 transition-opacity"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a3a9b8]">
+                        {p.matches}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-amber-300 font-semibold">
+                        {(p.avgRating ?? 0).toFixed(2)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#eef0f5]">
+                        {p.kills} / {p.deaths} / {p.assists}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-teal-300">
+                        {p.kd.toFixed(2)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#eef0f5]">
+                        {Math.round(p.adr)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a3a9b8]">
+                        {p.shotsHit ?? 0} ({(p.headshotPct ?? 0).toFixed(1)}%)
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a3a9b8]">
+                        {((p.hillTimeMs ?? 0) / 60000).toFixed(1)}m
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a3a9b8]">
+                        {(p.avgMapControlPct ?? 0).toFixed(1)}%
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-emerald-300">
+                        {p.trades}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums text-rose-300">
+                        {p.untradedIsolatedDeaths}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1494,64 +1885,145 @@ export const StatsPage: React.FC = () => {
           ) : (
             <>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-3">
-              <div className="text-[11px] font-mono uppercase text-slate-400">Replays Analyzed</div>
-              <div className="text-xl font-bold font-mono text-slate-100 mt-1">
+            <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-3">
+              <div className="text-[11px] text-[#a3a9b8]">Replays analyzed</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#eef0f5] mt-1">
                 {utilityMeta?.replaysAnalyzed ?? 0}
               </div>
             </div>
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-3">
-              <div className="text-[11px] font-mono uppercase text-slate-400">Total Throws</div>
-              <div className="text-xl font-bold font-mono text-teal-300 mt-1">
+            <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-3">
+              <div className="text-[11px] text-[#a3a9b8]">Total throws</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-teal-300 mt-1">
                 {utilityMeta?.totalProjectiles ?? 0}
               </div>
             </div>
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-3">
-              <div className="text-[11px] font-mono uppercase text-slate-400">Pressure %</div>
-              <div className="text-xl font-bold font-mono text-emerald-300 mt-1">
-                {utilityMeta?.pressurePct ?? 0}%
+            <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-3">
+              <div className="text-[11px] text-[#a3a9b8]">Pressure %</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-emerald-300 mt-1">
+                {(utilityMeta?.pressurePct ?? 0).toFixed(1)}%
               </div>
             </div>
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-3">
-              <div className="text-[11px] font-mono uppercase text-slate-400">Trophy Denials</div>
-              <div className="text-xl font-bold font-mono text-amber-300 mt-1">
+            <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-3">
+              <div className="text-[11px] text-[#a3a9b8]">Trophy denials</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-amber-300 mt-1">
                 {utilityMeta?.trophyInterceptsTotal ?? 0}
               </div>
             </div>
-            <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-3">
-              <div className="text-[11px] font-mono uppercase text-slate-400">Wasted Utility</div>
-              <div className="text-xl font-bold font-mono text-rose-300 mt-1">
+            <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-3">
+              <div className="text-[11px] text-[#a3a9b8]">Wasted utility</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-rose-300 mt-1">
                 {utilityMeta?.wastedTotal ?? 0}
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-6 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2 text-xs">
-              <div className="font-semibold text-slate-100">Primary Weapon Meta</div>
+            <div className="lg:col-span-5 rounded-lg border border-white/[0.08] bg-[#13171f] p-4 space-y-2 text-xs">
+              <div className="font-semibold text-[#eef0f5]">Primary Weapon Meta</div>
               <div className="space-y-1.5">
                 {(utilityMeta?.loadoutMeta.primaryWeapons ?? []).slice(0, 10).map((w) => (
-                  <div key={w.itemId} className="flex justify-between font-mono border-b border-white/[0.08]/60 pb-1">
-                    <span className="text-slate-200">{w.name}</span>
-                    <span className="text-slate-400">
-                      {w.kills} kills · {w.picks} picks ({w.sharePct}%)
+                  <div key={w.itemId} className="flex justify-between font-mono tabular-nums border-b border-white/[0.06] pb-1">
+                    <span className="text-[#eef0f5]">{w.name}</span>
+                    <span className="text-[#a3a9b8]">
+                      {w.kills} kills · {w.picks} picks ({w.sharePct.toFixed(1)}%)
                     </span>
                   </div>
                 ))}
               </div>
             </div>
 
-            <div className="lg:col-span-6 rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2 text-xs">
-              <div className="font-semibold text-slate-100">Top Utility Specialists</div>
-              <div className="space-y-1.5">
-                {(utilityMeta?.topThrowers ?? []).slice(0, 10).map((p) => (
-                  <div key={p.playerId} className="flex justify-between font-mono border-b border-white/[0.08]/60 pb-1">
-                    <span className="text-slate-200">{p.ign}</span>
-                    <span className="text-slate-400">
-                      {p.direct} Direct · {p.pressure} Press · {p.pressurePct}% eff · {p.trophyIntercepts} Trophy
-                    </span>
-                  </div>
-                ))}
+            <div className="lg:col-span-7 rounded-lg border border-white/[0.08] bg-[#13171f] overflow-hidden text-xs">
+              <div className="border-b border-white/[0.08] bg-[#171c25] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-[#eef0f5]">
+                  Utility Specialists ({visibleThrowers.length})
+                </div>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#7a8296] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={utilSearch}
+                    onChange={(e) => setUtilSearch(e.target.value)}
+                    placeholder="Search player..."
+                    aria-label="Search utility specialists"
+                    className="w-40 pl-7 pr-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-teal-400/60"
+                  />
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-white/[0.08] bg-[#0e1116]">
+                    <tr>
+                      <SortableHeader
+                        label="Player"
+                        sortKey="ign"
+                        sort={utilSort}
+                        onSort={(k) => setUtilSort((prev) => toggleSort(prev, k, "asc"))}
+                        align="left"
+                        className="px-3"
+                      />
+                      <SortableHeader
+                        label="Throws"
+                        sortKey="throws"
+                        sort={utilSort}
+                        onSort={(k) => setUtilSort((prev) => toggleSort(prev, k, "desc"))}
+                        tip={STAT_HELP.throws}
+                      />
+                      <SortableHeader
+                        label="Direct"
+                        sortKey="direct"
+                        sort={utilSort}
+                        onSort={(k) => setUtilSort((prev) => toggleSort(prev, k, "desc"))}
+                      />
+                      <SortableHeader
+                        label="Pressure"
+                        sortKey="pressure"
+                        sort={utilSort}
+                        onSort={(k) => setUtilSort((prev) => toggleSort(prev, k, "desc"))}
+                      />
+                      <SortableHeader
+                        label="Eff %"
+                        sortKey="pressurePct"
+                        sort={utilSort}
+                        onSort={(k) => setUtilSort((prev) => toggleSort(prev, k, "desc"))}
+                        tip={STAT_HELP.pressure}
+                      />
+                      <SortableHeader
+                        label="Wasted"
+                        sortKey="wasted"
+                        sort={utilSort}
+                        onSort={(k) => setUtilSort((prev) => toggleSort(prev, k, "asc"))}
+                        tip={STAT_HELP.wasted}
+                      />
+                      <SortableHeader
+                        label="Trophies"
+                        sortKey="trophy"
+                        sort={utilSort}
+                        onSort={(k) => setUtilSort((prev) => toggleSort(prev, k, "desc"))}
+                      />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06]">
+                    {visibleThrowers.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-3 py-5 text-center text-[#7a8296]">
+                          No utility specialists match.
+                        </td>
+                      </tr>
+                    ) : (
+                      visibleThrowers.map((p) => (
+                        <tr key={p.playerId} className="hover:bg-white/[0.03] transition-colors">
+                          <td className="px-3 py-2 font-medium text-[#eef0f5] whitespace-nowrap">{p.ign}</td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums text-[#a3a9b8]">{p.throws}</td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums text-teal-300">{p.direct}</td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums text-[#eef0f5]">{p.pressure}</td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums text-emerald-300">{p.pressurePct.toFixed(1)}%</td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums text-rose-300">{p.wasted}</td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums text-amber-300">{p.trophyIntercepts}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -1713,13 +2185,13 @@ export const StatsPage: React.FC = () => {
                     <div className="text-sm font-semibold text-slate-100">
                       {activeOpponent.displayName} · {activeOpponent.focusWins}-{activeOpponent.focusLosses} ({activeOpponent.focusWinRatePct}% WR)
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-teal-500/15 text-teal-300 font-mono uppercase text-[10px]">
+                    <span className="px-2 py-0.5 rounded bg-teal-500/15 text-teal-300 font-mono text-[10px]">
                       {activeOpponent.confidence.replace("_", " ")}
                     </span>
                   </div>
                   <div className="space-y-1.5">
-                    <div className="text-[11px] font-mono uppercase text-amber-300">
-                      3-Line Game Plan
+                    <div className="text-[11px] font-medium text-amber-300">
+                      3-line game plan
                     </div>
                     {activeOpponent.threeLineGamePlan.map((line, idx) => (
                       <div key={idx} className="rounded border border-white/[0.08] bg-[#171c25] p-2 text-slate-200">
@@ -1743,16 +2215,69 @@ export const StatsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-white/[0.08] bg-[#12161d] p-4 space-y-2 text-xs">
-                <div className="font-semibold text-slate-100">Standout Enemy Players &amp; Loadouts</div>
+              <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-4 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-[#eef0f5]">
+                    Standout Enemy Players &amp; Loadouts ({visibleStandouts.length})
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-[#7a8296] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={scoutSearch}
+                        onChange={(e) => setScoutSearch(e.target.value)}
+                        placeholder="Search player or weapon..."
+                        aria-label="Search standout enemy players"
+                        className="w-44 pl-7 pr-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-teal-400/60"
+                      />
+                    </div>
+                    <select
+                      aria-label="Sort standout enemy players"
+                      value={scoutSort.key}
+                      onChange={(e) =>
+                        setScoutSort((prev) => ({
+                          key: e.target.value as ScoutSortKey,
+                          dir: prev.dir,
+                        }))
+                      }
+                      className="rounded border border-white/10 bg-[#0b0d11] px-2 py-1 text-xs text-[#eef0f5]"
+                    >
+                      <option value="avgRating">Sort: Rating</option>
+                      <option value="matches">Sort: Matches</option>
+                      <option value="kd">Sort: K/D</option>
+                      <option value="kills">Sort: Kills</option>
+                      <option value="deaths">Sort: Deaths</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setScoutSort((prev) => ({
+                          ...prev,
+                          dir: prev.dir === "desc" ? "asc" : "desc",
+                        }))
+                      }
+                      aria-label={scoutSort.dir === "desc" ? "Sort ascending" : "Sort descending"}
+                      title={scoutSort.dir === "desc" ? "Highest first (click for lowest)" : "Lowest first (click for highest)"}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/10 bg-[#0b0d11] text-[#a3a9b8] hover:text-[#eef0f5]"
+                    >
+                      {scoutSort.dir === "desc" ? (
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      ) : (
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      )}
+                      <span className="text-[11px]">{scoutSort.dir === "desc" ? "Desc" : "Asc"}</span>
+                    </button>
+                  </div>
+                </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                  {activeOpponent.standoutPlayers.map((sp) => (
+                  {visibleStandouts.map((sp) => (
                     <div key={sp.playerId} className="rounded border border-white/[0.08] bg-[#171c25] p-2.5 font-mono">
                       <div className="flex items-center justify-between gap-2">
                         <div className="font-sans font-semibold text-amber-300 truncate">{sp.ign}</div>
                         <div className="flex items-center gap-1 shrink-0 text-[9px]">
                           {sp.accountBind && sp.accountBind !== "none" && (
-                            <span className="px-1 rounded bg-white/10 uppercase text-slate-300">
+                            <span className="px-1 rounded bg-white/10 text-[#a3a9b8]">
                               {sp.accountBind === "facebook" ? "FB" : sp.accountBind}
                             </span>
                           )}
@@ -1761,18 +2286,18 @@ export const StatsPage: React.FC = () => {
                           )}
                         </div>
                       </div>
-                      <div className="text-[11px] text-slate-300">
-                        Avg Rating: {sp.avgRating.toFixed(2)} · K/D: {sp.kd.toFixed(2)} ({sp.kills}/{sp.deaths})
+                      <div className="text-[11px] text-[#eef0f5] tabular-nums">
+                        Rating {sp.avgRating.toFixed(2)} · K/D {sp.kd.toFixed(2)} ({sp.kills}/{sp.deaths}) · {sp.matches}m
                       </div>
                       {(sp.deviceModel || sp.minPingMs !== undefined || sp.clan) && (
-                        <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                        <div className="text-[10px] text-[#7a8296] mt-0.5 truncate">
                           {[sp.clan ? `[${sp.clan}]` : null, sp.deviceModel, sp.osVersion, sp.minPingMs !== undefined ? `${sp.minPingMs}ms` : null]
                             .filter(Boolean)
                             .join(" · ")}
                         </div>
                       )}
                       {sp.primaryWeapons.length > 0 && (
-                        <div className="text-[10px] text-slate-400 mt-1">
+                        <div className="text-[10px] text-[#a3a9b8] mt-1">
                           Weapons: {sp.primaryWeapons.join(", ")}
                         </div>
                       )}
@@ -1796,6 +2321,23 @@ export const StatsPage: React.FC = () => {
           void loadOverview();
         }}
       />
+
+      {aliasTarget && (
+        <PlayerAliasModal
+          open={Boolean(aliasTarget)}
+          playerUid={aliasTarget.playerUid}
+          currentIgn={aliasTarget.currentIgn}
+          latestIgn={aliasTarget.latestIgn}
+          allIgns={aliasTarget.allIgns}
+          aliasOverride={aliasTarget.aliasOverride}
+          onClose={() => setAliasTarget(null)}
+          onSaved={() => {
+            invalidateClientCache("all");
+            void loadMetadata();
+            void loadOverview();
+          }}
+        />
+      )}
     </div>
   );
 };

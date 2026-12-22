@@ -5,13 +5,13 @@ import { useAuth } from "../context/AuthContext";
 export const PrismLogoMark: React.FC<{ className?: string }> = ({ className = "w-5 h-5" }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
     <path
-      d="M12 2.5L21 18.5H3L12 2.5Z"
+      d="M12 2.75L20.75 18.25H3.25L12 2.75Z"
       stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinejoin="round"
+      strokeWidth="1.6"
+      strokeLinejoin="miter"
     />
-    <path d="M12 2.5L12 13L21 18.5" stroke="currentColor" strokeWidth="1.4" strokeOpacity="0.65" />
-    <path d="M12 13L3 18.5" stroke="currentColor" strokeWidth="1.4" strokeOpacity="0.65" />
+    <path d="M12 2.75V12.5M12 12.5L20.75 18.25M12 12.5L3.25 18.25" stroke="currentColor" strokeWidth="1.15" strokeOpacity="0.5" />
+    <circle cx="12" cy="12.5" r="1.5" fill="#eef0f5" />
   </svg>
 );
 
@@ -136,7 +136,7 @@ export const AuthGatePage: React.FC = () => {
             <button
               type="submit"
               disabled={busy !== null}
-              className="w-full h-9 rounded-md bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+              className="w-full h-9 rounded-md bg-[#eef0f5] hover:bg-white text-[#0b0d11] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
             >
               {busy === "password" ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -368,7 +368,7 @@ export const AuthGatePage: React.FC = () => {
           <button
             type="submit"
             disabled={busy !== null}
-            className="w-full h-9 rounded-md bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+            className="w-full h-9 rounded-md bg-[#eef0f5] hover:bg-white text-[#0b0d11] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
           >
             {busy === "email" || busy === "forgot" ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />

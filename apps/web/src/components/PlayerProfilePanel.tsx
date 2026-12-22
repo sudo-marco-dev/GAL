@@ -34,6 +34,9 @@ import {
   type CatalogMapEntry,
   type TeamRosterRecord,
 } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
+import { PlayerAliasModal } from "./PlayerAliasModal";
+import { fetchKnownPlayers, type KnownPlayerRecord } from "../lib/api";
 import { formatClockMs } from "../lib/telemetry";
 import { downloadPlayerStatsXlsx } from "../lib/xlsxExport";
 
@@ -55,7 +58,15 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
   rosters,
   defaultRoomType = "custom",
 }) => {
-  const [playerId, setPlayerId] = useState<string>("");
+  const { authEnabled, profile: authProfile, activeTeam } = useAuth();
+  const canEditAnyAlias =
+    !authEnabled ||
+    Boolean(authProfile?.isPlatformAdmin) ||
+    activeTeam?.role === "captain" ||
+    activeTeam?.role === "coach";
+  const [playerId, setPlayerId] = useState<string>(() => authProfile?.codmPlayerUid ?? "");
+  const [knownPlayers, setKnownPlayers] = useState<KnownPlayerRecord[]>([]);
+  const [aliasModalOpen, setAliasModalOpen] = useState(false);
   const [roomType, setRoomType] = useState<"custom" | "ranked" | "all">(defaultRoomType);
   const [teamTag, setTeamTag] = useState<string>("");
   const [mapId, setMapId] = useState<string>("");
@@ -73,6 +84,21 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
   const [savedObjMetrics, setSavedObjMetrics] = useState<Record<string, boolean>>({});
   const [spotFilter, setSpotFilter] = useState<"both" | "kills" | "deaths">("both");
   const [showSpotVectors, setShowSpotVectors] = useState(true);
+
+  useEffect(() => {
+    void fetchKnownPlayers()
+      .then((res) => setKnownPlayers(res.players ?? []))
+      .catch(() => {});
+  }, []);
+
+  const focusKnownPlayer = useMemo(
+    () => knownPlayers.find((p) => p.id === (profile?.focusPlayerId ?? playerId)) ?? null,
+    [knownPlayers, profile?.focusPlayerId, playerId],
+  );
+  const canEditFocusedAlias =
+    Boolean(profile?.focusPlayerId) &&
+    (canEditAnyAlias ||
+      Boolean(authProfile?.codmPlayerUid && authProfile.codmPlayerUid === profile?.focusPlayerId));
 
   const spotCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [spotBgImg, setSpotBgImg] = useState<HTMLImageElement | null>(null);
@@ -337,6 +363,23 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
             <h1 className="text-base font-semibold text-slate-100 flex items-center gap-2">
               <Award className="w-4 h-4 text-teal-400" />
               My Stats · {profile?.focusIgn ?? "Player Profile"}
+              {profile?.focusPlayerId && (
+                <span
+                  className="text-[11px] font-mono font-normal text-[#7a8296] px-1.5 py-0.5 rounded bg-[#0b0d11] border border-white/[0.08]"
+                  title={`Permanent CODM UID: ${profile.focusPlayerId}`}
+                >
+                  UID …{profile.focusPlayerId.slice(-6)}
+                </span>
+              )}
+              {canEditFocusedAlias && profile?.focusPlayerId && (
+                <button
+                  type="button"
+                  onClick={() => setAliasModalOpen(true)}
+                  className="text-[11px] font-normal px-2 py-0.5 rounded border border-white/10 bg-[#1c212b] text-[#a3a9b8] hover:text-[#eef0f5] transition-colors"
+                >
+                  Edit IGN
+                </button>
+              )}
             </h1>
             <p className="text-xs text-slate-400">
               Multi-match personal profile, lobby percentile gaps, Hardpoint &amp; S&amp;D funnels, and stat progression
@@ -516,6 +559,71 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
         </div>
       ) : (
         <>
+          {/* Strengths vs Habits to Fix executive summary */}
+          <div className="rounded-lg border border-white/[0.08] bg-[#13171f] p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-semibold text-[#eef0f5]">Strengths to keep</h2>
+                <span className="text-[11px] font-mono text-teal-400">vs team avg</span>
+              </div>
+              {profile.standouts.strengths.length === 0 ? (
+                <div className="rounded-md border border-white/[0.06] bg-[#0b0d11] px-3 py-2.5 text-xs text-[#7a8296]">
+                  Play at least {profile.standouts.minMaps} shared maps to surface standout strengths.
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {profile.standouts.strengths.slice(0, 3).map((s) => (
+                    <div
+                      key={s.id}
+                      className="rounded-md border border-teal-500/20 bg-[#0b0d11] px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium text-[#eef0f5] truncate">{s.label}</div>
+                        <div className="text-[11px] text-[#7a8296]">
+                          Rank #{s.rank}/{s.totalPeers} · team {s.teamMeanFormatted}
+                        </div>
+                      </div>
+                      <span className="font-mono tabular-nums font-semibold text-teal-300 shrink-0">
+                        {s.formatted}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-semibold text-[#eef0f5]">Habits to fix</h2>
+                <span className="text-[11px] font-mono text-amber-300">top priorities</span>
+              </div>
+              {profile.standouts.toWorkOn.length === 0 ? (
+                <div className="rounded-md border border-white/[0.06] bg-[#0b0d11] px-3 py-2.5 text-xs text-[#7a8296]">
+                  No major trailing outliers against your teammates right now.
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {profile.standouts.toWorkOn.slice(0, 3).map((w) => (
+                    <div
+                      key={w.id}
+                      className="rounded-md border border-amber-500/20 bg-[#0b0d11] px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium text-[#eef0f5] truncate">{w.label}</div>
+                        <div className="text-[11px] text-[#7a8296]">
+                          Rank #{w.rank}/{w.totalPeers} · team {w.teamMeanFormatted}
+                        </div>
+                      </div>
+                      <span className="font-mono tabular-nums font-semibold text-amber-300 shrink-0">
+                        {w.formatted}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* 6 KPI Tiles */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
             {[
@@ -1311,6 +1419,21 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
             </div>
           )}
         </>
+      )}
+      {profile?.focusPlayerId && (
+        <PlayerAliasModal
+          open={aliasModalOpen}
+          playerUid={profile.focusPlayerId}
+          currentIgn={profile.focusIgn}
+          latestIgn={focusKnownPlayer?.latestIgn}
+          allIgns={focusKnownPlayer?.allIgns ?? [profile.focusIgn]}
+          aliasOverride={focusKnownPlayer?.aliasOverride}
+          onClose={() => setAliasModalOpen(false)}
+          onSaved={() => {
+            void fetchKnownPlayers().then((res) => setKnownPlayers(res.players ?? []));
+            void loadStats();
+          }}
+        />
       )}
     </div>
   );

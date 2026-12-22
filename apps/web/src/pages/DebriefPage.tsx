@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
+  Check,
   Crosshair,
   Flame,
   Image as ImageIcon,
@@ -51,6 +53,7 @@ import {
   triggerDebriefPdfPrint,
   type PdfReportPreset,
 } from "../components/DebriefPrintReport";
+import { formatDebriefDiscordBrief } from "../lib/discordBrief";
 import { formatModeLabel } from "../lib/telemetry";
 
 export interface DebriefPageProps {
@@ -185,6 +188,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [copiedBrief, setCopiedBrief] = useState(false);
   const [savedObjKeys, setSavedObjKeys] = useState<Record<string, boolean>>({});
 
   // Review form state
@@ -396,6 +400,23 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-xs no-print">
             {refreshing && !loading && <UpdatingBadge />}
+            <button
+              type="button"
+              disabled={!data || !debrief || debrief.mapsCount === 0}
+              onClick={() => {
+                if (!data || !debrief) return;
+                const text = formatDebriefDiscordBrief(data, { rosterName: debrief.focusTeamLabel });
+                void navigator.clipboard?.writeText(text).then(() => {
+                  setCopiedBrief(true);
+                  window.setTimeout(() => setCopiedBrief(false), 2000);
+                });
+              }}
+              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/[0.12] bg-[#13171f] text-[#eef0f5] hover:bg-[#1c212b] disabled:opacity-40 transition-colors"
+              title="Copy formatted scrim debrief summary for Discord or group chat"
+            >
+              {copiedBrief ? <Check className="w-3.5 h-3.5 text-teal-400" /> : <Copy className="w-3.5 h-3.5 text-[#a3a9b8]" />}
+              {copiedBrief ? "Copied" : "Copy Discord brief"}
+            </button>
             <button
               type="button"
               disabled={!debrief || debrief.mapsCount === 0 || exportingPdf !== null}
