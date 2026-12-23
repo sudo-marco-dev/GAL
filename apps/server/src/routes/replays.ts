@@ -42,6 +42,14 @@ const listQuerySchema = z.object({
     .enum(["true", "false", "1", "0"])
     .optional()
     .transform((v) => (v === undefined ? true : v === "true" || v === "1")),
+  includeFlagged: z
+    .enum(["true", "false", "1", "0"])
+    .optional()
+    .transform((v) => v === "true" || v === "1"),
+  onlyFlagged: z
+    .enum(["true", "false", "1", "0"])
+    .optional()
+    .transform((v) => v === "true" || v === "1"),
 });
 
 const patchReplaySchema = z.object({
@@ -49,6 +57,7 @@ const patchReplaySchema = z.object({
   teamTag: z.string().trim().max(80).nullable().optional(),
   mapName: z.string().min(1).max(200).optional(),
   notes: z.string().max(4000).nullable().optional(),
+  flagOverride: z.enum(["keep", "flagged"]).nullable().optional(),
 });
 
 const mergePovJsonSchema = z.object({
@@ -219,8 +228,10 @@ export const replaysRoutes: FastifyPluginAsync<ReplaysRouteDeps> = async (fastif
       roomType: query.roomType,
       mapId: query.mapId,
       includeTraining: query.includeTraining,
+      includeFlagged: query.includeFlagged,
+      onlyFlagged: query.onlyFlagged,
     });
-    return { replays };
+    return { replays, flaggedCount: db.countFlaggedReplays() };
   });
 
   fastify.get("/api/replays/export", async (): Promise<ExportBundleV1> => {
@@ -548,6 +559,21 @@ export const replaysRoutes: FastifyPluginAsync<ReplaysRouteDeps> = async (fastif
   fastify.post("/api/replays/purge-non-custom", async () => {
     const result = db.purgeNonCustomReplays();
     return { ok: true, ...result };
+  });
+
+  fastify.post("/api/replays/bulk-delete", async (request) => {
+    const body = z
+      .object({
+        ids: z.array(z.string().min(1)).min(1).max(100),
+      })
+      .parse(request.body ?? {});
+    const deletedIds: string[] = [];
+    for (const id of Array.from(new Set(body.ids))) {
+      if (db.deleteReplay(id)) {
+        deletedIds.push(id);
+      }
+    }
+    return { deletedCount: deletedIds.length, deletedIds };
   });
 
   fastify.delete<{ Params: { id: string } }>("/api/replays/:id", async (request, reply) => {

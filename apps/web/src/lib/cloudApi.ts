@@ -15,11 +15,27 @@ export interface HealthResponse {
 
 export interface CloudUploadFileResult {
   filename: string;
-  status: "imported" | "merged" | "duplicate" | "error";
+  status: "imported" | "merged" | "duplicate" | "rejected" | "error";
   matchId?: string;
   crepVersion?: number;
   povCount?: number;
+  qualityFlags?: string[];
+  reasons?: string[];
   error?: string;
+}
+
+class CloudHttpError extends Error {
+  public readonly status: number;
+  public readonly code?: string;
+  public readonly reasons?: string[];
+
+  constructor(message: string, status: number, code?: string, reasons?: string[]) {
+    super(message);
+    this.name = "CloudHttpError";
+    this.status = status;
+    this.code = code;
+    this.reasons = reasons;
+  }
 }
 
 export interface CloudPlayerStatRow {
@@ -119,7 +135,15 @@ async function cloudJson<T>(url: string, init?: RequestInit): Promise<T> {
       typeof parsed === "object" && parsed !== null && "error" in parsed
         ? String((parsed as { error: unknown }).error)
         : `HTTP ${res.status}`;
-    throw new Error(msg);
+    const errCode =
+      parsed && typeof parsed === "object" && "code" in parsed && typeof (parsed as { code: unknown }).code === "string"
+        ? (parsed as { code: string }).code
+        : undefined;
+    const errReasons =
+      parsed && typeof parsed === "object" && "reasons" in parsed && Array.isArray((parsed as { reasons: unknown }).reasons)
+        ? (parsed as { reasons: unknown[] }).reasons.filter((x): x is string => typeof x === "string")
+        : undefined;
+    throw new CloudHttpError(msg, res.status, errCode, errReasons);
   }
   return parsed as T;
 }
@@ -148,6 +172,11 @@ export async function uploadCloudReplaysDirect(
   }
   if (files.length === 0) return [];
 
+  const batchId =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : undefined;
+
   const teamHeaders: Record<string, string> = opts?.targetTeamId
     ? { "X-Team-Id": opts.targetTeamId }
     : {};
@@ -162,6 +191,7 @@ export async function uploadCloudReplaysDirect(
   );
 
   const { uploads } = await cloudJson<{
+    batchId?: string;
     uploads: Array<{
       filename: string;
       sha256: string;
@@ -175,6 +205,7 @@ export async function uploadCloudReplaysDirect(
     method: "POST",
     headers: { "Content-Type": "application/json", ...teamHeaders },
     body: JSON.stringify({
+      ...(batchId ? { batchId } : {}),
       files: fileMeta.map((f) => ({
         filename: f.filename,
         sha256: f.sha256,
@@ -218,10 +249,12 @@ export async function uploadCloudReplaysDirect(
         matchId: string;
         crepVersion: number;
         povCount: number;
+        qualityFlags?: string[];
       }>("/api/cloud/replays/ingest-uploaded", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...teamHeaders },
         body: JSON.stringify({
+          ...(batchId ? { batchId } : {}),
           storagePath: slot.storagePath,
           filename: slot.filename,
           sha256: slot.sha256,
@@ -238,13 +271,26 @@ export async function uploadCloudReplaysDirect(
         matchId: ingested.matchId,
         crepVersion: ingested.crepVersion,
         povCount: ingested.povCount,
+        qualityFlags: ingested.qualityFlags,
       });
     } catch (err) {
-      results.push({
-        filename: slot.filename,
-        status: "error",
-        error: err instanceof Error ? err.message : String(err),
-      });
+      if (
+        err instanceof CloudHttpError &&
+        (err.code === "REPLAY_QUALITY_REJECTED" || err.code === "NON_CUSTOM_ROOM_REJECTED")
+      ) {
+        results.push({
+          filename: slot.filename,
+          status: "rejected",
+          reasons: err.reasons,
+          error: err.message,
+        });
+      } else {
+        results.push({
+          filename: slot.filename,
+          status: "error",
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     } finally {
       done += 1;
     }
@@ -255,6 +301,7 @@ export async function uploadCloudReplaysDirect(
 }
 
 export async function fetchCloudReplays(): Promise<{
+  flaggedCount?: number;
   replays: Array<ReplaySummary & { crepVersion?: number; povCount?: number }>;
 }> {
   return cloudJson("/api/cloud/replays");
@@ -271,7 +318,15 @@ export async function fetchCloudReplayInstant(
   summary: ReplaySummary;
   analytics: unknown;
   forensics?: unknown;
-  povs: Array<{ id: string; sha256: string; filename: string; pov_player_uid: string | null }>;
+  povs: Array<{
+    id: string;
+    sha256: string;
+    filename: string;
+    pov_player_uid: string | null;
+    uploadedByUserId?: string | null;
+    uploadedByName?: string | null;
+    created_at?: string;
+  }>;
 }> {
   const meta = await cloudJson<{
     matchId: string;
@@ -282,7 +337,15 @@ export async function fetchCloudReplayInstant(
     summary: ReplaySummary;
     analytics: unknown;
     forensics?: unknown;
-    povs: Array<{ id: string; sha256: string; filename: string; pov_player_uid: string | null }>;
+    povs: Array<{
+      id: string;
+      sha256: string;
+      filename: string;
+      pov_player_uid: string | null;
+      uploadedByUserId?: string | null;
+      uploadedByName?: string | null;
+      created_at?: string;
+    }>;
   }>(`/api/cloud/replays/${encodeURIComponent(matchId)}`, signal ? { signal } : undefined);
 
   const { replay, cacheHit } = await fetchAndDecodeCrep({
@@ -415,6 +478,31 @@ export async function fetchTeamAuditLogs(
   if (params?.offset) sp.set("offset", String(params.offset));
   const qs = sp.toString();
   return cloudJson(`/api/teams/${encodeURIComponent(teamId)}/audit-logs${qs ? `?${qs}` : ""}`);
+}
+
+export interface ImportHistoryActor {
+  userId: string;
+  name: string;
+  role: string;
+}
+
+export async function fetchReplayImportHistory(params?: {
+  action?: string;
+  actorUserId?: string;
+  batchId?: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<{ logs: TeamAuditLogEntry[]; total: number; actors: ImportHistoryActor[] }> {
+  const sp = new URLSearchParams();
+  if (params?.action) sp.set("action", params.action);
+  if (params?.actorUserId) sp.set("actorUserId", params.actorUserId);
+  if (params?.batchId) sp.set("batchId", params.batchId);
+  if (params?.search) sp.set("search", params.search);
+  if (params?.limit) sp.set("limit", String(params.limit));
+  if (params?.offset) sp.set("offset", String(params.offset));
+  const qs = sp.toString();
+  return cloudJson(`/api/replays/import-history${qs ? `?${qs}` : ""}`);
 }
 
 export async function updateTeamMemberRole(

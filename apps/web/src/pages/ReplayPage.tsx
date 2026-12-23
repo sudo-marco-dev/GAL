@@ -287,15 +287,23 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
             scrimId: cloud.summary.scrimId,
             teamTag: cloud.summary.teamTag ?? null,
             notes: cloud.summary.notes,
+            qualityFlags: cloud.summary.qualityFlags ?? [],
+            flagOverride: cloud.summary.flagOverride ?? null,
+            isFlagged: Boolean(cloud.summary.isFlagged),
+            uploadedByUserId: cloud.summary.uploadedByUserId ?? null,
+            uploadedByName: cloud.summary.uploadedByName ?? null,
             createdAt: cloud.summary.createdAt,
           },
           povs: cloud.povs.map((p) => ({
             id: p.id,
             replayId: cloud.summary.id,
             sha256: p.sha256,
+            filename: p.filename,
             povPlayerId: p.pov_player_uid,
             rawPath: "",
-            createdAt: cloud.summary.createdAt,
+            uploadedByUserId: p.uploadedByUserId ?? null,
+            uploadedByName: p.uploadedByName ?? null,
+            createdAt: p.created_at ? Date.parse(String(p.created_at)) || cloud.summary.createdAt : cloud.summary.createdAt,
           })),
         };
         setDetail(det);
@@ -997,15 +1005,69 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   CUSTOM ROOM
                 </span>
               ) : null}
+              {(summary.qualityFlags ?? []).map((f) => (
+                <span
+                  key={f}
+                  className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 font-mono text-[10px] uppercase text-amber-200"
+                >
+                  {f.replace(/_/g, " ")}
+                </span>
+              ))}
+              {summary.flagOverride === "keep" && (
+                <span className="px-1.5 py-0.5 rounded bg-prism/15 border border-prism/35 font-mono text-[10px] uppercase text-prism-hi">
+                  KEPT
+                </span>
+              )}
+              {summary.isFlagged &&
+                (!authEnabled ||
+                  Boolean(profile?.isPlatformAdmin) ||
+                  activeTeam?.role === "captain" ||
+                  activeTeam?.role === "coach") && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await patchReplay(replayId, { flagOverride: "keep" });
+                      invalidateClientCache("all");
+                      setDetail((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              summary: { ...prev.summary, flagOverride: "keep", isFlagged: false },
+                              metaRow: { ...prev.metaRow, flagOverride: "keep", isFlagged: false },
+                            }
+                          : prev,
+                      );
+                    }}
+                    className="px-2 py-0.5 rounded border border-prism/40 bg-prism/15 hover:bg-prism/25 text-[10px] font-medium text-prism-hi"
+                  >
+                    Keep as Scrim
+                  </button>
+                )}
               <span className="font-mono text-xs tabular-nums text-slate-400">
                 <span className="text-prism font-semibold">{replay.meta.finalScore[usTeam]}</span>–
                 <span className="text-rose-400 font-semibold">{replay.meta.finalScore[oppTeam]}</span>
               </span>
-              {povs.length > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-prism/15 text-[10px] font-mono text-prism-soft">
-                  {povs.length + 1} POVs
-                </span>
-              )}
+              {(() => {
+                const povDisplayCount =
+                  authEnabled && activeTeam ? povs.length : povs.length > 0 ? povs.length + 1 : 0;
+                if (povDisplayCount < 2 && !(povs.length > 0 && povs.some((p) => p.uploadedByName))) {
+                  return null;
+                }
+                const tooltip = povs
+                  .map(
+                    (p, idx) =>
+                      `POV ${idx + 1}: ${p.filename ?? p.sha256.slice(0, 8)}${p.uploadedByName ? ` (by ${p.uploadedByName})` : ""}`,
+                  )
+                  .join("\n");
+                return (
+                  <span
+                    className="px-1.5 py-0.5 rounded bg-prism/15 text-[10px] font-mono text-prism-soft cursor-help"
+                    title={tooltip || undefined}
+                  >
+                    {povDisplayCount} POV{povDisplayCount === 1 ? "" : "s"}
+                  </span>
+                );
+              })()}
             </div>
             <div className="text-[11px] text-slate-400" title={summary.filename}>
               {replay.meta.recordedAt
@@ -1017,6 +1079,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   })
                 : "Scrim Replay"}{" "}
               · {replay.players.filter((p) => !p.isSpectator).length} players
+              {summary.uploadedByName ? ` · Imported by ${summary.uploadedByName}` : ""}
             </div>
           </div>
           {onSelectReplay && switcherReplays.length > 0 && (
@@ -1836,6 +1899,35 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                       </div>
                     ))}
                   </div>
+                  {(povs.length > 0 || summary.uploadedByName) && (
+                    <div className="pt-3 border-t border-white/10 space-y-1.5">
+                      <div className="text-[11px] font-semibold text-slate-300">
+                        Import &amp; POV Sources
+                      </div>
+                      {summary.uploadedByName && (
+                        <div className="text-[11px] text-slate-400">
+                          Match imported by <span className="text-slate-200">{summary.uploadedByName}</span>
+                        </div>
+                      )}
+                      {povs.length > 0 && (
+                        <div className="space-y-1">
+                          {povs.map((p, idx) => (
+                            <div
+                              key={p.id}
+                              className="rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <span className="font-mono text-slate-300 truncate max-w-[180px]" title={p.filename ?? p.sha256}>
+                                POV {idx + 1}: {p.filename ?? p.sha256.slice(0, 10)}
+                              </span>
+                              {p.uploadedByName && (
+                                <span className="text-[10px] text-[#a0a6b2]">by {p.uploadedByName}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 

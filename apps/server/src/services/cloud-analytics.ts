@@ -16,7 +16,15 @@ import {
   type UtilityLoadoutMeta,
 } from "@codm/analytics";
 import { getTacticalMapById } from "@codm/maps";
-import { lookupWeapon, type GameMode, type MatchReplayV1, type TeamId } from "@codm/replay-parser";
+import {
+  isReplayEffectivelyFlagged,
+  lookupWeapon,
+  type GameMode,
+  type MatchReplayV1,
+  type ReplayFlagOverride,
+  type ReplayQualityFlag,
+  type TeamId,
+} from "@codm/replay-parser";
 import type { CachedReplayAnalyticsV1, ReplaySummary } from "../types.js";
 
 export interface CloudMatchRow {
@@ -43,6 +51,10 @@ export interface CloudMatchRow {
   match_session_id?: string | null;
   primary_sha256?: string | null;
   duration_ms?: number;
+  quality_flags?: string[] | null;
+  flag_override?: ReplayFlagOverride | null;
+  is_flagged_effective?: boolean | null;
+  uploaded_by?: string | null;
   summary_json: ReplaySummary;
   analytics_json?: CachedReplayAnalyticsV1 | null;
 }
@@ -79,6 +91,8 @@ export interface CloudFilterOptions {
   fromMs?: number;
   toMs?: number;
   includeTraining?: boolean;
+  includeFlagged?: boolean;
+  onlyFlagged?: boolean;
   requireHuman?: boolean;
 }
 
@@ -190,6 +204,12 @@ export function normalizeCloudSummary(row: CloudMatchRow): ReplaySummary {
   const recordedAt = Number(row.recorded_at || s.recordedAt || 0);
   const createdAt = s.createdAt || (row.created_at ? Date.parse(row.created_at) : 0) || recordedAt || Date.now();
   const roomType = (row.room_type as "custom" | "ranked" | "training" | null) ?? s.roomType ?? (row.mode === "training" ? "training" : "custom");
+  const qualityFlags = (row.quality_flags ?? s.qualityFlags ?? []) as ReplayQualityFlag[];
+  const flagOverride = (row.flag_override !== undefined ? row.flag_override : (s.flagOverride ?? null)) as ReplayFlagOverride | null;
+  const isFlagged =
+    row.is_flagged_effective !== undefined && row.is_flagged_effective !== null
+      ? Boolean(row.is_flagged_effective)
+      : isReplayEffectivelyFlagged(qualityFlags, flagOverride);
   return {
     ...s,
     id: row.id,
@@ -207,6 +227,10 @@ export function normalizeCloudSummary(row: CloudMatchRow): ReplaySummary {
     notes: row.notes !== undefined ? row.notes : (s.notes ?? null),
     players: s.players ?? [],
     povPlayerIds: s.povPlayerIds ?? [],
+    qualityFlags,
+    flagOverride,
+    isFlagged,
+    uploadedByUserId: row.uploaded_by !== undefined ? row.uploaded_by : (s.uploadedByUserId ?? null),
     crepVersion: row.crep_version ?? s.crepVersion,
     povCount: row.pov_count ?? s.povCount,
   } as ReplaySummary & { crepVersion?: number; povCount?: number };
@@ -433,6 +457,9 @@ export function filterCloudMatchRows(
     if (!filter.includeTraining && !filter.mode && s.mode === "training" && filter.roomType !== "training") {
       return false;
     }
+    const isFlagged = Boolean(s.isFlagged);
+    if (filter.onlyFlagged && !isFlagged) return false;
+    if (!filter.onlyFlagged && !filter.includeFlagged && isFlagged) return false;
     if (filter.mapId !== undefined && s.mapId !== filter.mapId) return false;
     if (filter.roomType && filter.roomType !== "all" && rt !== filter.roomType) return false;
     if (filter.scrimId && s.scrimId !== filter.scrimId) return false;

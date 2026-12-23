@@ -19,6 +19,8 @@ import type {
   GameMode,
   MatchReplayV1,
   PlayerMovementSummary,
+  ReplayFlagOverride,
+  ReplayQualityFlag,
   ReplayRegion,
   TeamId,
 } from "@codm/replay-parser";
@@ -100,6 +102,8 @@ export interface ReplaySummary {
   roomType?: "custom" | "ranked" | "training";
   hasRules?: boolean;
   liveStartMs?: number;
+  scoreLimit?: number;
+  timeLimitSec?: number;
   durationMs: number;
   finalScore: [number, number];
   scrimId: string | null;
@@ -111,6 +115,11 @@ export interface ReplaySummary {
   players: ReplayPlayerSummary[];
   roundsCount: number;
   killsCount: number;
+  qualityFlags?: ReplayQualityFlag[];
+  flagOverride?: ReplayFlagOverride | null;
+  isFlagged?: boolean;
+  uploadedByUserId?: string | null;
+  uploadedByName?: string | null;
   createdAt: number;
 }
 
@@ -134,6 +143,11 @@ export interface ReplayRowMeta {
   scrimId: string | null;
   teamTag?: string | null;
   notes: string | null;
+  qualityFlags?: ReplayQualityFlag[];
+  flagOverride?: ReplayFlagOverride | null;
+  isFlagged?: boolean;
+  uploadedByUserId?: string | null;
+  uploadedByName?: string | null;
   createdAt: number;
 }
 
@@ -141,8 +155,11 @@ export interface ReplayPovRecord {
   id: string;
   replayId: string;
   sha256: string;
+  filename?: string;
   povPlayerId: string | null;
   rawPath: string;
+  uploadedByUserId?: string | null;
+  uploadedByName?: string | null;
   createdAt: number;
 }
 

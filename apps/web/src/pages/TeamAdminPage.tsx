@@ -54,8 +54,19 @@ const ACTION_GROUP_LABELS: Record<string, string> = {
 };
 
 function actionTone(action: string): string {
-  if (action.endsWith(".delete") || action.endsWith(".revoke") || action.endsWith(".remove")) {
+  if (
+    action.endsWith(".delete") ||
+    action.endsWith(".revoke") ||
+    action.endsWith(".remove") ||
+    action.endsWith(".rejected")
+  ) {
     return "border-rose-500/30 bg-rose-500/10 text-rose-200";
+  }
+  if (action.endsWith(".duplicate")) {
+    return "border-amber-500/30 bg-amber-500/10 text-amber-200";
+  }
+  if (action.endsWith(".flag_override")) {
+    return "border-prism/30 bg-prism/10 text-prism-soft";
   }
   if (action.endsWith(".import") || action.endsWith(".merge_pov") || action.endsWith(".join")) {
     return "border-prism/30 bg-prism/10 text-prism-hi";
@@ -751,7 +762,7 @@ export const TeamAdminPage: React.FC = () => {
                 Immutable Team Audit Trail ({auditTotal})
               </h2>
               <p className="text-xs text-[#a0a6b2]">
-                Append-only log of imports, POV merges, deletions, edits, IGN changes, invites, and roster changes.
+                Append-only log of imports, POV merges, duplicates, rejected files, flag overrides, deletions, edits, IGN changes, invites, and roster changes.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">

@@ -1,6 +1,7 @@
 export * from "./types.js";
 export * from "./registry.js";
 export * from "./merge-pov.js";
+export * from "./quality.js";
 export * from "./registries/index.js";
 export { sha256Hex } from "./sha256.js";
 export {

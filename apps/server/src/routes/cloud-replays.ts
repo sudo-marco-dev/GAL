@@ -1,8 +1,11 @@
 import crypto from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import type { ReplayRegion } from "@codm/replay-parser";
-import { recordTeamAuditLog } from "../services/audit-log.js";
+import {
+  classifyReplayQuality,
+  type ReplayRegion,
+} from "@codm/replay-parser";
+import { recordTeamAuditLog, resolveProfileNameMap } from "../services/audit-log.js";
 import {
   ingestRawBufferToTeam,
   RAW_UPLOADS_BUCKET,
@@ -19,6 +22,7 @@ import {
 const uuidSchema = z.string().uuid();
 
 const uploadUrlsSchema = z.object({
+  batchId: z.string().uuid().optional(),
   files: z
     .array(
       z.object({
@@ -35,6 +39,7 @@ const ingestUploadedSchema = z.object({
   storagePath: z.string().min(1).max(512),
   filename: z.string().min(1).max(255),
   sha256: z.string().regex(/^[0-9a-f]{64}$/i).optional(),
+  batchId: z.string().uuid().optional(),
   scrimId: z.string().uuid().nullable().optional(),
   teamTag: z.string().trim().max(80).nullable().optional(),
   region: z.enum(["garena", "global"]).optional(),
@@ -97,6 +102,7 @@ export const cloudReplaysRoutes: FastifyPluginAsync = async (fastify) => {
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
 
     const body = uploadUrlsSchema.parse(request.body);
+    const batchId = body.batchId ?? crypto.randomUUID();
     const hashes = body.files.map((f) => f.sha256.toLowerCase());
     const admin = getAdminSupabaseClient();
 
@@ -114,8 +120,25 @@ export const cloudReplaysRoutes: FastifyPluginAsync = async (fastify) => {
     const uploads = await Promise.all(
       body.files.map(async (f) => {
         const lowerHash = f.sha256.toLowerCase();
+        const safeName = sanitizeFilename(f.filename, "replay.bin");
         const existingMatchId = dupMap.get(lowerHash);
         if (existingMatchId) {
+          await recordTeamAuditLog(admin, {
+            teamId: ctx.teamId,
+            user: ctx.user,
+            actorRole: ctx.role,
+            action: "replay.duplicate",
+            entityType: "replay",
+            entityId: existingMatchId,
+            summary: `Skipped duplicate ${safeName} (already imported)`,
+            metadata: {
+              batchId,
+              filename: safeName,
+              sha256: lowerHash,
+              existingMatchId,
+              stage: "precheck",
+            },
+          });
           return {
             filename: f.filename,
             sha256: lowerHash,
@@ -123,7 +146,6 @@ export const cloudReplaysRoutes: FastifyPluginAsync = async (fastify) => {
             matchId: existingMatchId,
           };
         }
-        const safeName = sanitizeFilename(f.filename, "replay.bin");
         const jobId = crypto.randomUUID();
         const storagePath = `${ctx.teamId}/${jobId}_${safeName}`;
         const { data, error } = await admin.storage
@@ -143,7 +165,7 @@ export const cloudReplaysRoutes: FastifyPluginAsync = async (fastify) => {
       }),
     );
 
-    return { uploads };
+    return { batchId, uploads };
   });
 
   // 2. Download raw .bin from Storage -> decode ONCE -> lock merge -> write .crep + normalized SQL -> delete raw .bin
@@ -175,10 +197,66 @@ export const cloudReplaysRoutes: FastifyPluginAsync = async (fastify) => {
       packageName: body.packageName ?? null,
       notes: body.notes ?? null,
       uploadedBy: ctx.user.userId,
+      batchId: body.batchId ?? null,
       rawUploadPath: body.storagePath,
     });
 
     return reply.code(result.duplicate ? 200 : 201).send(result);
+  });
+
+  // 2b. Platform Admin recompute utility for quality_flags after rule or map catalog updates
+  fastify.post("/api/cloud/replays/recompute-flags", async (request, reply) => {
+    if (!isCloudSupabaseEnabled()) {
+      return reply.code(503).send({ error: "Supabase cloud backend is not configured" });
+    }
+    const user = await verifySupabaseRequestUser(request.headers.authorization);
+    if (!user) return reply.code(401).send({ error: "Authentication required" });
+    if (!user.isPlatformAdmin) {
+      return reply.code(403).send({ error: "Platform Admin permission required" });
+    }
+    const body = z.object({ teamId: z.string().uuid().optional() }).parse(request.body ?? {});
+    const admin = getAdminSupabaseClient();
+
+    let query = admin
+      .from("matches")
+      .select("id, map_id, mode, room_type, duration_ms, live_start_ms, score_team0, score_team1, quality_flags, summary_json");
+    if (body.teamId) query = query.eq("team_id", body.teamId);
+
+    const { data, error } = await query;
+    if (error) return reply.code(500).send({ error: error.message });
+
+    let updated = 0;
+    for (const row of data ?? []) {
+      const s = (row.summary_json ?? {}) as {
+        scoreLimit?: number;
+        timeLimitSec?: number;
+        players?: Array<{ team: 0 | 1; isBot?: boolean; isSpectator?: boolean }>;
+      };
+      const quality = classifyReplayQuality({
+        mapId: Number(row.map_id),
+        mode: row.mode,
+        roomType: row.room_type,
+        durationMs: Number(row.duration_ms ?? 0),
+        liveStartMs: Number(row.live_start_ms ?? 0),
+        finalScore: [Number(row.score_team0 ?? 0), Number(row.score_team1 ?? 0)],
+        scoreLimit: s.scoreLimit,
+        timeLimitSec: s.timeLimitSec,
+        players: s.players ?? [],
+      });
+      const prev = Array.isArray(row.quality_flags) ? row.quality_flags : [];
+      const next = quality.qualityFlags;
+      if (prev.length !== next.length || prev.some((f, idx) => f !== next[idx])) {
+        await admin
+          .from("matches")
+          .update({
+            quality_flags: next,
+            summary_json: { ...s, qualityFlags: next },
+          })
+          .eq("id", row.id);
+        updated += 1;
+      }
+    }
+    return { ok: true, scanned: (data ?? []).length, updated };
   });
 
   // 3. Team-scoped lightweight match list
@@ -186,24 +264,60 @@ export const cloudReplaysRoutes: FastifyPluginAsync = async (fastify) => {
     const ctx = await requireCloudTeamContext(request.headers.authorization, request.headers["x-team-id"]);
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
 
+    const q = z
+      .object({
+        includeFlagged: z
+          .enum(["true", "false", "1", "0"])
+          .optional()
+          .transform((v) => v === "true" || v === "1"),
+        onlyFlagged: z
+          .enum(["true", "false", "1", "0"])
+          .optional()
+          .transform((v) => v === "true" || v === "1"),
+      })
+      .parse(request.query ?? {});
+
     const admin = getAdminSupabaseClient();
-    const { data, error } = await admin
+    let query = admin
       .from("matches")
       .select(
-        "id, scrim_id, match_session_id, primary_sha256, filename, crep_version, pov_count, pov_player_uids, recorded_at, map_id, map_name, mode, room_type, duration_ms, score_team0, score_team1, focus_team, team_tag, summary_json",
+        "id, scrim_id, match_session_id, primary_sha256, filename, crep_version, pov_count, pov_player_uids, recorded_at, map_id, map_name, mode, room_type, duration_ms, score_team0, score_team1, focus_team, team_tag, quality_flags, flag_override, is_flagged_effective, uploaded_by, summary_json",
       )
       .eq("team_id", ctx.teamId)
       .order("recorded_at", { ascending: false })
       .limit(250);
 
+    if (q.onlyFlagged) query = query.eq("is_flagged_effective", true);
+    else if (!q.includeFlagged) query = query.eq("is_flagged_effective", false);
+
+    const [{ data, error }, { count: flaggedCount }] = await Promise.all([
+      query,
+      admin
+        .from("matches")
+        .select("id", { count: "exact", head: true })
+        .eq("team_id", ctx.teamId)
+        .eq("is_flagged_effective", true),
+    ]);
+
     if (error) return reply.code(500).send({ error: error.message });
 
+    const nameMap = await resolveProfileNameMap(
+      admin,
+      (data ?? []).map((row) => row.uploaded_by as string | null),
+    );
+
     return {
+      flaggedCount: flaggedCount ?? 0,
       replays: (data ?? []).map((row) => ({
         ...row.summary_json,
         id: row.id,
         crepVersion: row.crep_version,
         povCount: row.pov_count,
+        qualityFlags: row.quality_flags ?? [],
+        flagOverride: row.flag_override ?? null,
+        isFlagged: Boolean(row.is_flagged_effective),
+        uploadedByUserId: row.uploaded_by ?? null,
+        uploadedByName: row.uploaded_by ? nameMap.get(String(row.uploaded_by)) ?? null : null,
       })),
     };
   });
@@ -220,7 +334,7 @@ export const cloudReplaysRoutes: FastifyPluginAsync = async (fastify) => {
     const { data: match, error } = await admin
       .from("matches")
       .select(
-        "id, team_id, scrim_id, match_session_id, primary_sha256, filename, crep_storage_path, crep_version, pov_count, pov_player_uids, region, package_name, recorded_at, map_id, map_name, mode, room_type, duration_ms, score_team0, score_team1, focus_team, team_tag, notes, forensics_json, summary_json, analytics_json, created_at",
+        "id, team_id, scrim_id, match_session_id, primary_sha256, filename, crep_storage_path, crep_version, pov_count, pov_player_uids, region, package_name, recorded_at, map_id, map_name, mode, room_type, duration_ms, score_team0, score_team1, focus_team, team_tag, notes, quality_flags, flag_override, is_flagged_effective, uploaded_by, forensics_json, summary_json, analytics_json, created_at",
       )
       .eq("id", matchId.data)
       .eq("team_id", ctx.teamId)
@@ -232,7 +346,7 @@ export const cloudReplaysRoutes: FastifyPluginAsync = async (fastify) => {
     const [povRes, signedRes] = await Promise.all([
       admin
         .from("match_povs")
-        .select("id, match_id, sha256, filename, pov_player_uid, created_at")
+        .select("id, match_id, sha256, filename, pov_player_uid, uploaded_by, created_at")
         .eq("match_id", match.id)
         .eq("team_id", ctx.teamId)
         .order("created_at", { ascending: true }),
@@ -243,16 +357,34 @@ export const cloudReplaysRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.code(500).send({ error: "Failed to sign replay stream URL" });
     }
 
+    const nameMap = await resolveProfileNameMap(admin, [
+      match.uploaded_by as string | null,
+      ...(povRes.data ?? []).map((p) => p.uploaded_by as string | null),
+    ]);
+
+    const summary = {
+      ...(match.summary_json ?? {}),
+      qualityFlags: match.quality_flags ?? [],
+      flagOverride: match.flag_override ?? null,
+      isFlagged: Boolean(match.is_flagged_effective),
+      uploadedByUserId: match.uploaded_by ?? null,
+      uploadedByName: match.uploaded_by ? nameMap.get(String(match.uploaded_by)) ?? null : null,
+    };
+
     return {
       matchId: match.id,
       teamId: match.team_id,
       crepVersion: match.crep_version,
       povCount: match.pov_count,
       crepSignedUrl: signedRes.data.signedUrl,
-      summary: match.summary_json,
+      summary,
       analytics: match.analytics_json,
       forensics: ctx.user.isPlatformAdmin ? match.forensics_json : undefined,
-      povs: povRes.data ?? [],
+      povs: (povRes.data ?? []).map((p) => ({
+        ...p,
+        uploadedByUserId: p.uploaded_by ?? null,
+        uploadedByName: p.uploaded_by ? nameMap.get(String(p.uploaded_by)) ?? null : null,
+      })),
     };
   });
 
@@ -312,10 +444,17 @@ export const cloudReplaysRoutes: FastifyPluginAsync = async (fastify) => {
     if ("status" in ctx) return reply.code(ctx.status).send({ error: ctx.error });
 
     const admin = getAdminSupabaseClient();
+    const { data: flaggedRows } = await admin
+      .from("matches")
+      .select("id")
+      .eq("team_id", ctx.teamId)
+      .eq("is_flagged_effective", true);
+    const flaggedIds = new Set((flaggedRows ?? []).map((r) => String(r.id)));
+
     const { data, error } = await admin
       .from("match_players")
       .select(
-        "player_uid, ign, kills, deaths, assists, damage, shots_hit, headshots, headshot_pct, match_rating, trades_made, untraded_deaths, no_gun_deaths, slides, jumps, distance_m, avg_ping_ms, isp_carrier, device_model",
+        "match_id, player_uid, ign, kills, deaths, assists, damage, shots_hit, headshots, headshot_pct, match_rating, trades_made, untraded_deaths, no_gun_deaths, slides, jumps, distance_m, avg_ping_ms, isp_carrier, device_model",
       )
       .eq("team_id", ctx.teamId)
       .eq("is_bot", false)
@@ -350,6 +489,7 @@ export const cloudReplaysRoutes: FastifyPluginAsync = async (fastify) => {
     >();
 
     for (const r of data ?? []) {
+      if (flaggedIds.has(String(r.match_id))) continue;
       const uid = String(r.player_uid);
       let cur = byUid.get(uid);
       if (!cur) {

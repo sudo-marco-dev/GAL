@@ -111,7 +111,7 @@ const objectiveMetricEnum = [
 ] as const;
 
 const MATCH_META_COLS =
-  "id, scrim_id, room_type, mode, map_id, map_name, score_team0, score_team1, focus_team, team_tag, recorded_at, created_at, crep_version, crep_storage_path, pov_count, notes, duration_ms, summary_json";
+  "id, scrim_id, room_type, mode, map_id, map_name, score_team0, score_team1, focus_team, team_tag, recorded_at, created_at, crep_version, crep_storage_path, pov_count, notes, duration_ms, quality_flags, flag_override, is_flagged_effective, summary_json";
 
 const OVERVIEW_SNAP_COLS = [
   MATCH_META_COLS,
@@ -336,7 +336,7 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
 
     const [matchRes, roomRes, scrimMap, focusCtx, aliasMap] = await Promise.all([
       matchQuery,
-      admin.from("matches").select("room_type, mode").eq("team_id", ctx.teamId),
+      admin.from("matches").select("room_type, mode").eq("team_id", ctx.teamId).eq("is_flagged_effective", false),
       fetchScrimMap(ctx.teamId),
       resolveCloudFocusContext(admin, ctx.teamId, ctx.user.userId, { teamTag: q.teamTag }),
       loadTeamAliasMap(admin, ctx.teamId),
@@ -585,6 +585,8 @@ export const cloudCompatAnalyticsRoutes: FastifyPluginAsync = async (fastify) =>
     let mQuery = admin.from("matches").select(MATCH_META_COLS).eq("team_id", ctx.teamId);
     if (body.replayIds && body.replayIds.length > 0) {
       mQuery = mQuery.in("id", body.replayIds);
+    } else {
+      mQuery = mQuery.eq("is_flagged_effective", false);
     }
     const { data: matchData, error: mErr } = await mQuery;
     if (mErr) return reply.code(500).send({ error: mErr.message });

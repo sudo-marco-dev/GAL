@@ -391,7 +391,7 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
         teamId: r.team_id,
         actorUserId: r.actor_user_id,
         actorName: r.actor_name,
-        actorEmail: r.actor_email,
+        actorEmail: user.isPlatformAdmin ? r.actor_email : null,
         actorRole: r.actor_role,
         action: r.action,
         entityType: r.entity_type,

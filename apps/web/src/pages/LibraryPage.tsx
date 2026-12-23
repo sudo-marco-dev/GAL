@@ -1,14 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getTacticalMapById } from "@codm/maps";
-import type { GameMode, ReplayRegion } from "@codm/replay-parser";
+import {
+  formatQualityReasonLabel,
+  type GameMode,
+  type ReplayFlagOverride,
+  type ReplayRegion,
+} from "@codm/replay-parser";
 import {
   ArrowDown,
   ArrowUp,
   BarChart2,
+  Check,
   Cloud,
   Download,
   ExternalLink,
+  Flag,
   FolderOpen,
+  History,
   Pencil,
   Play,
   Plus,
@@ -29,6 +37,7 @@ import {
   useGlobalLoadingIndicator,
 } from "../components/LoadingUI";
 import { BinImportGuide } from "../components/BinImportGuide";
+import { ImportHistoryPanel } from "../components/ImportHistoryPanel";
 import {
   PreImportTriageModal,
   type PreImportSelectionEntry,
@@ -43,6 +52,7 @@ import {
   uploadCloudReplaysDirect,
 } from "../lib/cloudApi";
 import {
+  bulkDeleteReplays,
   createScrim,
   DEFAULT_CODM_PACKAGE,
   deleteReplay,
@@ -95,6 +105,13 @@ const DEFAULT_LIBRARY_FILTERS: LibraryFilterState = {
   includeTraining: false,
 };
 
+const FLAG_BADGE_LABELS: Record<string, string> = {
+  zero_zero_draw: "0–0 DRAW",
+  non_comp_map: "NON-COMP MAP",
+  small_lobby: "SMALL LOBBY",
+  unfinished: "UNFINISHED",
+};
+
 export interface LibraryPageProps {
   onOpenReplay: (replayId: string) => void;
   onOpenAnalysis?: (replayId: string) => void;
@@ -110,6 +127,11 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
     Boolean(profile?.isPlatformAdmin) ||
     activeTeam?.role === "captain" ||
     activeTeam?.role === "coach";
+  const [libraryTab, setLibraryTab] = useState<"matches" | "history">("matches");
+  const [flaggedView, setFlaggedView] = useState<"clean" | "include" | "only">("clean");
+  const [flaggedCount, setFlaggedCount] = useState<number>(0);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [isCloudRuntime, setIsCloudRuntime] = useState(false);
   const [cloudBackendReady, setCloudBackendReady] = useState(false);
   const initialSavedFilters = useMemo(
@@ -164,7 +186,13 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   const [editingScrim, setEditingScrim] = useState<ScrimRecord | null>(null);
   const [scrimDraft, setScrimDraft] = useState({ name: "", opponent: "", teamTag: "", notes: "" });
   const [editingMatch, setEditingMatch] = useState<ReplaySummary | null>(null);
-  const [matchDraft, setMatchDraft] = useState({ scrimId: "", teamTag: "", mapName: "", notes: "" });
+  const [matchDraft, setMatchDraft] = useState<{
+    scrimId: string;
+    teamTag: string;
+    mapName: string;
+    notes: string;
+    flagOverride: "" | ReplayFlagOverride;
+  }>({ scrimId: "", teamTag: "", mapName: "", notes: "", flagOverride: "" });
   const [savingEdit, setSavingEdit] = useState(false);
   const [pendingImportFiles, setPendingImportFiles] = useState<File[] | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -201,7 +229,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
     const controller = new AbortController();
     fetchAbortRef.current = controller;
 
-    const cacheKey = `replays:lib:${JSON.stringify(appliedFilters)}`;
+    const cacheKey = `replays:lib:${JSON.stringify(appliedFilters)}:${flaggedView}`;
     const cached =
       getMemoryCache<ReplaySummary[]>(cacheKey) ?? getLocalSnapshot<ReplaySummary[]>(cacheKey);
     if (cached) {
@@ -226,6 +254,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             mode: appliedFilters.mode || undefined,
             roomType: appliedFilters.roomType === "all" ? undefined : appliedFilters.roomType,
             includeTraining: appliedFilters.includeTraining,
+            includeFlagged: flaggedView === "include",
+            onlyFlagged: flaggedView === "only",
             signal: controller.signal,
           }).catch(() => fetchCloudReplays()),
           fetchScrims({ signal: controller.signal }).catch(() => ({ scrims: [] })),
@@ -242,6 +272,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         const nextRosters = teamsRes?.rosters ?? [];
         const nextPerspective = teamsRes?.perspective ?? { playerId: null, rosterId: null };
         setReplays(nextReplays);
+        setFlaggedCount(repRes?.flaggedCount ?? 0);
         setScrims(nextScrims);
         setTeams(nextTeams);
         setRosters(nextRosters);
@@ -267,6 +298,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           mode: appliedFilters.mode || undefined,
           roomType: appliedFilters.roomType === "all" ? undefined : appliedFilters.roomType,
           includeTraining: appliedFilters.includeTraining,
+          includeFlagged: flaggedView === "include",
+          onlyFlagged: flaggedView === "only",
           signal: controller.signal,
         }),
         fetchScrims({ signal: controller.signal }),
@@ -289,6 +322,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       const nextRosters = teamsRes?.rosters ?? [];
       const nextPerspective = teamsRes?.perspective ?? { playerId: null, rosterId: null };
       setReplays(nextReplays);
+      setFlaggedCount(repRes?.flaggedCount ?? 0);
       setScrims(nextScrims);
       setTeams(nextTeams);
       setRosters(nextRosters);
@@ -318,7 +352,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         setIsRefreshing(false);
       }
     }
-  }, [appliedFilters, authEnabled, activeTeam]);
+  }, [appliedFilters, authEnabled, activeTeam, flaggedView]);
 
   useEffect(() => {
     refreshAll();
@@ -441,8 +475,10 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         let importedCnt = 0;
         let mergedCnt = 0;
         let dupCnt = 0;
+        let rejectedCnt = 0;
         let completedOverall = 0;
         const errItems: Array<{ filename: string; error?: string }> = [];
+        const rejectedItems: Array<{ filename: string; error?: string; reasons?: string[] }> = [];
         const routeSummary: string[] = [];
 
         for (const [targetTeamId, groupFiles] of groups.entries()) {
@@ -457,10 +493,13 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           const gImp = cloudResults.filter((r) => r.status === "imported").length;
           const gMrg = cloudResults.filter((r) => r.status === "merged").length;
           const gDup = cloudResults.filter((r) => r.status === "duplicate").length;
+          const gRej = cloudResults.filter((r) => r.status === "rejected");
           const gErr = cloudResults.filter((r) => r.status === "error");
           importedCnt += gImp;
           mergedCnt += gMrg;
           dupCnt += gDup;
+          rejectedCnt += gRej.length;
+          rejectedItems.push(...gRej);
           errItems.push(...gErr);
 
           const tm = authTeams.find((t) => t.teamId === targetTeamId);
@@ -472,11 +511,18 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
 
         invalidateClientCache("all");
         await refreshAll();
-        if (errItems.length > 0) {
+        const rejectedSuffix =
+          rejectedItems.length > 0
+            ? `, rejected ${rejectedCnt} (${rejectedItems
+                .map((r) => `${r.filename}: ${(r.reasons ?? []).map(formatQualityReasonLabel).join("/") || r.error}`)
+                .join(" | ")})`
+            : "";
+        if (errItems.length > 0 || rejectedItems.length > 0) {
           setBanner({
-            kind: "err",
-            text: `Imported ${importedCnt}, merged POV ${mergedCnt}, duplicates ${dupCnt}, failed ${errItems.length}: ${errItems.map((e) => `${e.filename}: ${e.error}`).join(" | ")}`,
+            kind: errItems.length > 0 ? "err" : "ok",
+            text: `Imported ${importedCnt}, merged POV ${mergedCnt}, duplicates ${dupCnt}${rejectedSuffix}${errItems.length > 0 ? `, failed ${errItems.length}: ${errItems.map((e) => `${e.filename}: ${e.error}`).join(" | ")}` : ""}.`,
           });
+          if (errItems.length === 0) setImportDrawerOpen(false);
         } else {
           const routedText = routeSummary.length > 0 ? ` (${routeSummary.join(" · ")})` : "";
           setBanner({
@@ -751,6 +797,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       teamTag: r.teamTag ?? "",
       mapName: r.mapName,
       notes: r.notes ?? "",
+      flagOverride: r.flagOverride ?? "",
     });
   };
 
@@ -764,6 +811,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         teamTag: matchDraft.teamTag.trim() || null,
         mapName: matchDraft.mapName.trim() || editingMatch.mapName,
         notes: matchDraft.notes.trim() || null,
+        flagOverride: matchDraft.flagOverride || null,
       });
       setEditingMatch(null);
       setBanner({ kind: "ok", text: "Updated match metadata." });
@@ -773,6 +821,54 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
       setBanner({ kind: "err", text: err instanceof Error ? err.message : "Failed to update match" });
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const handleQuickFlagOverride = async (r: ReplaySummary, nextOverride: ReplayFlagOverride | null) => {
+    try {
+      await patchReplay(r.id, { flagOverride: nextOverride });
+      setBanner({
+        kind: "ok",
+        text:
+          nextOverride === "keep"
+            ? `Marked "${getTacticalMapById(r.mapId)?.displayName ?? r.mapName}" as valid scrim.`
+            : nextOverride === "flagged"
+              ? `Flagged "${getTacticalMapById(r.mapId)?.displayName ?? r.mapName}" as non-scrim.`
+              : `Reset "${getTacticalMapById(r.mapId)?.displayName ?? r.mapName}" flag to auto.`,
+      });
+      invalidateClientCache("all");
+      await refreshAll();
+    } catch (err) {
+      setBanner({ kind: "err", text: err instanceof Error ? err.message : "Failed to update flag" });
+    }
+  };
+
+  const flaggedVisibleReplays = useMemo(
+    () => replays.filter((r) => Boolean(r.isFlagged)),
+    [replays],
+  );
+
+  const handleBulkDeleteFlagged = async () => {
+    const ids = flaggedVisibleReplays.map((r) => r.id);
+    if (ids.length === 0) {
+      setBulkDeleteOpen(false);
+      return;
+    }
+    setBulkDeleting(true);
+    try {
+      const res = await bulkDeleteReplays(ids);
+      setBulkDeleteOpen(false);
+      setFlaggedView("clean");
+      setBanner({
+        kind: "ok",
+        text: `Deleted ${res.deletedCount} flagged replay(s).`,
+      });
+      invalidateClientCache("all");
+      await refreshAll();
+    } catch (err) {
+      setBanner({ kind: "err", text: err instanceof Error ? err.message : "Bulk delete failed" });
+    } finally {
+      setBulkDeleting(false);
     }
   };
 
@@ -975,18 +1071,55 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.08] pb-2.5">
+        <button
+          type="button"
+          onClick={() => setLibraryTab("matches")}
+          className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors ${
+            libraryTab === "matches"
+              ? "border-prism/40 bg-prism/15 text-prism-hi"
+              : "border-white/10 bg-[#101214] text-slate-400 hover:text-slate-200"
+          }`}
+        >
+          Matches
+        </button>
+        <button
+          type="button"
+          onClick={() => setLibraryTab("history")}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors ${
+            libraryTab === "history"
+              ? "border-prism/40 bg-prism/15 text-prism-hi"
+              : "border-white/10 bg-[#101214] text-slate-400 hover:text-slate-200"
+          }`}
+        >
+          <History className="w-3.5 h-3.5" />
+          Import History
+        </button>
+      </div>
+
       {banner && (
         <div
-          className={`rounded-md border px-4 py-2.5 text-xs flex items-center justify-between ${
+          className={`rounded-md border px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
             banner.kind === "err"
               ? "border-rose-500/40 bg-rose-500/10 text-rose-200"
               : "border-prism/40 bg-prism/10 text-prism-hi"
           }`}
         >
-          <span>{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)} className="text-slate-400 hover:text-white ml-4">
-            Dismiss
-          </button>
+          <span className="break-words">{banner.text}</span>
+          <div className="flex items-center gap-3 shrink-0">
+            {isCloudRuntime && libraryTab !== "history" && (
+              <button
+                type="button"
+                onClick={() => setLibraryTab("history")}
+                className="text-prism hover:text-prism-soft underline underline-offset-2"
+              >
+                Import History
+              </button>
+            )}
+            <button type="button" onClick={() => setBanner(null)} className="text-slate-400 hover:text-white">
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -1285,6 +1418,10 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         </div>
       )}
 
+      {libraryTab === "history" ? (
+        <ImportHistoryPanel isCloudRuntime={isCloudRuntime} />
+      ) : (
+      <>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-4 rounded-lg border border-white/10 bg-[#101214] p-4 flex items-center justify-between">
           {initialLoading ? (
@@ -1471,6 +1608,41 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-prism/40 bg-prism/15 text-prism-hi font-medium">
               Custom Competitive Scrims
             </div>
+            {(flaggedCount > 0 || flaggedView !== "clean") && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFlaggedView((prev) =>
+                      prev === "clean" ? "only" : prev === "only" ? "include" : "clean",
+                    )
+                  }
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border font-medium transition-colors ${
+                    flaggedView !== "clean"
+                      ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                      : "border-white/10 bg-[#08090a] text-slate-400 hover:text-amber-200"
+                  }`}
+                  title="Cycle between Clean Scrims Only, Flagged Only, and All Including Flagged"
+                >
+                  <Flag className="w-3 h-3" />
+                  {flaggedView === "clean"
+                    ? `Show Flagged (${flaggedCount})`
+                    : flaggedView === "only"
+                      ? `Flagged Only (${flaggedCount})`
+                      : `All incl. Flagged (${flaggedCount})`}
+                </button>
+                {canManageMatches && flaggedView !== "clean" && flaggedVisibleReplays.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setBulkDeleteOpen(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 font-medium transition-colors"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    Delete Flagged ({flaggedVisibleReplays.length})
+                  </button>
+                )}
+              </div>
+            )}
             <div className="flex items-center gap-1">
               {(
                 [
@@ -1607,12 +1779,32 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                         <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 font-mono text-[10px] text-[#a0a6b2]">
                           {r.region}
                         </span>
+                        {(r.qualityFlags ?? []).map((f) => (
+                          <span
+                            key={f}
+                            className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 font-mono text-[9px] text-amber-200"
+                          >
+                            {FLAG_BADGE_LABELS[f] ?? f}
+                          </span>
+                        ))}
+                        {r.flagOverride === "keep" && (
+                          <span className="px-1.5 py-0.5 rounded bg-prism/15 border border-prism/35 font-mono text-[9px] text-prism-hi">
+                            KEPT
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-[#a0a6b2] mt-0.5 font-mono tabular-nums">
                         {formatModeLabel(r.mode)} · {formatDurationCompact(r.durationMs)} · {playedLabel}
                       </div>
-                      <div className="text-[11px] text-[#6c7382] mt-0.5">
-                        {r.killsCount} kills{scrimName ? ` · Scrim: ${scrimName}` : ""}
+                      <div className="text-[11px] text-[#6c7382] mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span>
+                          {r.killsCount} kills{scrimName ? ` · Scrim: ${scrimName}` : ""}
+                        </span>
+                        {r.uploadedByName && (
+                          <span className="px-1.5 py-0 rounded bg-white/[0.04] border border-white/[0.08] text-[10px] text-[#a0a6b2]">
+                            by {r.uploadedByName}
+                          </span>
+                        )}
                       </div>
                     </div>
                     <span
@@ -1636,6 +1828,18 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       <Play className="w-3.5 h-3.5" />
                       Watch
                     </button>
+                    {canManageMatches && r.isFlagged && (
+                      <button
+                        type="button"
+                        onClick={() => void handleQuickFlagOverride(r, "keep")}
+                        className="px-2.5 py-2 rounded border border-prism/40 bg-prism/15 text-prism-hi text-xs inline-flex items-center gap-1"
+                        title="Keep as valid scrim"
+                        aria-label={`Keep ${resolvedMapName} as scrim`}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        Keep
+                      </button>
+                    )}
                     {onOpenAnalysis && (
                       <button
                         type="button"
@@ -1750,14 +1954,34 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   return (
                     <tr key={r.id} className="hover:bg-white/[0.02] transition-colors">
                       <td className="px-4 py-3" title={r.filename}>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-medium text-slate-100">{resolvedMapName}</span>
                           <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 font-mono text-[10px] text-[#a0a6b2]">
                             {r.region}
                           </span>
+                          {(r.qualityFlags ?? []).map((f) => (
+                            <span
+                              key={f}
+                              className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 font-mono text-[9px] text-amber-200"
+                            >
+                              {FLAG_BADGE_LABELS[f] ?? f}
+                            </span>
+                          ))}
+                          {r.flagOverride === "keep" && (
+                            <span className="px-1.5 py-0.5 rounded bg-prism/15 border border-prism/35 font-mono text-[9px] text-prism-hi">
+                              KEPT
+                            </span>
+                          )}
                         </div>
-                        <div className="text-[11px] text-slate-400 truncate max-w-[260px] mt-0.5">
-                          Custom Room · {r.killsCount} kills
+                        <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
+                          <span className="truncate max-w-[200px]">
+                            Custom Room · {r.killsCount} kills
+                          </span>
+                          {r.uploadedByName && (
+                            <span className="px-1.5 py-0 rounded bg-white/[0.04] border border-white/[0.08] text-[10px] text-[#a0a6b2]">
+                              by {r.uploadedByName}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="px-3 py-3 font-mono tabular-nums text-[11px] text-[#a0a6b2] whitespace-nowrap">
@@ -1834,6 +2058,18 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                           )}
                           {canManageMatches && (
                             <>
+                              {r.isFlagged && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleQuickFlagOverride(r, "keep")}
+                                  aria-label={`Keep ${r.filename} as scrim`}
+                                  title="Keep as valid scrim"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-prism/40 bg-prism/15 text-prism-hi hover:bg-prism/25 text-[11px] font-medium"
+                                >
+                                  <Check className="w-3 h-3" />
+                                  Keep
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => openEditMatch(r)}
@@ -1864,6 +2100,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           </table>
         </div>
       </div>
+      </>
+      )}
 
       {editingScrim && (
         <div
@@ -2001,6 +2239,26 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 </label>
               </div>
               <label className="block space-y-1">
+                <span className="text-[#a0a6b2]">Quality status override</span>
+                <select
+                  aria-label="Quality status override"
+                  value={matchDraft.flagOverride}
+                  onChange={(e) =>
+                    setMatchDraft((d) => ({
+                      ...d,
+                      flagOverride: e.target.value as "" | ReplayFlagOverride,
+                    }))
+                  }
+                  className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
+                >
+                  <option value="">
+                    Auto {(editingMatch.qualityFlags ?? []).length > 0 ? `(flagged: ${(editingMatch.qualityFlags ?? []).map(formatQualityReasonLabel).join(", ")})` : "(clean scrim)"}
+                  </option>
+                  <option value="keep">Keep as valid scrim (always show in Matches &amp; Stats)</option>
+                  <option value="flagged">Flag as non-scrim (hide from default Matches &amp; Stats)</option>
+                </select>
+              </label>
+              <label className="block space-y-1">
                 <span className="text-[#a0a6b2]">Match notes</span>
                 <textarea
                   rows={3}
@@ -2030,6 +2288,66 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {bulkDeleteOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !bulkDeleting) setBulkDeleteOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-xl border border-rose-500/30 bg-[#101214] p-5 space-y-4 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#f4f5f7]">
+                Delete {flaggedVisibleReplays.length} flagged replay(s)?
+              </h2>
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={() => setBulkDeleteOpen(false)}
+                className="text-[#6c7382] hover:text-[#f4f5f7]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-[#a0a6b2] leading-relaxed">
+              This permanently removes all {flaggedVisibleReplays.length} currently shown flagged replays from your team workspace and records each deletion in Import History.
+            </p>
+            <div className="max-h-40 overflow-y-auto rounded-md border border-white/[0.06] bg-[#08090a] divide-y divide-white/[0.04]">
+              {flaggedVisibleReplays.map((r) => (
+                <div key={r.id} className="px-3 py-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[#f4f5f7] truncate">
+                    {getTacticalMapById(r.mapId)?.displayName ?? r.mapName} · {formatModeLabel(r.mode)}
+                  </span>
+                  <span className="font-mono text-[10px] text-amber-200 shrink-0">
+                    {(r.qualityFlags ?? []).map((f) => FLAG_BADGE_LABELS[f] ?? f).join(", ") || "MANUAL FLAG"}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={() => setBulkDeleteOpen(false)}
+                className="px-3 py-1.5 rounded border border-white/10 text-[#a0a6b2] hover:text-[#f4f5f7] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={() => void handleBulkDeleteFlagged()}
+                className="px-3.5 py-1.5 rounded bg-rose-500 hover:bg-rose-400 text-white font-semibold disabled:opacity-50"
+              >
+                {bulkDeleting ? "Deleting..." : `Delete ${flaggedVisibleReplays.length} flagged`}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

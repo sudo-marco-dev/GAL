@@ -55,7 +55,12 @@ export async function buildCloudServer(): Promise<FastifyInstance> {
       return reply.code(400).send({ error: "Validation error", issues: err.issues });
     }
     if (err instanceof ReplayDecodeError) {
-      return reply.code(400).send({ error: err.message, code: err.code });
+      const status = err.code === "REPLAY_QUALITY_REJECTED" ? 422 : 400;
+      return reply.code(status).send({
+        error: err.message,
+        code: err.code,
+        ...(err.reasons ? { reasons: err.reasons } : {}),
+      });
     }
     const statusCode =
       typeof (err as { statusCode?: unknown }).statusCode === "number"

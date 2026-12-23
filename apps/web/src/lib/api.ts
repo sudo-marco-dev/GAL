@@ -67,6 +67,8 @@ export interface ReplaySummary {
   roomType?: "custom" | "ranked" | "training";
   hasRules?: boolean;
   liveStartMs?: number;
+  scoreLimit?: number;
+  timeLimitSec?: number;
   durationMs: number;
   finalScore: [number, number];
   scrimId: string | null;
@@ -78,6 +80,11 @@ export interface ReplaySummary {
   players: ReplayPlayerSummary[];
   roundsCount: number;
   killsCount: number;
+  qualityFlags?: Array<"zero_zero_draw" | "non_comp_map" | "small_lobby" | "unfinished">;
+  flagOverride?: "keep" | "flagged" | null;
+  isFlagged?: boolean;
+  uploadedByUserId?: string | null;
+  uploadedByName?: string | null;
   createdAt: number;
 }
 
@@ -100,6 +107,11 @@ export interface ReplayRowMeta {
   scrimId: string | null;
   teamTag?: string | null;
   notes: string | null;
+  qualityFlags?: Array<"zero_zero_draw" | "non_comp_map" | "small_lobby" | "unfinished">;
+  flagOverride?: "keep" | "flagged" | null;
+  isFlagged?: boolean;
+  uploadedByUserId?: string | null;
+  uploadedByName?: string | null;
   createdAt: number;
 }
 
@@ -107,8 +119,11 @@ export interface ReplayPovRecord {
   id: string;
   replayId: string;
   sha256: string;
+  filename?: string;
   povPlayerId: string | null;
   rawPath: string;
+  uploadedByUserId?: string | null;
+  uploadedByName?: string | null;
   createdAt: number;
 }
 
@@ -491,8 +506,10 @@ export async function fetchReplays(params?: {
   roomType?: "custom" | "ranked" | "training" | "all";
   mapId?: number;
   includeTraining?: boolean;
+  includeFlagged?: boolean;
+  onlyFlagged?: boolean;
   signal?: AbortSignal;
-}): Promise<{ replays: ReplaySummary[] }> {
+}): Promise<{ replays: ReplaySummary[]; flaggedCount?: number }> {
   const q = buildQuery({
     scrimId: params?.scrimId,
     teamTag: params?.teamTag,
@@ -500,6 +517,8 @@ export async function fetchReplays(params?: {
     roomType: params?.roomType,
     mapId: params?.mapId,
     includeTraining: params?.includeTraining,
+    includeFlagged: params?.includeFlagged,
+    onlyFlagged: params?.onlyFlagged,
   });
   return requestJson(`/api/replays${q}`, params?.signal ? { signal: params.signal } : undefined);
 }
@@ -649,12 +668,28 @@ export async function mergeReplayPov(
 
 export async function patchReplay(
   id: string,
-  patch: { scrimId?: string | null; teamTag?: string | null; mapName?: string; notes?: string | null },
+  patch: {
+    scrimId?: string | null;
+    teamTag?: string | null;
+    mapName?: string;
+    notes?: string | null;
+    flagOverride?: "keep" | "flagged" | null;
+  },
 ): Promise<{ metaRow: ReplayRowMeta; summary: ReplaySummary }> {
   return requestJson(`/api/replays/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
+  });
+}
+
+export async function bulkDeleteReplays(
+  ids: string[],
+): Promise<{ deletedCount: number; deletedIds: string[]; batchId?: string }> {
+  return requestJson("/api/replays/bulk-delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
   });
 }
 

@@ -44,6 +44,33 @@ function protoBytes(fieldNum: number, data: number[] | Uint8Array): number[] {
   return [...encodeVarint((fieldNum << 3) | 2), ...encodeVarint(data.length), ...data];
 }
 
+function makeChunk(idx: number, tsSec: number, payload: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + payload.byteLength);
+  const view = new DataView(out.buffer);
+  view.setInt32(0, idx, true);
+  view.setFloat32(4, tsSec, true);
+  view.setUint32(8, payload.byteLength, true);
+  out.set(payload, 12);
+  return out;
+}
+
+function packSubpackets(subs: Uint8Array[]): Uint8Array {
+  let total = 2;
+  for (const s of subs) total += 2 + s.byteLength;
+  const out = new Uint8Array(total);
+  const view = new DataView(out.buffer);
+  out[0] = 0x2a;
+  out[1] = subs.length;
+  let off = 2;
+  for (const s of subs) {
+    view.setUint16(off, s.byteLength, true);
+    off += 2;
+    out.set(s, off);
+    off += s.byteLength;
+  }
+  return out;
+}
+
 function buildSyntheticReplayBin(opts: {
   voiceUri?: string;
   mapId?: number;
@@ -51,10 +78,62 @@ function buildSyntheticReplayBin(opts: {
   modeEnum?: number;
   playlistTag?: number;
   localPlayerId?: bigint;
+  durationSec?: number;
+  humanPlayers?: number;
+  score?: [number, number];
 }): Uint8Array {
   const f1 = protoVarint(1, 5002);
   const voiceBytes = new TextEncoder().encode(opts.voiceUri ?? "udp://sg.voice.gcloudcs.com:8700");
+  const playerCount = opts.humanPlayers ?? 10;
+  const half = Math.ceil(playerCount / 2);
+  const rosterEntries: number[] = [];
+  const subs: Uint8Array[] = [];
+  for (let i = 0; i < playerCount; i++) {
+    const rawTeam = i < half ? 1 : 2;
+    const slot = i < half ? i : i - half;
+    const uid = BigInt(10001 + i);
+    const ign = `Player${i + 1}`;
+    const ignBytes = new TextEncoder().encode(ign);
+    const prof = protoBytes(2, ignBytes);
+    const entry = [
+      ...protoVarint(1, uid),
+      ...protoVarint(2, rawTeam),
+      ...protoVarint(3, slot),
+      ...protoBytes(6, prof),
+    ];
+    rosterEntries.push(...protoBytes(6, entry));
+
+    const eid = i + 1;
+    const s04 = new Uint8Array(6 + ignBytes.byteLength + 1);
+    const v04 = new DataView(s04.buffer);
+    s04[0] = 0x04;
+    v04.setUint32(1, eid, true);
+    s04[5] = rawTeam;
+    s04.set(ignBytes, 6);
+    subs.push(s04);
+
+    const uidBytes = new TextEncoder().encode(uid.toString());
+    const sdb = new Uint8Array(10 + uidBytes.byteLength + 1);
+    const vdb = new DataView(sdb.buffer);
+    sdb[0] = 0xdb;
+    vdb.setUint32(1, eid, true);
+    sdb.set(uidBytes, 10);
+    subs.push(sdb);
+  }
+
+  const [score0, score1] = opts.score ?? [250, 150];
+  const s10 = new Uint8Array(3 + 2 * 6);
+  const v10 = new DataView(s10.buffer);
+  s10[0] = 0x10;
+  v10.setUint16(1, 2, true);
+  v10.setUint16(3, 0x010e, true);
+  v10.setUint32(5, score0, true);
+  v10.setUint16(9, 0x010f, true);
+  v10.setUint32(11, score1, true);
+  subs.push(s10);
+
   const f2 = [
+    ...rosterEntries,
     ...protoVarint(7, opts.mapId ?? 269549652),
     ...protoVarint(12, opts.localPlayerId ?? 10001n),
     ...protoVarint(19, opts.sessionId ?? 9988776655n),
@@ -64,12 +143,15 @@ function buildSyntheticReplayBin(opts: {
     ...protoVarint(42, opts.playlistTag ?? 201101),
   ];
   const header = new Uint8Array([...protoBytes(1, f1), ...protoBytes(2, f2)]);
-  const out = new Uint8Array(4 + header.byteLength + 8);
+  const durSec = opts.durationSec ?? 360;
+  const chunk = makeChunk(0, durSec > 1 ? 1 : durSec, packSubpackets(subs));
+  const out = new Uint8Array(4 + header.byteLength + chunk.byteLength + 8);
   const view = new DataView(out.buffer);
   view.setUint32(0, header.byteLength, true);
   out.set(header, 4);
-  view.setUint32(4 + header.byteLength, 0, true);
-  view.setFloat32(4 + header.byteLength + 4, 0, true);
+  out.set(chunk, 4 + header.byteLength);
+  view.setUint32(4 + header.byteLength + chunk.byteLength, 0, true);
+  view.setFloat32(4 + header.byteLength + chunk.byteLength + 4, durSec, true);
   return out;
 }
 
@@ -1677,5 +1759,135 @@ describe("@codm/server API", () => {
     expect(drawnRes.json().record.fittedMatrix).toEqual([-0.15, -7.8, 960, -8.0, 0.14, 987]);
     expect(drawnRes.json().record.smoothWarpAnchors).toHaveLength(1);
     expect(drawnRes.json().record.useLocalWarp).toBe(true);
+  });
+
+  it("hard-rejects <2m and <6-player lobbies, soft-flags 0-0/non-comp maps, supports flagOverride and bulk-delete", async () => {
+    const { app } = await createTestServer();
+
+    // 1. Hard-reject 33s short S&D (screenshot Map #275382338 case)
+    const shortBin = buildSyntheticReplayBin({
+      mapId: 275382338,
+      playlistTag: 200101,
+      modeEnum: 1,
+      sessionId: 80001n,
+      durationSec: 33,
+      score: [0, 0],
+    });
+    const shortRes = await app.inject({
+      method: "POST",
+      url: "/api/replays/upload?filename=short.bin",
+      headers: { "content-type": "application/octet-stream" },
+      payload: Buffer.from(shortBin),
+    });
+    expect(shortRes.statusCode).toBe(422);
+    expect(shortRes.json().code).toBe("REPLAY_QUALITY_REJECTED");
+    expect(shortRes.json().reasons).toContain("too_short");
+
+    // 2. Hard-reject 1v1 lobby
+    const oneVOneBin = buildSyntheticReplayBin({
+      mapId: 268763146,
+      sessionId: 80002n,
+      durationSec: 320,
+      humanPlayers: 2,
+      score: [0, 0],
+    });
+    const oneRes = await app.inject({
+      method: "POST",
+      url: "/api/replays/upload?filename=1v1.bin",
+      headers: { "content-type": "application/octet-stream" },
+      payload: Buffer.from(oneVOneBin),
+    });
+    expect(oneRes.statusCode).toBe(422);
+    expect(oneRes.json().code).toBe("REPLAY_QUALITY_REJECTED");
+    expect(oneRes.json().reasons).toContain("tiny_lobby");
+
+    // 3. Upload 1 clean scrim + 2 soft-flagged junk maps (0-0 draw + non-comp map 268763146)
+    const cleanBin = buildSyntheticReplayBin({
+      mapId: 269549652,
+      sessionId: 80003n,
+      durationSec: 600,
+      score: [250, 110],
+    });
+    const cleanRes = await app.inject({
+      method: "POST",
+      url: "/api/replays/upload?filename=clean.bin",
+      headers: { "content-type": "application/octet-stream" },
+      payload: Buffer.from(cleanBin),
+    });
+    expect(cleanRes.statusCode).toBe(201);
+    expect(cleanRes.json().summary.qualityFlags).toEqual([]);
+
+    const flaggedBin1 = buildSyntheticReplayBin({
+      mapId: 268763146,
+      sessionId: 80004n,
+      durationSec: 314,
+      score: [0, 0],
+    });
+    const f1Res = await app.inject({
+      method: "POST",
+      url: "/api/replays/upload?filename=flagged1.bin",
+      headers: { "content-type": "application/octet-stream" },
+      payload: Buffer.from(flaggedBin1),
+    });
+    expect(f1Res.statusCode).toBe(201);
+    const flaggedId1 = f1Res.json().id as string;
+    expect(f1Res.json().summary.qualityFlags).toContain("zero_zero_draw");
+    expect(f1Res.json().summary.qualityFlags).toContain("non_comp_map");
+    expect(f1Res.json().summary.isFlagged).toBe(true);
+
+    const flaggedBin2 = buildSyntheticReplayBin({
+      mapId: 269549652,
+      sessionId: 80005n,
+      durationSec: 240,
+      score: [100, 80],
+    });
+    const f2Res = await app.inject({
+      method: "POST",
+      url: "/api/replays/upload?filename=flagged2.bin",
+      headers: { "content-type": "application/octet-stream" },
+      payload: Buffer.from(flaggedBin2),
+    });
+    expect(f2Res.statusCode).toBe(201);
+    const flaggedId2 = f2Res.json().id as string;
+    expect(f2Res.json().summary.qualityFlags).toContain("unfinished");
+
+    // 4. Default GET /api/replays hides both flagged matches and reports flaggedCount = 2
+    const listClean = await app.inject({ method: "GET", url: "/api/replays" });
+    expect(listClean.statusCode).toBe(200);
+    expect(listClean.json().replays).toHaveLength(1);
+    expect(listClean.json().flaggedCount).toBe(2);
+
+    const listOnlyFlagged = await app.inject({ method: "GET", url: "/api/replays?onlyFlagged=true" });
+    expect(listOnlyFlagged.json().replays).toHaveLength(2);
+
+    const listAll = await app.inject({ method: "GET", url: "/api/replays?includeFlagged=true" });
+    expect(listAll.json().replays).toHaveLength(3);
+
+    // 5. Override flaggedId2 to "keep" -> reappears in default list and drops flaggedCount to 1
+    const keepRes = await app.inject({
+      method: "PATCH",
+      url: `/api/replays/${flaggedId2}`,
+      payload: { flagOverride: "keep" },
+    });
+    expect(keepRes.statusCode).toBe(200);
+    expect(keepRes.json().summary.flagOverride).toBe("keep");
+    expect(keepRes.json().summary.isFlagged).toBe(false);
+
+    const listAfterKeep = await app.inject({ method: "GET", url: "/api/replays" });
+    expect(listAfterKeep.json().replays).toHaveLength(2);
+    expect(listAfterKeep.json().flaggedCount).toBe(1);
+
+    // 6. Bulk delete remaining flagged replay
+    const bulkRes = await app.inject({
+      method: "POST",
+      url: "/api/replays/bulk-delete",
+      payload: { ids: [flaggedId1] },
+    });
+    expect(bulkRes.statusCode).toBe(200);
+    expect(bulkRes.json().deletedCount).toBe(1);
+
+    const listAfterBulk = await app.inject({ method: "GET", url: "/api/replays?includeFlagged=true" });
+    expect(listAfterBulk.json().flaggedCount).toBe(0);
+    expect(listAfterBulk.json().replays).toHaveLength(2);
   });
 });

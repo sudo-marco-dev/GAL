@@ -254,3 +254,17 @@ export function resolvePlayerAlias(ign: string, aliases: AliasMap = defaultAlias
 export function listRegisteredMaps(): MapRegistryEntry[] {
   return Array.from(mapById.values());
 }
+
+const competitiveMapIds = new Set<number>(
+  (mapsJson.maps as MapRegistryEntry[])
+    .filter((m) => m.slug !== "training-range")
+    .map((m) => m.mapId),
+);
+
+export function isCompetitiveMapId(mapId: number): boolean {
+  return competitiveMapIds.has(mapId);
+}
+
+export function getCompetitiveMapIds(): number[] {
+  return Array.from(competitiveMapIds.values());
+}

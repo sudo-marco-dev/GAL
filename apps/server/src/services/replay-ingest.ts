@@ -2,10 +2,13 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  classifyReplayQuality,
+  isReplayEffectivelyFlagged,
   mergePovReplays,
   parseReplay,
   ReplayDecodeError,
   type MatchReplayV1,
+  type ReplayQualityFlag,
   type ReplayRegion,
 } from "@codm/replay-parser";
 import type { AppDatabase } from "../db.js";
@@ -42,8 +45,25 @@ export function buildReplaySummary(
     teamTag?: string | null;
     notes?: string | null;
     createdAt?: number;
+    qualityFlags?: ReplayQualityFlag[];
+    flagOverride?: "keep" | "flagged" | null;
   },
 ): ReplaySummary {
+  const computedFlags =
+    opts?.qualityFlags ??
+    classifyReplayQuality({
+      mapId: replay.meta.mapId,
+      mode: replay.meta.mode,
+      roomType: replay.meta.roomType ?? (replay.meta.mode === "training" ? "training" : "custom"),
+      durationMs: replay.meta.durationMs,
+      liveStartMs: replay.meta.liveStartMs,
+      finalScore: replay.meta.finalScore,
+      scoreLimit: replay.meta.scoreLimit,
+      timeLimitSec: replay.meta.timeLimitSec,
+      players: replay.players,
+    }).qualityFlags;
+  const flagOverride = opts?.flagOverride ?? null;
+
   return {
     id,
     sha256,
@@ -58,6 +78,8 @@ export function buildReplaySummary(
     roomType: replay.meta.roomType ?? (replay.meta.mode === "training" ? "training" : "custom"),
     hasRules: replay.meta.hasRules,
     liveStartMs: replay.meta.liveStartMs,
+    scoreLimit: replay.meta.scoreLimit,
+    timeLimitSec: replay.meta.timeLimitSec,
     durationMs: replay.meta.durationMs,
     finalScore: replay.meta.finalScore,
     scrimId: opts?.scrimId ?? null,
@@ -85,6 +107,9 @@ export function buildReplaySummary(
     })),
     roundsCount: replay.rounds.length,
     killsCount: replay.events.filter((e) => e.type === "kill").length,
+    qualityFlags: computedFlags,
+    flagOverride,
+    isFlagged: isReplayEffectivelyFlagged(computedFlags, flagOverride),
     createdAt: opts?.createdAt ?? Date.now(),
   };
 }
@@ -154,10 +179,25 @@ export function ingestParsedReplay(
 
   const resolvedRoomType =
     parsed.meta.roomType ?? (parsed.meta.mode === "training" ? "training" : "custom");
-  if (resolvedRoomType !== "custom") {
+  const quality = classifyReplayQuality({
+    mapId: parsed.meta.mapId,
+    mode: parsed.meta.mode,
+    roomType: resolvedRoomType,
+    durationMs: parsed.meta.durationMs,
+    liveStartMs: parsed.meta.liveStartMs,
+    finalScore: parsed.meta.finalScore,
+    scoreLimit: parsed.meta.scoreLimit,
+    timeLimitSec: parsed.meta.timeLimitSec,
+    players: parsed.players,
+  });
+  if (quality.rejectReasons.length > 0) {
+    const code = quality.rejectReasons.includes("non_custom_room")
+      ? "NON_CUSTOM_ROOM_REJECTED"
+      : "REPLAY_QUALITY_REJECTED";
     throw new ReplayDecodeError(
-      `Only Custom Room competitive scrim replays are accepted (${resolvedRoomType} matches are excluded).`,
-      "NON_CUSTOM_ROOM_REJECTED",
+      quality.message ?? `Only Custom Room competitive scrim replays are accepted (${resolvedRoomType} matches are excluded).`,
+      code,
+      quality.rejectReasons,
     );
   }
 
@@ -177,6 +217,17 @@ export function ingestParsedReplay(
     : null;
   if (sameMatch) {
     const mergedReplay = mergePovReplays([sameMatch.replay, parsed]);
+    const mergedQuality = classifyReplayQuality({
+      mapId: mergedReplay.meta.mapId,
+      mode: mergedReplay.meta.mode,
+      roomType: mergedReplay.meta.roomType ?? (mergedReplay.meta.mode === "training" ? "training" : "custom"),
+      durationMs: mergedReplay.meta.durationMs,
+      liveStartMs: mergedReplay.meta.liveStartMs,
+      finalScore: mergedReplay.meta.finalScore,
+      scoreLimit: mergedReplay.meta.scoreLimit,
+      timeLimitSec: mergedReplay.meta.timeLimitSec,
+      players: mergedReplay.players,
+    });
     const mergedSummary = buildReplaySummary(
       sameMatch.meta.id,
       sameMatch.meta.sha256,
@@ -188,6 +239,8 @@ export function ingestParsedReplay(
         teamTag: sameMatch.meta.teamTag ?? null,
         notes: sameMatch.meta.notes,
         createdAt: sameMatch.meta.createdAt,
+        qualityFlags: mergedQuality.qualityFlags,
+        flagOverride: sameMatch.meta.flagOverride ?? null,
       },
     );
     const mergedCrepPath =
@@ -226,6 +279,8 @@ export function ingestParsedReplay(
     teamTag: effectiveTeamTag,
     notes: opts?.notes ?? null,
     createdAt,
+    qualityFlags: quality.qualityFlags,
+    flagOverride: null,
   });
 
   const crepPath = saveCrepFile(dataDir, id, parsed);
@@ -250,6 +305,9 @@ export function ingestParsedReplay(
     scrimId: opts?.scrimId ?? null,
     teamTag: effectiveTeamTag,
     notes: opts?.notes ?? null,
+    qualityFlags: quality.qualityFlags,
+    flagOverride: null,
+    isFlagged: quality.qualityFlags.length > 0,
     createdAt,
   };
 

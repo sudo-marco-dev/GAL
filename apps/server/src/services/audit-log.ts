@@ -4,7 +4,10 @@ import type { AuthenticatedUser } from "./supabase.js";
 export type AuditAction =
   | "replay.import"
   | "replay.merge_pov"
+  | "replay.duplicate"
+  | "replay.rejected"
   | "replay.update"
+  | "replay.flag_override"
   | "replay.delete"
   | "scrim.create"
   | "scrim.update"
@@ -33,6 +36,34 @@ export interface TeamAuditEntryInput {
   entityId?: string | null;
   summary: string;
   metadata?: Record<string, unknown>;
+}
+
+/**
+ * Resolves user IDs to safe display names (display_name or email local-part)
+ * so raw email addresses are never leaked to non-admin clients.
+ */
+export async function resolveProfileNameMap(
+  admin: SupabaseClient,
+  userIds: Array<string | null | undefined>,
+): Promise<Map<string, string>> {
+  const unique = Array.from(new Set(userIds.filter((id): id is string => Boolean(id && id.trim()))));
+  const map = new Map<string, string>();
+  if (unique.length === 0) return map;
+
+  const { data } = await admin
+    .from("profiles")
+    .select("id, display_name, email")
+    .in("id", unique);
+
+  for (const row of data ?? []) {
+    const id = String(row.id ?? "");
+    if (!id) continue;
+    const display = row.display_name ? String(row.display_name).trim() : "";
+    const emailLocal = row.email ? String(row.email).split("@")[0].trim() : "";
+    if (display) map.set(id, display);
+    else if (emailLocal) map.set(id, emailLocal);
+  }
+  return map;
 }
 
 /**

@@ -291,10 +291,14 @@ export interface DecoderPlugin {
 
 export class ReplayDecodeError extends Error {
   public readonly code: string;
+  public readonly reasons?: string[];
 
-  constructor(message: string, code = "REPLAY_DECODE_ERROR") {
+  constructor(message: string, code = "REPLAY_DECODE_ERROR", reasons?: string[]) {
     super(message);
     this.name = "ReplayDecodeError";
     this.code = code;
+    if (reasons && reasons.length > 0) {
+      this.reasons = reasons;
+    }
   }
 }

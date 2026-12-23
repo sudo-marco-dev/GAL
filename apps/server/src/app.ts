@@ -81,9 +81,11 @@ export async function buildServer(opts: ServerOptions = {}): Promise<ServerInsta
       });
     }
     if (err instanceof ReplayDecodeError) {
-      return reply.code(400).send({
+      const status = err.code === "REPLAY_QUALITY_REJECTED" ? 422 : 400;
+      return reply.code(status).send({
         error: err.message,
         code: err.code,
+        ...(err.reasons ? { reasons: err.reasons } : {}),
       });
     }
     const statusCode =

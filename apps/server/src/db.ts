@@ -3,7 +3,17 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { AffineMatrix, PixelPoint2D, WorldPoint2D } from "@codm/analytics";
 import { getEquivalentMapIds } from "@codm/maps";
-import { lookupMap, type GameMode, type MatchReplayV1, type ReplayRegion, type TeamId } from "@codm/replay-parser";
+import {
+  classifyReplayQuality,
+  isReplayEffectivelyFlagged,
+  lookupMap,
+  type GameMode,
+  type MatchReplayV1,
+  type ReplayFlagOverride,
+  type ReplayQualityFlag,
+  type ReplayRegion,
+  type TeamId,
+} from "@codm/replay-parser";
 import { deleteCrepFile, loadCrepFile, saveCrepToPath } from "./services/crep-store.js";
 import type {
   AnnotationRecord,
@@ -38,6 +48,8 @@ export interface ReplayQueryFilter {
   toMs?: number;
   opponent?: string;
   includeTraining?: boolean;
+  includeFlagged?: boolean;
+  onlyFlagged?: boolean;
   requireHuman?: boolean;
   limit?: number;
 }
@@ -72,6 +84,9 @@ interface RawReplayRow {
   scrim_id: string | null;
   team_tag?: string | null;
   notes: string | null;
+  quality_flags_json?: string | null;
+  flag_override?: string | null;
+  is_flagged_effective?: number | null;
   parsed_json: string;
   summary_json: string;
   created_at: number;
@@ -214,12 +229,28 @@ function inferRoomTypeFromReplayMeta(meta: { mode?: string; roomType?: string; p
   return "custom";
 }
 
+function parseQualityFlagsJson(raw?: string | null): ReplayQualityFlag[] {
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? (arr.filter((v): v is ReplayQualityFlag => typeof v === "string")) : [];
+  } catch {
+    return [];
+  }
+}
+
+function normalizeFlagOverride(raw?: string | null): ReplayFlagOverride | null {
+  return raw === "keep" || raw === "flagged" ? raw : null;
+}
+
 function hydrateSummary(
   rawJson: string,
   mapId: number,
   rowRoomType?: string | null,
   rowTeamTag?: string | null,
   customNames?: Map<number, string>,
+  rowQualityFlagsJson?: string | null,
+  rowFlagOverride?: string | null,
 ): ReplaySummary {
   const s = JSON.parse(rawJson) as ReplaySummary;
   const rt =
@@ -228,7 +259,23 @@ function hydrateSummary(
       ? rowRoomType
       : inferRoomTypeFromReplayMeta({ mode: s.mode }));
   const teamTag = rowTeamTag !== undefined ? rowTeamTag : (s.teamTag ?? null);
-  return { ...s, mapName: resolveDisplayMapName(mapId, s.mapName, customNames), roomType: rt, teamTag };
+  const qualityFlags =
+    rowQualityFlagsJson !== undefined && rowQualityFlagsJson !== null
+      ? parseQualityFlagsJson(rowQualityFlagsJson)
+      : (s.qualityFlags ?? []);
+  const flagOverride =
+    rowFlagOverride !== undefined
+      ? normalizeFlagOverride(rowFlagOverride)
+      : normalizeFlagOverride(s.flagOverride ?? null);
+  return {
+    ...s,
+    mapName: resolveDisplayMapName(mapId, s.mapName, customNames),
+    roomType: rt,
+    teamTag,
+    qualityFlags,
+    flagOverride,
+    isFlagged: isReplayEffectivelyFlagged(qualityFlags, flagOverride),
+  };
 }
 
 function hydrateReplay(
@@ -261,6 +308,8 @@ function mapScrimRow(row: RawScrimRow): ScrimRecord {
 }
 
 function mapReplayMetaRow(row: RawReplayRow, customNames?: Map<number, string>): ReplayRowMeta {
+  const qualityFlags = parseQualityFlagsJson(row.quality_flags_json);
+  const flagOverride = normalizeFlagOverride(row.flag_override);
   return {
     id: row.id,
     sha256: row.sha256,
@@ -286,6 +335,12 @@ function mapReplayMetaRow(row: RawReplayRow, customNames?: Map<number, string>):
     scrimId: row.scrim_id,
     teamTag: row.team_tag ?? null,
     notes: row.notes,
+    qualityFlags,
+    flagOverride,
+    isFlagged:
+      row.is_flagged_effective !== undefined && row.is_flagged_effective !== null
+        ? Boolean(row.is_flagged_effective)
+        : isReplayEffectivelyFlagged(qualityFlags, flagOverride),
     createdAt: row.created_at,
   };
 }
@@ -678,6 +733,85 @@ export class AppDatabase {
       this.db.exec("ALTER TABLE replays ADD COLUMN crep_path TEXT");
     } catch {
       // Column already exists
+    }
+    try {
+      this.db.exec("ALTER TABLE replays ADD COLUMN quality_flags_json TEXT NOT NULL DEFAULT '[]'");
+    } catch {
+      // Column already exists
+    }
+    try {
+      this.db.exec("ALTER TABLE replays ADD COLUMN flag_override TEXT");
+    } catch {
+      // Column already exists
+    }
+    try {
+      this.db.exec("ALTER TABLE replays ADD COLUMN is_flagged_effective INTEGER NOT NULL DEFAULT 0");
+    } catch {
+      // Column already exists
+    }
+    try {
+      this.db.exec(
+        "CREATE INDEX IF NOT EXISTS idx_replays_flagged_recorded ON replays(is_flagged_effective, recorded_at)",
+      );
+    } catch {
+      // Index exists
+    }
+
+    // Backfill quality flags for existing local SQLite rows on startup
+    const existingRows = this.db
+      .prepare(
+        "SELECT id, map_id, mode, room_type, duration_ms, score_team0, score_team1, quality_flags_json, flag_override, is_flagged_effective, summary_json FROM replays",
+      )
+      .all() as Array<{
+      id: string;
+      map_id: number;
+      mode: string;
+      room_type?: string | null;
+      duration_ms: number;
+      score_team0: number;
+      score_team1: number;
+      quality_flags_json?: string | null;
+      flag_override?: string | null;
+      is_flagged_effective?: number | null;
+      summary_json: string;
+    }>;
+    if (existingRows.length > 0) {
+      const updStmt = this.db.prepare(
+        "UPDATE replays SET quality_flags_json = ?, is_flagged_effective = ?, summary_json = ? WHERE id = ?",
+      );
+      for (const row of existingRows) {
+        let s: ReplaySummary;
+        try {
+          s = JSON.parse(row.summary_json) as ReplaySummary;
+        } catch {
+          continue;
+        }
+        const computed = classifyReplayQuality({
+          mapId: row.map_id,
+          mode: row.mode as GameMode,
+          roomType:
+            row.room_type === "custom" || row.room_type === "ranked" || row.room_type === "training"
+              ? row.room_type
+              : undefined,
+          durationMs: row.duration_ms,
+          liveStartMs: s.liveStartMs,
+          finalScore: [row.score_team0, row.score_team1],
+          scoreLimit: s.scoreLimit,
+          timeLimitSec: s.timeLimitSec,
+          players: s.players ?? [],
+        }).qualityFlags;
+        const override = normalizeFlagOverride(row.flag_override);
+        const eff = isReplayEffectivelyFlagged(computed, override) ? 1 : 0;
+        const nextJson = JSON.stringify(computed);
+        if (nextJson !== (row.quality_flags_json ?? "[]") || eff !== Number(row.is_flagged_effective ?? 0)) {
+          updStmt.run(
+            nextJson,
+            eff,
+            JSON.stringify({ ...s, qualityFlags: computed, flagOverride: override, isFlagged: eff === 1 }),
+            row.id,
+          );
+        }
+      }
     }
   }
 
@@ -1310,6 +1444,11 @@ export class AppDatabase {
     if (filter?.includeTraining === false) {
       where.push("r.mode != 'training'");
     }
+    if (filter?.onlyFlagged) {
+      where.push("r.is_flagged_effective = 1");
+    } else if (!filter?.includeFlagged) {
+      where.push("r.is_flagged_effective = 0");
+    }
 
     return {
       whereSql: where.length > 0 ? ` WHERE ${where.join(" AND ")}` : "",
@@ -1318,9 +1457,18 @@ export class AppDatabase {
     };
   }
 
+  public countFlaggedReplays(): number {
+    const row = this.db
+      .prepare("SELECT COUNT(*) AS cnt FROM replays WHERE is_flagged_effective = 1")
+      .get() as { cnt: number } | undefined;
+    return Number(row?.cnt ?? 0);
+  }
+
   public getRoomCounts(): { custom: number; ranked: number; training: number } {
     const rows = this.db
-      .prepare("SELECT mode, room_type, COUNT(*) AS cnt FROM replays GROUP BY mode, room_type")
+      .prepare(
+        "SELECT mode, room_type, COUNT(*) AS cnt FROM replays WHERE is_flagged_effective = 0 GROUP BY mode, room_type",
+      )
       .all() as Array<{ mode: string; room_type: string | null; cnt: number }>;
 
     const counts = { custom: 0, ranked: 0, training: 0 };
@@ -1341,7 +1489,8 @@ export class AppDatabase {
     const { whereSql, params, roster } = this.buildReplayWhereClause(filter);
     const limitSql = !roster && filter?.limit ? ` LIMIT ${Math.max(1, Math.floor(filter.limit))}` : "";
     const sql =
-      `SELECT r.map_id, r.room_type, COALESCE(r.team_tag, s.team_tag) AS effective_team_tag, r.summary_json ` +
+      `SELECT r.map_id, r.room_type, COALESCE(r.team_tag, s.team_tag) AS effective_team_tag, ` +
+      `r.quality_flags_json, r.flag_override, r.summary_json ` +
       `FROM replays r LEFT JOIN scrims s ON s.id = r.scrim_id${whereSql} ` +
       `ORDER BY r.recorded_at DESC, r.created_at DESC${limitSql}`;
 
@@ -1349,11 +1498,21 @@ export class AppDatabase {
       map_id: number;
       room_type?: string | null;
       effective_team_tag?: string | null;
+      quality_flags_json?: string | null;
+      flag_override?: string | null;
       summary_json: string;
     }>;
     let out = rows.map((r) =>
       this.enrichSummaryWithFocus(
-        hydrateSummary(r.summary_json, r.map_id, r.room_type, r.effective_team_tag ?? null, customNames),
+        hydrateSummary(
+          r.summary_json,
+          r.map_id,
+          r.room_type,
+          r.effective_team_tag ?? null,
+          customNames,
+          r.quality_flags_json,
+          r.flag_override,
+        ),
         { rosterId: roster?.id ?? null, playerId: filter?.focusPlayerId },
       ),
     );
@@ -1407,7 +1566,7 @@ export class AppDatabase {
     const limitSql = !roster && filter.limit ? ` LIMIT ${Math.max(1, Math.floor(filter.limit))}` : "";
     const sql =
       `SELECT r.id, r.map_id, r.room_type, COALESCE(r.team_tag, s.team_tag) AS effective_team_tag, ` +
-      `r.summary_json, c.schema_version, c.analytics_json ` +
+      `r.quality_flags_json, r.flag_override, r.summary_json, c.schema_version, c.analytics_json ` +
       `FROM replays r ` +
       `LEFT JOIN scrims s ON s.id = r.scrim_id ` +
       `LEFT JOIN replay_analytics_cache c ON c.replay_id = r.id` +
@@ -1419,6 +1578,8 @@ export class AppDatabase {
       map_id: number;
       room_type?: string | null;
       effective_team_tag?: string | null;
+      quality_flags_json?: string | null;
+      flag_override?: string | null;
       summary_json: string;
       schema_version?: number | null;
       analytics_json?: string | null;
@@ -1427,7 +1588,15 @@ export class AppDatabase {
     let out = rows
       .map((r) => {
         const summary = this.enrichSummaryWithFocus(
-          hydrateSummary(r.summary_json, r.map_id, r.room_type, r.effective_team_tag ?? null, customNames),
+          hydrateSummary(
+            r.summary_json,
+            r.map_id,
+            r.room_type,
+            r.effective_team_tag ?? null,
+            customNames,
+            r.quality_flags_json,
+            r.flag_override,
+          ),
           { rosterId: roster?.id ?? null, playerId: filter.focusPlayerId },
         );
         if (roster && !this.doesSummaryMatchRoster(summary, roster)) {
@@ -1474,7 +1643,15 @@ export class AppDatabase {
     const out: Array<{ meta: ReplayRowMeta; summary: ReplaySummary; replay: MatchReplayV1 }> = [];
     for (const row of rows) {
       const summary = this.enrichSummaryWithFocus(
-        hydrateSummary(row.summary_json, row.map_id, row.room_type, row.effective_team_tag ?? null, customNames),
+        hydrateSummary(
+          row.summary_json,
+          row.map_id,
+          row.room_type,
+          row.effective_team_tag ?? null,
+          customNames,
+          row.quality_flags_json,
+          row.flag_override,
+        ),
         { rosterId: roster?.id ?? null, playerId: filter?.focusPlayerId },
       );
       if (roster && !this.doesSummaryMatchRoster(summary, roster)) continue;
@@ -1499,7 +1676,17 @@ export class AppDatabase {
       .all() as unknown as RawReplayRow[];
     return rows.map((row) => ({
       meta: mapReplayMetaRow(row, customNames),
-      summary: this.enrichSummaryWithFocus(hydrateSummary(row.summary_json, row.map_id, row.room_type, row.team_tag ?? null, customNames)),
+      summary: this.enrichSummaryWithFocus(
+        hydrateSummary(
+          row.summary_json,
+          row.map_id,
+          row.room_type,
+          row.team_tag ?? null,
+          customNames,
+          row.quality_flags_json,
+          row.flag_override,
+        ),
+      ),
       replay: hydrateReplay(row.parsed_json, customNames, row.crep_path),
     }));
   }
@@ -1512,14 +1699,18 @@ export class AppDatabase {
     const rt = meta.roomType ?? summary.roomType ?? inferRoomTypeFromReplayMeta(replay.meta);
     const crepPath = meta.crepPath ?? null;
     const parsedJson = crepPath ? "" : JSON.stringify(replay);
+    const qFlags = meta.qualityFlags ?? summary.qualityFlags ?? [];
+    const override = normalizeFlagOverride(meta.flagOverride ?? summary.flagOverride ?? null);
+    const eff = isReplayEffectivelyFlagged(qFlags, override) ? 1 : 0;
     this.db
       .prepare(`
         INSERT INTO replays (
           id, sha256, filename, raw_path, crep_path, region, package_name,
           match_session_id, recorded_at, map_id, map_name, mode, room_type,
           duration_ms, score_team0, score_team1, scrim_id, team_tag, notes,
+          quality_flags_json, flag_override, is_flagged_effective,
           parsed_json, summary_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         meta.id,
@@ -1541,8 +1732,11 @@ export class AppDatabase {
         meta.scrimId,
         meta.teamTag ?? summary.teamTag ?? null,
         meta.notes,
+        JSON.stringify(qFlags),
+        override,
+        eff,
         parsedJson,
-        JSON.stringify(summary),
+        JSON.stringify({ ...summary, qualityFlags: qFlags, flagOverride: override, isFlagged: eff === 1 }),
         meta.createdAt,
       );
     this.bumpMutationVersion();
@@ -1556,14 +1750,18 @@ export class AppDatabase {
     const rt = meta.roomType ?? summary.roomType ?? inferRoomTypeFromReplayMeta(replay.meta);
     const crepPath = meta.crepPath ?? null;
     const parsedJson = crepPath ? "" : JSON.stringify(replay);
+    const qFlags = meta.qualityFlags ?? summary.qualityFlags ?? [];
+    const override = normalizeFlagOverride(meta.flagOverride ?? summary.flagOverride ?? null);
+    const eff = isReplayEffectivelyFlagged(qFlags, override) ? 1 : 0;
     this.db
       .prepare(`
         INSERT INTO replays (
           id, sha256, filename, raw_path, crep_path, region, package_name,
           match_session_id, recorded_at, map_id, map_name, mode, room_type,
           duration_ms, score_team0, score_team1, scrim_id, team_tag, notes,
+          quality_flags_json, flag_override, is_flagged_effective,
           parsed_json, summary_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(sha256) DO UPDATE SET
           scrim_id = COALESCE(excluded.scrim_id, replays.scrim_id),
           team_tag = COALESCE(excluded.team_tag, replays.team_tag),
@@ -1571,6 +1769,9 @@ export class AppDatabase {
           room_type = excluded.room_type,
           notes = COALESCE(excluded.notes, replays.notes),
           crep_path = COALESCE(excluded.crep_path, replays.crep_path),
+          quality_flags_json = excluded.quality_flags_json,
+          flag_override = COALESCE(excluded.flag_override, replays.flag_override),
+          is_flagged_effective = excluded.is_flagged_effective,
           parsed_json = excluded.parsed_json,
           summary_json = excluded.summary_json
       `)
@@ -1594,8 +1795,11 @@ export class AppDatabase {
         meta.scrimId,
         meta.teamTag ?? summary.teamTag ?? null,
         meta.notes,
+        JSON.stringify(qFlags),
+        override,
+        eff,
         parsedJson,
-        JSON.stringify(summary),
+        JSON.stringify({ ...summary, qualityFlags: qFlags, flagOverride: override, isFlagged: eff === 1 }),
         meta.createdAt,
       );
     this.bumpMutationVersion();
@@ -1603,7 +1807,13 @@ export class AppDatabase {
 
   public updateReplayMetadata(
     id: string,
-    patch: { scrimId?: string | null; teamTag?: string | null; mapName?: string; notes?: string | null },
+    patch: {
+      scrimId?: string | null;
+      teamTag?: string | null;
+      mapName?: string;
+      notes?: string | null;
+      flagOverride?: ReplayFlagOverride | null;
+    },
   ): { meta: ReplayRowMeta; summary: ReplaySummary } | null {
     const existing = this.getReplayFullById(id);
     if (!existing) return null;
@@ -1612,6 +1822,12 @@ export class AppDatabase {
     const nextTeamTag = patch.teamTag !== undefined ? patch.teamTag : (existing.meta.teamTag ?? null);
     const nextMapName = patch.mapName !== undefined ? patch.mapName : existing.meta.mapName;
     const nextNotes = patch.notes !== undefined ? patch.notes : existing.meta.notes;
+    const nextOverride =
+      patch.flagOverride !== undefined
+        ? normalizeFlagOverride(patch.flagOverride)
+        : normalizeFlagOverride(existing.meta.flagOverride ?? null);
+    const qFlags = existing.meta.qualityFlags ?? existing.summary.qualityFlags ?? [];
+    const nextFlagged = isReplayEffectivelyFlagged(qFlags, nextOverride);
 
     const nextReplay: MatchReplayV1 = {
       ...existing.replay,
@@ -1626,6 +1842,9 @@ export class AppDatabase {
       teamTag: nextTeamTag,
       mapName: nextMapName,
       notes: nextNotes,
+      qualityFlags: qFlags,
+      flagOverride: nextOverride,
+      isFlagged: nextFlagged,
     };
     const nextMeta: ReplayRowMeta = {
       ...existing.meta,
@@ -1633,6 +1852,9 @@ export class AppDatabase {
       teamTag: nextTeamTag,
       mapName: nextMapName,
       notes: nextNotes,
+      qualityFlags: qFlags,
+      flagOverride: nextOverride,
+      isFlagged: nextFlagged,
     };
 
     const nextCrepPath = existing.meta.crepPath ?? null;
@@ -1643,7 +1865,7 @@ export class AppDatabase {
     this.db
       .prepare(`
         UPDATE replays
-        SET scrim_id = ?, team_tag = ?, map_name = ?, notes = ?, parsed_json = ?, summary_json = ?
+        SET scrim_id = ?, team_tag = ?, map_name = ?, notes = ?, flag_override = ?, is_flagged_effective = ?, parsed_json = ?, summary_json = ?
         WHERE id = ?
       `)
       .run(
@@ -1651,6 +1873,8 @@ export class AppDatabase {
         nextTeamTag,
         nextMapName,
         nextNotes,
+        nextOverride,
+        nextFlagged ? 1 : 0,
         nextCrepPath ? "" : JSON.stringify(nextReplay),
         JSON.stringify(nextSummary),
         id,
@@ -1667,16 +1891,19 @@ export class AppDatabase {
     crepPath?: string | null,
   ): void {
     const existingRow = this.db
-      .prepare("SELECT crep_path FROM replays WHERE id = ?")
-      .get(id) as { crep_path?: string | null } | undefined;
+      .prepare("SELECT crep_path, flag_override FROM replays WHERE id = ?")
+      .get(id) as { crep_path?: string | null; flag_override?: string | null } | undefined;
     const effectiveCrepPath = crepPath ?? existingRow?.crep_path ?? null;
     if (effectiveCrepPath) {
       saveCrepToPath(effectiveCrepPath, mergedReplay);
     }
+    const qFlags = mergedSummary.qualityFlags ?? [];
+    const override = normalizeFlagOverride(mergedSummary.flagOverride ?? existingRow?.flag_override ?? null);
+    const eff = isReplayEffectivelyFlagged(qFlags, override) ? 1 : 0;
     this.db
       .prepare(`
         UPDATE replays
-        SET duration_ms = ?, score_team0 = ?, score_team1 = ?, crep_path = ?, parsed_json = ?, summary_json = ?
+        SET duration_ms = ?, score_team0 = ?, score_team1 = ?, crep_path = ?, quality_flags_json = ?, is_flagged_effective = ?, parsed_json = ?, summary_json = ?
         WHERE id = ?
       `)
       .run(
@@ -1684,8 +1911,10 @@ export class AppDatabase {
         mergedReplay.meta.finalScore[0],
         mergedReplay.meta.finalScore[1],
         effectiveCrepPath,
+        JSON.stringify(qFlags),
+        eff,
         effectiveCrepPath ? "" : JSON.stringify(mergedReplay),
-        JSON.stringify(mergedSummary),
+        JSON.stringify({ ...mergedSummary, qualityFlags: qFlags, flagOverride: override, isFlagged: eff === 1 }),
         id,
       );
     this.bumpMutationVersion();
