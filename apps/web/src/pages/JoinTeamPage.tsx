@@ -1,12 +1,16 @@
 import React, { useState } from "react";
 import { motion } from "motion/react";
-import { KeyRound, Loader2, LogOut, Plus } from "lucide-react";
+import { KeyRound, Loader2, LogOut, Plus, Search } from "lucide-react";
 import { TACTICAL_EASE, TacticalReticleBg } from "../components/MotionPrimitives";
+import { TeamDirectoryPanel } from "../components/TeamDirectoryPanel";
 import { useAuth } from "../context/AuthContext";
 import { PrismLogoMark } from "./AuthGatePage";
 
+type JoinTab = "invite" | "apply";
+
 export const JoinTeamPage: React.FC = () => {
   const { profile, redeemInviteCode, createTeamAsAdmin, signOut } = useAuth();
+  const [tab, setTab] = useState<JoinTab>("invite");
   const [inviteCode, setInviteCode] = useState("");
   const [teamName, setTeamName] = useState("Nerius Main 5");
   const [clanTag, setClanTag] = useState("NER");
@@ -42,22 +46,22 @@ export const JoinTeamPage: React.FC = () => {
   };
 
   return (
-    <div className="prism-grid-bg relative min-h-screen text-bone flex items-center justify-center p-4 overflow-hidden">
+    <div className="prism-grid-bg relative min-h-screen text-bone flex items-center justify-center p-4 sm:p-6 overflow-x-clip">
       <TacticalReticleBg />
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.26, ease: TACTICAL_EASE }}
-        className="prism-ticks relative z-10 w-full max-w-md rounded-[10px] border border-white/[0.12] bg-surface p-7 space-y-6 shadow-2xl"
+        className="prism-ticks relative z-10 w-full max-w-2xl rounded-[10px] border border-white/[0.12] bg-surface p-5 sm:p-7 space-y-5 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-lg border border-prism/40 bg-prism/15 flex items-center justify-center text-prism shrink-0">
               <PrismLogoMark className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h1 className="text-base font-semibold text-white leading-none">Join a PRISM Team</h1>
-              <p className="text-xs text-slate-400 mt-1 leading-none">
+              <p className="text-xs text-slate-400 mt-1 leading-none truncate">
                 Signed in as {profile?.displayName ?? profile?.email}
               </p>
             </div>
@@ -65,7 +69,7 @@ export const JoinTeamPage: React.FC = () => {
           <button
             type="button"
             onClick={() => void signOut()}
-            className="text-slate-400 hover:text-white inline-flex items-center gap-1.5 text-xs"
+            className="text-slate-400 hover:text-white inline-flex items-center gap-1.5 text-xs shrink-0"
             title="Sign out"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -73,34 +77,83 @@ export const JoinTeamPage: React.FC = () => {
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleRedeem(e)} className="space-y-3">
-          <div className="space-y-1">
-            <label htmlFor="invite-code" className="text-xs text-slate-300">
-              Team Invite Code
-            </label>
-            <input
-              id="invite-code"
-              type="text"
-              required
-              value={inviteCode}
-              onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-              placeholder="e.g. NER-MAIN5-8K2P"
-              className="w-full h-9 rounded-md border border-white/10 bg-[#08090a] px-3 text-xs font-mono tracking-wider text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-prism/60"
-            />
-          </div>
+        {/* Mode Switcher */}
+        <div className="grid grid-cols-2 rounded-md border border-white/10 bg-[#0c0e11] p-0.5 text-xs gap-0.5">
           <button
-            type="submit"
-            disabled={busy !== null}
-            className="w-full h-9 rounded-md bg-bone hover:bg-white text-canvas text-xs font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.98] disabled:opacity-50"
+            type="button"
+            onClick={() => {
+              setTab("invite");
+              setErrorMsg(null);
+            }}
+            className={`h-9 rounded inline-flex items-center justify-center gap-1.5 font-medium transition-colors ${
+              tab === "invite"
+                ? "prism-active-surface text-[#f4f5f7]"
+                : "text-[#a0a6b2] hover:text-[#f4f5f7]"
+            }`}
           >
-            {busy === "invite" ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <KeyRound className="w-3.5 h-3.5" />
-            )}
-            Redeem invite code
+            <KeyRound className={`w-3.5 h-3.5 ${tab === "invite" ? "text-prism" : "text-[#6c7382]"}`} />
+            Invite Code
           </button>
-        </form>
+          <button
+            type="button"
+            onClick={() => {
+              setTab("apply");
+              setErrorMsg(null);
+            }}
+            className={`h-9 rounded inline-flex items-center justify-center gap-1.5 font-medium transition-colors ${
+              tab === "apply"
+                ? "prism-active-surface text-[#f4f5f7]"
+                : "text-[#a0a6b2] hover:text-[#f4f5f7]"
+            }`}
+          >
+            <Search className={`w-3.5 h-3.5 ${tab === "apply" ? "text-prism" : "text-[#6c7382]"}`} />
+            Find &amp; Apply
+          </button>
+        </div>
+
+        {tab === "invite" ? (
+          <form onSubmit={(e) => void handleRedeem(e)} className="space-y-3">
+            <div className="space-y-1">
+              <label htmlFor="invite-code" className="text-xs text-slate-300">
+                Team Invite Code
+              </label>
+              <input
+                id="invite-code"
+                type="text"
+                required
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                placeholder="e.g. NER-MAIN5-8K2P"
+                className="w-full h-9 rounded-md border border-white/10 bg-[#08090a] px-3 text-xs font-mono tracking-wider text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-prism/60"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={busy !== null}
+              className="w-full h-9 rounded-md bg-bone hover:bg-white text-canvas text-xs font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.98] disabled:opacity-50"
+            >
+              {busy === "invite" ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <KeyRound className="w-3.5 h-3.5" />
+              )}
+              Redeem invite code
+            </button>
+            <p className="text-[11px] text-ink-3 text-center pt-1">
+              No invite code? Switch to{" "}
+              <button
+                type="button"
+                onClick={() => setTab("apply")}
+                className="text-prism hover:text-prism-soft underline underline-offset-2"
+              >
+                Find &amp; Apply
+              </button>{" "}
+              to search your team and ask the captain for access.
+            </p>
+          </form>
+        ) : (
+          <TeamDirectoryPanel />
+        )}
 
         {profile?.isPlatformAdmin && (
           <div className="pt-4 border-t border-white/10 space-y-3">

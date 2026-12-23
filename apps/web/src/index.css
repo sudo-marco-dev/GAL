@@ -306,3 +306,42 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #333944;
 }
+
+/* Infinite team ticker marquee for the onboarding page */
+@keyframes prism-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.prism-marquee-mask {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 93%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 93%, transparent 100%);
+}
+
+.prism-marquee-track {
+  animation: prism-marquee var(--prism-marquee-duration, 30s) linear infinite;
+  will-change: transform;
+}
+
+.prism-marquee-mask:hover .prism-marquee-track,
+.prism-marquee-mask:focus-within .prism-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prism-marquee-track {
+    animation: none;
+    width: auto;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .prism-marquee-mask {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+

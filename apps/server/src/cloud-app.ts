@@ -4,6 +4,8 @@ import { ReplayDecodeError } from "@codm/replay-parser";
 import { cloudCompatAnalyticsRoutes } from "./routes/cloud-compat-analytics.js";
 import { cloudCompatRoutes } from "./routes/cloud-compat.js";
 import { cloudReplaysRoutes } from "./routes/cloud-replays.js";
+import { publicStatsRoutes } from "./routes/public-stats.js";
+import { teamApplicationsRoutes } from "./routes/team-applications.js";
 import { teamsRoutes } from "./routes/teams.js";
 import { isCloudSupabaseEnabled } from "./services/supabase.js";
 
@@ -82,7 +84,9 @@ export async function buildCloudServer(): Promise<FastifyInstance> {
     dbReady: isCloudSupabaseEnabled(),
   }));
 
+  await app.register(publicStatsRoutes);
   await app.register(teamsRoutes);
+  await app.register(teamApplicationsRoutes);
   await app.register(cloudReplaysRoutes);
   await app.register(cloudCompatRoutes);
   await app.register(cloudCompatAnalyticsRoutes);

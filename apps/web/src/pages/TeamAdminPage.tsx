@@ -1,8 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   History,
+  Inbox,
   KeyRound,
   Link2,
   Loader2,
@@ -14,20 +18,25 @@ import {
   Trash2,
   UserMinus,
   Users,
+  XCircle,
 } from "lucide-react";
 import { PlayerAliasModal } from "../components/PlayerAliasModal";
+import { TeamDirectoryPanel } from "../components/TeamDirectoryPanel";
 import { useAuth } from "../context/AuthContext";
 import { fetchKnownPlayers, type KnownPlayerRecord } from "../lib/api";
 import {
   createTeamInvite,
+  fetchTeamApplications,
   fetchTeamAuditLogs,
   fetchTeamInvites,
   linkOwnCodmUid,
   removeTeamMember,
+  reviewTeamApplication,
   revokeTeamInvite,
   updateTeamMemberRole,
   updateTeamWorkspace,
   type CloudInviteRecord,
+  type TeamApplicationRecord,
   type TeamAuditLogEntry,
 } from "../lib/cloudApi";
 import { supabase } from "../lib/supabaseClient";
@@ -41,7 +50,7 @@ interface RosterMemberRow {
   codm_player_uid: string | null;
 }
 
-type TeamTab = "roster" | "igns" | "audit";
+type TeamTab = "roster" | "applications" | "igns" | "audit";
 
 const ACTION_GROUP_LABELS: Record<string, string> = {
   replay: "Imports & Replays",
@@ -49,6 +58,7 @@ const ACTION_GROUP_LABELS: Record<string, string> = {
   roster: "Rosters",
   player: "IGN Changes",
   invite: "Invites",
+  application: "Applications",
   member: "Members",
   team: "Team Settings",
 };
@@ -58,17 +68,24 @@ function actionTone(action: string): string {
     action.endsWith(".delete") ||
     action.endsWith(".revoke") ||
     action.endsWith(".remove") ||
-    action.endsWith(".rejected")
+    action.endsWith(".rejected") ||
+    action.endsWith(".reject") ||
+    action.endsWith(".cancel")
   ) {
     return "border-rose-500/30 bg-rose-500/10 text-rose-200";
   }
-  if (action.endsWith(".duplicate")) {
+  if (action.endsWith(".duplicate") || action.endsWith(".submit")) {
     return "border-amber-500/30 bg-amber-500/10 text-amber-200";
   }
   if (action.endsWith(".flag_override")) {
     return "border-prism/30 bg-prism/10 text-prism-soft";
   }
-  if (action.endsWith(".import") || action.endsWith(".merge_pov") || action.endsWith(".join")) {
+  if (
+    action.endsWith(".import") ||
+    action.endsWith(".merge_pov") ||
+    action.endsWith(".join") ||
+    action.endsWith(".approve")
+  ) {
     return "border-prism/30 bg-prism/10 text-prism-hi";
   }
   if (action.includes("alias")) {
@@ -117,6 +134,16 @@ export const TeamAdminPage: React.FC = () => {
   const [joinCode, setJoinCode] = useState("");
   const [joining, setJoining] = useState(false);
   const [joinFeedback, setJoinFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [browseTeamsOpen, setBrowseTeamsOpen] = useState(false);
+
+  const [applications, setApplications] = useState<TeamApplicationRecord[]>([]);
+  const [pendingAppCount, setPendingAppCount] = useState(0);
+  const [appStatusFilter, setAppStatusFilter] = useState<"pending" | "all">("pending");
+  const [appsLoading, setAppsLoading] = useState(false);
+  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
+  const [approveRoleDrafts, setApproveRoleDrafts] = useState<Record<string, "player" | "coach" | "captain">>({});
+  const [rejectingAppId, setRejectingAppId] = useState<string | null>(null);
+  const [rejectNoteDraft, setRejectNoteDraft] = useState("");
 
   const [linkingUid, setLinkingUid] = useState(false);
   const [selectedOwnUid, setSelectedOwnUid] = useState<string>(profile?.codmPlayerUid ?? "");
@@ -124,6 +151,20 @@ export const TeamAdminPage: React.FC = () => {
   useEffect(() => {
     setSelectedOwnUid(profile?.codmPlayerUid ?? "");
   }, [profile?.codmPlayerUid]);
+
+  const loadApplications = useCallback(async () => {
+    if (!authEnabled || !activeTeam || !canManage) return;
+    setAppsLoading(true);
+    try {
+      const res = await fetchTeamApplications(activeTeam.teamId, appStatusFilter);
+      setApplications(res.applications);
+      setPendingAppCount(res.pendingCount);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load team applications");
+    } finally {
+      setAppsLoading(false);
+    }
+  }, [authEnabled, activeTeam, canManage, appStatusFilter]);
 
   const loadData = useCallback(async () => {
     if (!authEnabled || !activeTeam || !supabase) return;
@@ -161,10 +202,18 @@ export const TeamAdminPage: React.FC = () => {
       setPlayers(pRes.players ?? []);
 
       if (canManage) {
-        const invRes = await fetchTeamInvites(activeTeam.teamId);
+        const [invRes, appRes] = await Promise.all([
+          fetchTeamInvites(activeTeam.teamId),
+          fetchTeamApplications(activeTeam.teamId, "pending").catch(() => ({
+            pendingCount: 0,
+            applications: [] as TeamApplicationRecord[],
+          })),
+        ]);
         setInvites(invRes.invites);
+        setPendingAppCount(appRes.pendingCount);
       } else {
         setInvites([]);
+        setPendingAppCount(0);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to load team roster");
@@ -201,6 +250,53 @@ export const TeamAdminPage: React.FC = () => {
       void loadAuditLogs();
     }
   }, [tab, canManage, loadAuditLogs]);
+
+  useEffect(() => {
+    if (tab === "applications" && canManage) {
+      void loadApplications();
+    }
+  }, [tab, canManage, loadApplications]);
+
+  const handleApproveApplication = async (app: TeamApplicationRecord) => {
+    if (!activeTeam) return;
+    const role = approveRoleDrafts[app.id] ?? app.requestedRole;
+    setReviewBusyId(app.id);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      await reviewTeamApplication(activeTeam.teamId, app.id, {
+        decision: "approve",
+        grantedRole: role,
+      });
+      setStatusMsg(`Approved ${app.ign} as ${role}.`);
+      await Promise.all([loadApplications(), loadData()]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to approve application");
+    } finally {
+      setReviewBusyId(null);
+    }
+  };
+
+  const handleRejectApplication = async (app: TeamApplicationRecord) => {
+    if (!activeTeam) return;
+    setReviewBusyId(app.id);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      await reviewTeamApplication(activeTeam.teamId, app.id, {
+        decision: "reject",
+        decisionNote: rejectNoteDraft.trim() || null,
+      });
+      setStatusMsg(`Rejected application from ${app.ign}.`);
+      setRejectingAppId(null);
+      setRejectNoteDraft("");
+      await loadApplications();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to reject application");
+    } finally {
+      setReviewBusyId(null);
+    }
+  };
 
   const sortedPlayersForIgn = useMemo(() => {
     const q = ignSearch.trim().toLowerCase();
@@ -365,14 +461,25 @@ export const TeamAdminPage: React.FC = () => {
 
         <div className="flex flex-wrap rounded-md border border-white/10 bg-[#0c0e11] p-0.5 text-xs gap-0.5">
           {[
-            { id: "roster" as TeamTab, label: "Roster & Invites", Icon: Users },
+            { id: "roster" as TeamTab, label: "Roster & Invites", Icon: Users, badge: 0 },
+            ...(canManage
+              ? [
+                  {
+                    id: "applications" as TeamTab,
+                    label: "Applications",
+                    Icon: Inbox,
+                    badge: pendingAppCount,
+                  },
+                ]
+              : []),
             {
               id: "igns" as TeamTab,
               label: multiIgnCount > 0 ? `Player IGNs (${multiIgnCount} changed)` : "Player IGNs",
               Icon: Tag,
+              badge: 0,
             },
-            ...(canManage ? [{ id: "audit" as TeamTab, label: "Audit Log", Icon: History }] : []),
-          ].map(({ id, label, Icon }) => {
+            ...(canManage ? [{ id: "audit" as TeamTab, label: "Audit Log", Icon: History, badge: 0 }] : []),
+          ].map(({ id, label, Icon, badge }) => {
             const active = tab === id;
             return (
               <button
@@ -386,7 +493,12 @@ export const TeamAdminPage: React.FC = () => {
                 }`}
               >
                 <Icon className={`w-3.5 h-3.5 ${active ? "text-prism" : "text-[#6c7382]"}`} />
-                {label}
+                <span>{label}</span>
+                {badge > 0 && (
+                  <span className="ml-0.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-prism text-prism-ink font-mono text-[10px] font-bold tabular-nums">
+                    {badge}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -534,6 +646,21 @@ export const TeamAdminPage: React.FC = () => {
                     {joinFeedback.text}
                   </div>
                 )}
+                <div className="pt-2 border-t border-white/[0.06] space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => setBrowseTeamsOpen((v) => !v)}
+                    className="w-full flex items-center justify-between text-xs text-prism hover:text-prism-soft transition-colors"
+                  >
+                    <span>Browse &amp; apply to another team</span>
+                    {browseTeamsOpen ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  {browseTeamsOpen && <TeamDirectoryPanel compact />}
+                </div>
               </div>
             </div>
           </div>
@@ -665,6 +792,194 @@ export const TeamAdminPage: React.FC = () => {
             </div>
           )}
         </>
+      )}
+
+      {tab === "applications" && canManage && (
+        <div className="rounded-lg border border-white/[0.08] bg-[#101214] overflow-hidden">
+          <div className="border-b border-white/[0.08] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-medium text-[#f4f5f7] flex items-center gap-2">
+                <span>Join Applications</span>
+                {pendingAppCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-prism text-prism-ink font-mono text-[10px] font-bold tabular-nums">
+                    {pendingAppCount} pending
+                  </span>
+                )}
+              </h2>
+              <p className="text-xs text-[#a0a6b2]">
+                Approve applicants directly into your roster or reject with an optional note.
+              </p>
+            </div>
+            <div className="flex items-center gap-1 rounded-md border border-white/10 bg-[#08090a] p-0.5 text-[11px]">
+              {(["pending", "all"] as const).map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setAppStatusFilter(status)}
+                  className={`px-2.5 py-1 rounded capitalize transition-colors ${
+                    appStatusFilter === status
+                      ? "bg-[#171a1f] text-bone font-medium"
+                      : "text-ink-3 hover:text-bone"
+                  }`}
+                >
+                  {status === "pending" ? "Pending" : "All"}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {appsLoading ? (
+            <div className="py-10 flex items-center justify-center gap-2 text-xs text-ink-3">
+              <Loader2 className="w-4 h-4 text-prism animate-spin" />
+              Loading applications…
+            </div>
+          ) : applications.length === 0 ? (
+            <div className="px-4 py-10 text-center text-xs text-[#6c7382]">
+              {appStatusFilter === "pending"
+                ? "No pending applications right now."
+                : "No applications submitted yet."}
+            </div>
+          ) : (
+            <div className="divide-y divide-white/[0.06]">
+              {applications.map((app) => {
+                const isPending = app.status === "pending";
+                const isBusy = reviewBusyId === app.id;
+                const isRejecting = rejectingAppId === app.id;
+                const roleValue = approveRoleDrafts[app.id] ?? app.requestedRole;
+                return (
+                  <div key={app.id} className="px-4 py-3.5 space-y-2.5 text-xs">
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-bone">{app.ign}</span>
+                          {app.applicantName && app.applicantName !== app.ign && (
+                            <span className="text-[11px] text-ink-3">({app.applicantName})</span>
+                          )}
+                          <span className="px-1.5 py-0.5 rounded border border-white/10 bg-[#08090a] font-mono text-[10px] text-ink-2 capitalize">
+                            Requested: {app.requestedRole}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] uppercase ${
+                              app.status === "approved"
+                                ? "border-prism/35 bg-prism/10 text-prism-hi"
+                                : app.status === "rejected" || app.status === "cancelled"
+                                  ? "border-rose-500/35 bg-rose-500/10 text-rose-200"
+                                  : "border-amber-500/35 bg-amber-500/10 text-amber-200"
+                            }`}
+                          >
+                            {app.status}
+                          </span>
+                        </div>
+                        {app.applicantEmail && (
+                          <div className="text-[11px] font-mono text-ink-3">{app.applicantEmail}</div>
+                        )}
+                        {app.note && (
+                          <div className="text-xs text-ink-2 bg-[#08090a] border border-white/[0.06] rounded px-2.5 py-1.5 max-w-xl">
+                            “{app.note}”
+                          </div>
+                        )}
+                        <div className="text-[11px] text-ink-3">
+                          Applied {new Date(app.createdAt).toLocaleString()}
+                          {app.reviewedByName && app.reviewedAt && (
+                            <span>
+                              {" "}· Reviewed by {app.reviewedByName}
+                              {app.grantedRole ? ` as ${app.grantedRole}` : ""}
+                            </span>
+                          )}
+                        </div>
+                        {app.decisionNote && (
+                          <div className="text-[11px] text-ink-2">
+                            Decision note: “{app.decisionNote}”
+                          </div>
+                        )}
+                      </div>
+
+                      {isPending && !isRejecting && (
+                        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                          <select
+                            aria-label={`Approve role for ${app.ign}`}
+                            value={roleValue}
+                            disabled={isBusy}
+                            onChange={(e) =>
+                              setApproveRoleDrafts((prev) => ({
+                                ...prev,
+                                [app.id]: e.target.value as "player" | "coach" | "captain",
+                              }))
+                            }
+                            className="h-8 rounded-md border border-white/10 bg-[#08090a] px-2 text-xs text-bone"
+                          >
+                            <option value="player">Player</option>
+                            <option value="coach">Coach</option>
+                            {isCaptainOrAdmin && <option value="captain">Captain</option>}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleApproveApplication(app)}
+                            className="h-8 px-3 rounded-md bg-prism text-prism-ink font-semibold text-xs inline-flex items-center gap-1 hover:bg-prism-soft disabled:opacity-50"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            )}
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setRejectingAppId(app.id);
+                              setRejectNoteDraft("");
+                            }}
+                            className="h-8 px-3 rounded-md border border-rose-500/35 bg-rose-500/10 text-rose-200 font-medium text-xs inline-flex items-center gap-1 hover:bg-rose-500/20 disabled:opacity-50"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {isPending && isRejecting && (
+                      <div className="rounded-md border border-rose-500/25 bg-[#08090a] p-3 flex flex-col sm:flex-row sm:items-center gap-2">
+                        <input
+                          type="text"
+                          maxLength={300}
+                          value={rejectNoteDraft}
+                          onChange={(e) => setRejectNoteDraft(e.target.value)}
+                          placeholder="Optional reason note shown to applicant…"
+                          className="flex-1 h-8 rounded border border-white/10 bg-surface px-2.5 text-xs text-bone placeholder:text-slate-600 focus:outline-none focus:border-rose-400/50"
+                        />
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleRejectApplication(app)}
+                            className="h-8 px-3 rounded bg-rose-500/90 hover:bg-rose-500 text-white text-xs font-semibold disabled:opacity-50"
+                          >
+                            {isBusy ? "Rejecting…" : "Confirm reject"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setRejectingAppId(null);
+                              setRejectNoteDraft("");
+                            }}
+                            className="h-8 px-2.5 rounded border border-white/10 text-xs text-ink-2 hover:text-bone"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       )}
 
       {tab === "igns" && (

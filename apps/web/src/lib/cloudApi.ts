@@ -566,3 +566,117 @@ export async function deleteAdminTeam(
     method: "DELETE",
   });
 }
+
+export interface PublicPrismStats {
+  replaysImported: number;
+  teamsCount: number;
+  playersTracked: number;
+  teams: Array<{ name: string; clanTag: string | null }>;
+  updatedAt: string;
+}
+
+/** Unauthenticated public stats for onboarding page (cached 60s at edge). */
+export async function fetchPublicPrismStats(): Promise<PublicPrismStats> {
+  const res = await fetch("/api/public/stats", {
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return (await res.json()) as PublicPrismStats;
+}
+
+export type TeamApplicationStatus = "pending" | "approved" | "rejected" | "cancelled";
+
+export interface TeamApplicationSummary {
+  id: string;
+  status: TeamApplicationStatus;
+  requestedRole: "player" | "coach";
+  grantedRole: "player" | "coach" | "captain" | null;
+  ign: string;
+  note: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
+export interface TeamDirectoryEntry {
+  teamId: string;
+  name: string;
+  slug: string;
+  clanTag: string | null;
+  memberCount: number;
+  captainNames: string[];
+  myRole: "captain" | "coach" | "player" | null;
+  myApplication: TeamApplicationSummary | null;
+}
+
+export interface MyTeamApplicationRecord extends TeamApplicationSummary {
+  teamId: string;
+  teamName: string;
+  teamSlug: string;
+  teamClanTag: string | null;
+}
+
+export interface TeamApplicationRecord extends TeamApplicationSummary {
+  teamId: string;
+  userId: string;
+  applicantName: string;
+  applicantEmail: string | null;
+  reviewedByName: string | null;
+}
+
+export async function fetchTeamDirectory(query = ""): Promise<{ teams: TeamDirectoryEntry[] }> {
+  const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+  return cloudJson(`/api/teams/directory${qs}`);
+}
+
+export async function fetchMyTeamApplications(): Promise<{ applications: MyTeamApplicationRecord[] }> {
+  return cloudJson("/api/team-applications/mine");
+}
+
+export async function submitTeamApplication(
+  teamId: string,
+  input: { ign: string; requestedRole: "player" | "coach"; note?: string | null },
+): Promise<{ application: MyTeamApplicationRecord }> {
+  return cloudJson(`/api/teams/${encodeURIComponent(teamId)}/applications`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function cancelTeamApplication(
+  applicationId: string,
+): Promise<{ ok: boolean; id: string; status: "cancelled" }> {
+  return cloudJson(`/api/team-applications/${encodeURIComponent(applicationId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchTeamApplications(
+  teamId: string,
+  status: "pending" | "all" = "pending",
+): Promise<{ pendingCount: number; applications: TeamApplicationRecord[] }> {
+  return cloudJson(`/api/teams/${encodeURIComponent(teamId)}/applications?status=${status}`);
+}
+
+export async function reviewTeamApplication(
+  teamId: string,
+  applicationId: string,
+  input: {
+    decision: "approve" | "reject";
+    grantedRole?: "player" | "coach" | "captain";
+    decisionNote?: string | null;
+  },
+): Promise<{ application: TeamApplicationRecord }> {
+  return cloudJson(
+    `/api/teams/${encodeURIComponent(teamId)}/applications/${encodeURIComponent(applicationId)}/review`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+

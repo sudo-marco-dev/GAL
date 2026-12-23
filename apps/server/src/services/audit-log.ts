@@ -22,7 +22,11 @@ export type AuditAction =
   | "member.join"
   | "member.role_update"
   | "member.remove"
-  | "team.update";
+  | "team.update"
+  | "application.submit"
+  | "application.approve"
+  | "application.reject"
+  | "application.cancel";
 
 export interface TeamAuditEntryInput {
   teamId: string;
@@ -32,7 +36,7 @@ export interface TeamAuditEntryInput {
   actorRole?: string | null;
   user?: AuthenticatedUser;
   action: AuditAction;
-  entityType: "replay" | "scrim" | "roster" | "player" | "invite" | "member" | "team";
+  entityType: "replay" | "scrim" | "roster" | "player" | "invite" | "member" | "team" | "application";
   entityId?: string | null;
   summary: string;
   metadata?: Record<string, unknown>;

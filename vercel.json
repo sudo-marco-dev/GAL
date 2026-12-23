@@ -10,6 +10,6 @@
   },
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.ts" },
-    { "source": "/((?!api/|assets/|maps/|guide/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|maps/|guide/|og-image\\.png).*)", "destination": "/index.html" }
   ]
 }
