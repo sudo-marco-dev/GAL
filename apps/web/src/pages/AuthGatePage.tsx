@@ -20,6 +20,7 @@ import { DiscordBrandIcon, GoogleBrandIcon } from "../components/OAuthIcons";
 import { TeamMarquee } from "../components/TeamMarquee";
 import { useAuth } from "../context/AuthContext";
 import { fetchPublicPrismStats, type PublicPrismStats } from "../lib/cloudApi";
+import { detectIosDevice, detectStandalone } from "../lib/pwa";
 
 const VOID_PORTFOLIO_URL = "https://void-builds.vercel.app/";
 const VOID_GITHUB_URL = "https://github.com/sudo-marco-dev";
@@ -293,7 +294,7 @@ export const AuthGatePage: React.FC = () => {
       <TacticalReticleBg />
 
       {/* Compact Sticky Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-canvas/85 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-canvas/85 backdrop-blur-md pt-[env(safe-area-inset-top)]">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-[6px] border border-prism/40 bg-prism/10 flex items-center justify-center text-prism shrink-0">
@@ -317,7 +318,7 @@ export const AuthGatePage: React.FC = () => {
             <button
               type="button"
               onClick={scrollToSignIn}
-              className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-md border border-prism/40 bg-prism/10 hover:bg-prism/20 text-prism-hi text-xs font-medium transition-colors"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md border border-prism/40 bg-prism/10 hover:bg-prism/20 text-prism-hi text-xs font-medium transition-colors"
             >
               <LogIn className="w-3.5 h-3.5" />
               Sign in
@@ -326,7 +327,7 @@ export const AuthGatePage: React.FC = () => {
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 pb-16 sm:pt-12 lg:pt-14 space-y-14 sm:space-y-18">
+      <main className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 pb-[max(4rem,env(safe-area-inset-bottom))] sm:pt-12 lg:pt-14 space-y-14 sm:space-y-18">
         {/* Hero + Live Stats + Team Marquee + Sign-In Card */}
         <section className="grid grid-cols-1 lg:grid-cols-[1.18fr_minmax(360px,420px)] gap-7 lg:gap-x-12 lg:gap-y-10 items-start">
           {/* Hero Copy (row 1 col 1 on desktop, first on mobile/tablet) */}
@@ -478,6 +479,11 @@ export const AuthGatePage: React.FC = () => {
                     <span>Google</span>
                   </button>
                 </div>
+                {detectIosDevice() && detectStandalone() && (
+                  <p className="text-[11px] leading-snug text-ink-3 text-center">
+                    On Home Screen app, use email login if Discord or Google opens in Safari.
+                  </p>
+                )}
 
                 <div className="relative flex items-center">
                   <div className="flex-1 border-t border-white/10" />

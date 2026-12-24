@@ -1,0 +1,50 @@
+{
+  "name": "PRISM · CODM Replay Intel",
+  "short_name": "PRISM",
+  "description": "Packet Replay Intel & Scrim Metrics for CODM Esports.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#08090a",
+  "theme_color": "#08090a",
+  "categories": ["sports", "games", "utilities"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Matches",
+      "short_name": "Matches",
+      "url": "/"
+    },
+    {
+      "name": "Debrief",
+      "short_name": "Debrief",
+      "url": "/debrief"
+    },
+    {
+      "name": "Stats",
+      "short_name": "Stats",
+      "url": "/stats"
+    }
+  ]
+}

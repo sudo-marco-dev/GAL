@@ -1,9 +1,57 @@
-import { defineConfig } from "vite";
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
+function prismSwPlugin(): Plugin {
+  let outDir = "dist";
+  return {
+    name: "prism-sw-inject",
+    apply: "build",
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      const swPath = path.join(outDir, "sw.js");
+      if (!fs.existsSync(swPath)) return;
+      const assetsDir = path.join(outDir, "assets");
+      const assetUrls: string[] = [];
+      if (fs.existsSync(assetsDir)) {
+        for (const entry of fs.readdirSync(assetsDir).sort()) {
+          if (/\.(js|css)$/i.test(entry)) {
+            assetUrls.push(`/assets/${entry}`);
+          }
+        }
+      }
+      const precacheUrls = [
+        "/",
+        "/index.html",
+        "/offline.html",
+        "/manifest.webmanifest",
+        "/apple-touch-icon.png",
+        "/icons/icon-192.png",
+        "/icons/icon-512.png",
+        "/icons/icon-maskable-512.png",
+        ...assetUrls,
+      ];
+      const version = crypto
+        .createHash("sha256")
+        .update(precacheUrls.join("|"))
+        .digest("hex")
+        .slice(0, 10);
+      const raw = fs.readFileSync(swPath, "utf8");
+      const updated = raw
+        .replace(/__SW_VERSION__/g, version)
+        .replace(/__PRECACHE_URLS__/g, JSON.stringify(precacheUrls, null, 2));
+      fs.writeFileSync(swPath, updated, "utf8");
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), prismSwPlugin()],
   server: {
     host: "127.0.0.1",
     port: 5173,
