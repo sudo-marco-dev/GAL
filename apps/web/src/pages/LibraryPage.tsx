@@ -1952,7 +1952,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                     {replays.length === 0 ? (
                       <>
-                        No replays loaded yet. Tap <span className="text-slate-200 font-medium">Import Replays</span> to choose `.bin` files (or drag them on desktop).
+                        No replays loaded yet. Tap <span className="text-slate-200 font-medium">Import Replays</span> to choose <code className="font-mono">.bin</code> files (or drag them on desktop).
                       </>
                     ) : (
                       <>No matches match &ldquo;{tableSearch}&rdquo;.</>
