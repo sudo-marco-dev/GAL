@@ -43,8 +43,10 @@ import {
   type PreImportSelectionEntry,
 } from "../components/PreImportTriageModal";
 import { TeamRosterModal } from "../components/TeamRosterModal";
+import { InstallInstructionsSheet, InstallPwaBanner } from "../components/InstallPwaBanner";
 import { SortableHeader, toggleSort, type SortState } from "../components/SortableHeader";
 import { useAuth } from "../context/AuthContext";
+import { usePwaInstall } from "../lib/pwa";
 import {
   deleteCloudReplay,
   fetchCloudReplays,
@@ -122,6 +124,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   onOpenAnalysis,
 }) => {
   const { authEnabled, activeTeam, teams: authTeams, profile } = useAuth();
+  const pwaInstall = usePwaInstall();
+  const [installSheetOpen, setInstallSheetOpen] = useState(false);
   const canManageMatches =
     !authEnabled ||
     Boolean(profile?.isPlatformAdmin) ||
@@ -1071,6 +1075,24 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         </div>
       </div>
 
+      {pwaInstall.showBanner && (
+        <InstallPwaBanner
+          canPromptNative={pwaInstall.canPromptNative}
+          isIos={pwaInstall.isIos}
+          onInstall={async () => {
+            const res = await pwaInstall.promptInstall();
+            if (res === "manual") setInstallSheetOpen(true);
+          }}
+          onDismiss={pwaInstall.dismissBanner}
+        />
+      )}
+
+      <InstallInstructionsSheet
+        open={installSheetOpen}
+        onClose={() => setInstallSheetOpen(false)}
+        isIos={pwaInstall.isIos}
+      />
+
       <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.08] pb-2.5">
         <button
           type="button"
@@ -1930,7 +1952,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                     {replays.length === 0 ? (
                       <>
-                        No replays loaded yet. Click <span className="text-slate-200 font-medium">Import Replays</span> or drag `.bin` files anywhere on this window.
+                        No replays loaded yet. Tap <span className="text-slate-200 font-medium">Import Replays</span> to choose `.bin` files (or drag them on desktop).
                       </>
                     ) : (
                       <>No matches match &ldquo;{tableSearch}&rdquo;.</>
@@ -2107,14 +2129,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !savingEdit) setEditingScrim(null);
           }}
         >
           <form
             onSubmit={handleSaveScrimEdit}
-            className="w-full max-w-md rounded-xl border border-white/10 bg-[#101214] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-[14px] md:rounded-xl border-t border-x md:border border-white/10 bg-[#101214] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-[#f4f5f7]">Edit scrim session</h2>
@@ -2187,14 +2209,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !savingEdit) setEditingMatch(null);
           }}
         >
           <form
             onSubmit={handleSaveMatchEdit}
-            className="w-full max-w-md rounded-xl border border-white/10 bg-[#101214] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-[14px] md:rounded-xl border-t border-x md:border border-white/10 bg-[#101214] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-[#f4f5f7]">Edit match metadata</h2>
@@ -2295,12 +2317,12 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !bulkDeleting) setBulkDeleteOpen(false);
           }}
         >
-          <div className="w-full max-w-md rounded-xl border border-rose-500/30 bg-[#101214] p-5 space-y-4 shadow-2xl text-xs">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-[14px] md:rounded-xl border-t border-x md:border border-rose-500/30 bg-[#101214] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 space-y-4 shadow-2xl text-xs">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-[#f4f5f7]">
                 Delete {flaggedVisibleReplays.length} flagged replay(s)?

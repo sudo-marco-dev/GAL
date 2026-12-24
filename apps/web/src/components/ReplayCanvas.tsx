@@ -75,6 +75,7 @@ import {
   type SmoothedEntityFrame,
 } from "../lib/telemetry";
 import type { BroadcastPlayerSnapshot } from "../lib/broadcastHud";
+import { loadMapImageWithFallback } from "../lib/mapAssets";
 import {
   clampCamera,
   computeDoubleTapZoom,
@@ -880,21 +881,19 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
 
     const loadPngUrl = (url: string) => {
       setBgLoading(true);
-      const img = new Image();
-      img.onload = () => {
-        if (cancelled) return;
-        setBgImg(img);
-        setBgDims({ w: img.naturalWidth || 2000, h: img.naturalHeight || 2000 });
-        setBgLoading(false);
-      };
-      img.onerror = () => {
-        if (!cancelled) {
+      loadMapImageWithFallback(url, {
+        isCancelled: () => cancelled,
+        onLoad: (img) => {
+          setBgImg(img);
+          setBgDims({ w: img.naturalWidth || 2000, h: img.naturalHeight || 2000 });
+          setBgLoading(false);
+        },
+        onError: () => {
           setBgImg(null);
           setBgDims({ w: 2000, h: 2000 });
           setBgLoading(false);
-        }
-      };
-      img.src = url;
+        },
+      });
     };
 
     if (layerMode === "local_image" && userImageUrl) {
@@ -3114,7 +3113,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
       ref={containerRef}
       className={`flex flex-col bg-[#08090a] overflow-hidden ${
         isFullscreen
-          ? "fixed inset-0 z-[75] w-screen h-dvh rounded-none border-0 prism-fs-safe"
+          ? "fixed inset-0 z-[75] w-full h-dvh rounded-none border-0 prism-fs-safe"
           : fillMobileViewport
             ? "flex-1 min-h-0 relative border-0 lg:flex-none lg:border lg:border-white/10 lg:rounded-lg"
             : "relative rounded-lg border border-white/10"

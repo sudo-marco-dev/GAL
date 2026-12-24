@@ -586,14 +586,14 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !savingEdit) setEditingTeam(null);
           }}
         >
           <form
             onSubmit={(e) => void handleSaveTeamEdit(e)}
-            className="w-full max-w-sm rounded-xl border border-white/10 bg-[#101214] p-5 space-y-4 shadow-2xl text-xs"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-[14px] md:rounded-xl border-t border-x md:border border-white/10 bg-[#101214] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 space-y-4 shadow-2xl text-xs"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-white">Edit team workspace</h2>
@@ -647,14 +647,14 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !deletingBusy) setDeletingTeam(null);
           }}
         >
           <form
             onSubmit={(e) => void handleConfirmDeleteTeam(e)}
-            className="w-full max-w-md rounded-xl border border-rose-500/40 bg-[#101214] p-5 space-y-4 shadow-2xl text-xs"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-[14px] md:rounded-xl border-t border-x md:border border-rose-500/40 bg-[#101214] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 space-y-4 shadow-2xl text-xs"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-rose-200">Delete team permanently</h2>

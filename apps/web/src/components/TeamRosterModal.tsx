@@ -131,13 +131,13 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/75 p-0 md:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Configure My IGN and Team Roster"
     >
-      <div className="w-full max-w-2xl rounded-xl border border-white/15 bg-[#101214] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
+      <div className="w-full max-w-2xl rounded-t-[14px] md:rounded-xl border-t border-x md:border border-white/15 bg-[#101214] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] prism-safe-bottom md:pb-0">
+        <div className="flex items-center justify-between border-b border-white/10 px-4 md:px-5 py-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
             <Users className="w-4 h-4 text-prism" />
             My IGN &amp; Combined Team Rosters
@@ -146,7 +146,7 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close roster modal"
-            className="text-slate-400 hover:text-white"
+            className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-md text-slate-400 hover:text-white"
           >
             <X className="w-4 h-4" />
           </button>

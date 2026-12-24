@@ -215,26 +215,26 @@ export const BroadcastTopBar: React.FC<BroadcastTopBarProps> = ({
   return (
     <>
       {/* Mobile (<lg) ultra-compact single-row live score pill */}
-      <div className="lg:hidden shrink-0 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-sidebar px-2.5 h-10 replay-landscape-bar text-xs">
+      <div className="lg:hidden shrink-0 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-sidebar px-2.5 h-11 replay-landscape-bar text-xs">
         <div className="flex items-center gap-2 min-w-0 font-mono tabular-nums">
           <span className="inline-flex items-center gap-1">
-            <span className="text-[10px] text-ink-3">US</span>
+            <span className="text-[11px] text-ink-3">US</span>
             <span className="text-sm font-bold text-prism">{usScore}</span>
             {usLives !== undefined && (
-              <span className="text-[9px] text-prism-soft/80">{usLives}♥</span>
+              <span className="text-[11px] text-prism-soft/85">{usLives}♥</span>
             )}
           </span>
           <span className="text-white/20">·</span>
           <span className="inline-flex items-center gap-1">
             <span className="text-sm font-bold text-rose-400">{oppScore}</span>
-            <span className="text-[10px] text-ink-3">OPP</span>
+            <span className="text-[11px] text-ink-3">OPP</span>
             {oppLives !== undefined && (
-              <span className="text-[9px] text-rose-300/80">{oppLives}♥</span>
+              <span className="text-[11px] text-rose-300/85">{oppLives}♥</span>
             )}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 min-w-0 font-mono text-[10px]">
+        <div className="flex items-center gap-1.5 min-w-0 font-mono text-[11px]">
           <span
             className={`font-semibold truncate ${
               liveHud.isContested
@@ -255,9 +255,9 @@ export const BroadcastTopBar: React.FC<BroadcastTopBarProps> = ({
           type="button"
           onClick={() => setPlayersSheetOpen(true)}
           data-testid="mobile-players-sheet-btn"
-          className="inline-flex items-center gap-1 rounded-[5px] border border-white/12 bg-raised px-2 py-1 text-[11px] font-medium text-bone shrink-0"
+          className="inline-flex items-center gap-1 rounded-[6px] border border-white/12 bg-raised px-2.5 h-9 text-[11px] font-medium text-bone shrink-0"
         >
-          <Users className="w-3 h-3 text-prism" />
+          <Users className="w-3.5 h-3.5 text-prism" />
           <span>Players</span>
         </button>
       </div>

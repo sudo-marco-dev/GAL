@@ -1235,7 +1235,7 @@ export const StatsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-7 gap-2 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2 text-xs">
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-1">
               <span className="text-slate-400">Team</span>

@@ -212,7 +212,8 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
   const timeFromPointer = (e: React.PointerEvent<HTMLCanvasElement>): number => {
     const c = trackRef.current!;
     const rect = c.getBoundingClientRect();
-    const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)) : 0;
+    const clientX = Number.isFinite(e.clientX) ? e.clientX : rect.left;
+    const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) : 0;
     const span = Math.max(1, durationMs - windowStartMs);
     return Math.round(Math.min(durationMs, Math.max(windowStartMs, windowStartMs + ratio * span)));
   };
@@ -243,6 +244,9 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
               e.currentTarget.releasePointerCapture?.(e.pointerId);
             }
             draggingRef.current = false;
+            if (e.pointerType === "touch") {
+              setHoverTimeMs(null);
+            }
           }}
           onPointerCancel={(e) => {
             if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
@@ -258,20 +262,20 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
           className="w-full h-11 lg:h-10 replay-landscape-scrubber rounded border border-white/10 block cursor-pointer select-none prism-touch-stage"
         />
         {hoverTimeMs !== null && (
-          <div className="pointer-events-none absolute -top-6 right-1 rounded bg-[#08090a]/95 border border-white/10 px-1.5 py-0.5 text-[10px] font-mono tabular-nums text-slate-200">
+          <div className="pointer-events-none absolute -top-6 right-1 rounded bg-[#08090a]/95 border border-white/10 px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-slate-200">
             {hasPreMatch && !showPreMatch ? formatSignedMatchClockMs(hoverTimeMs, liveStartMs) : formatClockMs(hoverTimeMs)}
           </div>
         )}
       </div>
 
-      {/* Mobile (<lg) single-row compact transport dock */}
-      <div className="flex lg:hidden items-center justify-between gap-1.5 text-xs">
-        <div className="flex items-center gap-1 min-w-0">
+      {/* Mobile (<md) single-row compact transport dock */}
+      <div className="flex md:hidden items-center justify-between gap-1.5 text-xs">
+        <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
             onClick={onTogglePlay}
             aria-label={playing ? "Pause" : "Play"}
-            className="inline-flex items-center justify-center gap-1 h-9 min-w-[72px] px-3 rounded-[6px] bg-bone text-canvas font-semibold active:scale-[0.97] transition-[background-color,transform] shrink-0"
+            className="inline-flex items-center justify-center gap-1 h-11 min-w-[72px] px-3 rounded-[6px] bg-bone text-canvas font-semibold active:scale-[0.97] transition-[background-color,transform] shrink-0"
           >
             {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
             <span>{playing ? "Pause" : "Play"}</span>
@@ -280,7 +284,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
             type="button"
             onClick={() => onJumpRoundDelta(-1)}
             aria-label="Previous round"
-            className="h-9 px-2 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-[11px] text-ink-2 active:text-bone shrink-0"
+            className="h-11 px-2.5 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-[11px] text-ink-2 active:text-bone shrink-0"
           >
             « P
           </button>
@@ -288,7 +292,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
             type="button"
             onClick={() => onJumpRoundDelta(1)}
             aria-label="Next round"
-            className="h-9 px-2 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-[11px] text-ink-2 active:text-bone shrink-0"
+            className="h-11 px-2.5 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-[11px] text-ink-2 active:text-bone shrink-0"
           >
             P »
           </button>
@@ -310,7 +314,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
           onClick={() => setMoreSheetOpen(true)}
           aria-label="More replay controls"
           data-testid="mobile-controls-sheet-btn"
-          className="inline-flex items-center justify-center h-9 w-9 rounded-[6px] border border-white/12 bg-raised text-bone shrink-0"
+          className="inline-flex items-center justify-center h-11 w-11 rounded-[6px] border border-white/12 bg-raised text-bone shrink-0"
         >
           <MoreHorizontal className="w-4 h-4" />
         </button>
@@ -332,7 +336,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
                   key={s}
                   type="button"
                   onClick={() => onSpeedChange(s)}
-                  className={`h-9 rounded-[6px] border font-mono tabular-nums text-xs ${
+                  className={`h-11 rounded-[6px] border font-mono tabular-nums text-xs ${
                     speed === s
                       ? "border-prism/60 bg-prism/15 text-prism font-semibold"
                       : "border-white/10 bg-[#08090a] text-ink-2"
@@ -350,28 +354,28 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
               <button
                 type="button"
                 onClick={() => onTimeChange(Math.max(0, timeMs - 1000))}
-                className="h-9 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-ink-2"
+                className="h-11 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-ink-2"
               >
                 -1s
               </button>
               <button
                 type="button"
                 onClick={() => onTimeChange(Math.min(durationMs, timeMs + 1000))}
-                className="h-9 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-ink-2"
+                className="h-11 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-ink-2"
               >
                 +1s
               </button>
               <button
                 type="button"
                 onClick={() => onJumpKillDelta(-1)}
-                className="h-9 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-ink-2"
+                className="h-11 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-ink-2"
               >
                 ← Kill
               </button>
               <button
                 type="button"
                 onClick={() => onJumpKillDelta(1)}
-                className="h-9 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-ink-2"
+                className="h-11 rounded-[6px] border border-white/10 bg-[#08090a] font-mono text-ink-2"
               >
                 Kill →
               </button>
@@ -383,7 +387,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
               <button
                 type="button"
                 onClick={onTogglePreMatch}
-                className={`flex-1 h-9 rounded-[6px] border text-xs font-medium ${
+                className={`flex-1 h-11 rounded-[6px] border text-xs font-medium ${
                   showPreMatch
                     ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
                     : "border-white/10 bg-[#08090a] text-ink-2"
@@ -395,7 +399,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
             <button
               type="button"
               onClick={onShareTimestamp}
-              className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-[6px] border border-white/12 bg-raised text-bone font-medium"
+              className="flex-1 h-11 inline-flex items-center justify-center gap-1.5 rounded-[6px] border border-white/12 bg-raised text-bone font-medium"
             >
               <Link2 className="w-3.5 h-3.5 text-prism" />
               {copiedLink ? "Copied link" : "Share ?t="}
@@ -410,8 +414,8 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = ({
         </div>
       </MobileSheet>
 
-      {/* Desktop (lg+) full transport & speed controls */}
-      <div className="hidden lg:flex flex-wrap items-center justify-between gap-2 text-xs">
+      {/* Tablet (md) + Desktop (lg+) full transport & speed controls */}
+      <div className="hidden md:flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-1">
           <button
             type="button"

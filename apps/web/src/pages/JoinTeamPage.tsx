@@ -161,14 +161,14 @@ export const JoinTeamPage: React.FC = () => {
               Platform Admin · Create Team Workspace
             </div>
             <form onSubmit={(e) => void handleCreate(e)} className="space-y-2.5">
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   type="text"
                   required
                   value={teamName}
                   onChange={(e) => setTeamName(e.target.value)}
                   placeholder="Team name"
-                  className="col-span-2 h-9 rounded-md border border-white/10 bg-[#08090a] px-3 text-xs text-slate-100 focus:outline-none focus:border-prism/60"
+                  className="sm:col-span-2 h-10 sm:h-9 rounded-md border border-white/10 bg-[#08090a] px-3 text-xs text-slate-100 focus:outline-none focus:border-prism/60"
                 />
                 <input
                   type="text"

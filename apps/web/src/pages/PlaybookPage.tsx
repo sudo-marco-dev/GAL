@@ -38,6 +38,8 @@ import {
   type CatalogMapEntry,
   type StratRecord,
 } from "../lib/api";
+import { loadMapImageWithFallback } from "../lib/mapAssets";
+import { isCoarsePointer } from "../lib/pwa";
 
 const COLORS = ["#d4ff3b", "#ef4444", "#eab308", "#38bdf8"] as const;
 
@@ -100,6 +102,16 @@ export const PlaybookPage: React.FC = () => {
     basePanX: 0,
     basePanY: 0,
   });
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{
+    baseZoom: number;
+    basePanX: number;
+    basePanY: number;
+    baseDist: number;
+    baseMidX: number;
+    baseMidY: number;
+  } | null>(null);
+  const coarsePointer = isCoarsePointer();
 
   const strokesRef = useRef(strokes);
   strokesRef.current = strokes;
@@ -217,19 +229,17 @@ export const PlaybookPage: React.FC = () => {
 
     const preferredPngUrl = activeMap?.tacticalMapUrl ?? activeMap?.ingameMapUrl ?? activeMap?.blueprintUrl;
     if (preferredPngUrl) {
-      const img = new Image();
-      img.onload = () => {
-        if (cancelled) return;
-        setBgImg(img);
-        setBgDims({ w: img.naturalWidth || 2000, h: img.naturalHeight || 2000 });
-      };
-      img.onerror = () => {
-        if (!cancelled) {
+      loadMapImageWithFallback(preferredPngUrl, {
+        isCancelled: () => cancelled,
+        onLoad: (img) => {
+          setBgImg(img);
+          setBgDims({ w: img.naturalWidth || 2000, h: img.naturalHeight || 2000 });
+        },
+        onError: () => {
           setBgImg(null);
           setBgDims({ w: 2000, h: 2000 });
-        }
-      };
-      img.src = preferredPngUrl;
+        },
+      });
       return () => {
         cancelled = true;
       };
@@ -465,6 +475,23 @@ export const PlaybookPage: React.FC = () => {
   );
 
   const handlePointerDown = async (e: React.PointerEvent<HTMLCanvasElement>) => {
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointersRef.current.size === 2) {
+      const pts = [...activePointersRef.current.values()];
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      pinchRef.current = {
+        baseZoom: camera.zoom,
+        basePanX: camera.panX,
+        basePanY: camera.panY,
+        baseDist: Math.max(12, dist),
+        baseMidX: (pts[0].x + pts[1].x) / 2,
+        baseMidY: (pts[0].y + pts[1].y) / 2,
+      };
+      drawingRef.current = "pan";
+      setDraftPts([]);
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      return;
+    }
     const pt = getPt(e);
     if (e.button === 1 || e.button === 2 || e.shiftKey) {
       e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -475,7 +502,7 @@ export const PlaybookPage: React.FC = () => {
     if (tool === "callout") {
       const name = calloutInput.trim();
       if (!name) {
-        setBanner("Enter a callout name first before clicking the map.");
+        setBanner("Enter a callout name first before tapping the map.");
         return;
       }
       try {
@@ -500,6 +527,23 @@ export const PlaybookPage: React.FC = () => {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (pinchRef.current && activePointersRef.current.size >= 2) {
+      const pts = [...activePointersRef.current.values()];
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      const p = pinchRef.current;
+      const nextZoom = Math.min(5, Math.max(1, +(p.baseZoom * (dist / p.baseDist)).toFixed(2)));
+      setCamera({
+        zoom: nextZoom,
+        panX: nextZoom <= 1 ? 0 : p.basePanX + (midX - p.baseMidX),
+        panY: nextZoom <= 1 ? 0 : p.basePanY + (midY - p.baseMidY),
+      });
+      return;
+    }
     if (drawingRef.current === "none") return;
     if (drawingRef.current === "pan") {
       const dx = e.clientX - panStartRef.current.x;
@@ -520,8 +564,15 @@ export const PlaybookPage: React.FC = () => {
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    activePointersRef.current.delete(e.pointerId);
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
       e.currentTarget.releasePointerCapture?.(e.pointerId);
+    }
+    if (pinchRef.current && activePointersRef.current.size < 2) {
+      pinchRef.current = null;
+      drawingRef.current = "none";
+      setDraftPts([]);
+      return;
     }
     if (drawingRef.current !== "draw") {
       drawingRef.current = "none";
@@ -640,14 +691,14 @@ export const PlaybookPage: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        <div className="xl:col-span-8 rounded-lg border border-white/[0.08] bg-[#101214] overflow-hidden relative">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div className="lg:col-span-8 rounded-lg border border-white/[0.08] bg-[#101214] overflow-hidden relative">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#171a1f] px-3 py-2 text-xs">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setTool("arrow")}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
+                className={`inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 rounded border ${
                   tool === "arrow" ? "bg-prism/20 border-prism/60 text-prism-soft" : "bg-[#101214] border-white/[0.08] text-slate-300"
                 }`}
               >
@@ -657,7 +708,7 @@ export const PlaybookPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTool("stroke")}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
+                className={`inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 rounded border ${
                   tool === "stroke" ? "bg-prism/20 border-prism/60 text-prism-soft" : "bg-[#101214] border-white/[0.08] text-slate-300"
                 }`}
               >
@@ -668,7 +719,7 @@ export const PlaybookPage: React.FC = () => {
                 type="button"
                 aria-label="Eraser tool"
                 onClick={() => setTool("eraser")}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
+                className={`inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 rounded border ${
                   tool === "eraser" ? "bg-rose-500/20 border-rose-500/60 text-rose-300" : "bg-[#101214] border-white/[0.08] text-slate-300"
                 }`}
               >
@@ -678,7 +729,7 @@ export const PlaybookPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTool("callout")}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
+                className={`inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 rounded border ${
                   tool === "callout" ? "bg-amber-500/20 border-amber-500/60 text-amber-200" : "bg-[#101214] border-white/[0.08] text-slate-300"
                 }`}
               >
@@ -691,7 +742,7 @@ export const PlaybookPage: React.FC = () => {
                   placeholder="Callout name (e.g. Tin, P2 Anchor)"
                   value={calloutInput}
                   onChange={(e) => setCalloutInput(e.target.value)}
-                  className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200 w-44"
+                  className="rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200 w-full sm:w-44"
                 />
               )}
             </div>
@@ -700,8 +751,9 @@ export const PlaybookPage: React.FC = () => {
                 <button
                   key={c}
                   type="button"
+                  aria-label={`Color ${c}`}
                   onClick={() => setDrawColor(c)}
-                  className={`w-4 h-4 rounded-full border ${drawColor === c ? "border-white scale-110" : "border-transparent opacity-70"}`}
+                  className={`w-7 h-7 md:w-5 md:h-5 rounded-full border-2 ${drawColor === c ? "border-white scale-110" : "border-transparent opacity-75"}`}
                   style={{ backgroundColor: c }}
                 />
               ))}
@@ -710,7 +762,7 @@ export const PlaybookPage: React.FC = () => {
                 aria-label="Undo stroke"
                 disabled={undoStack.length === 0}
                 onClick={handleUndo}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.08] bg-[#101214] text-slate-300 hover:text-white disabled:opacity-40"
+                className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 rounded border border-white/[0.08] bg-[#101214] text-slate-300 hover:text-white disabled:opacity-40"
               >
                 <Undo2 className="w-3.5 h-3.5" />
                 Undo
@@ -720,7 +772,7 @@ export const PlaybookPage: React.FC = () => {
                 aria-label="Redo stroke"
                 disabled={redoStack.length === 0}
                 onClick={handleRedo}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.08] bg-[#101214] text-slate-300 hover:text-white disabled:opacity-40"
+                className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] px-2 py-1 rounded border border-white/[0.08] bg-[#101214] text-slate-300 hover:text-white disabled:opacity-40"
               >
                 <Redo2 className="w-3.5 h-3.5" />
               </button>
@@ -729,7 +781,7 @@ export const PlaybookPage: React.FC = () => {
                 onClick={() => {
                   if (strokes.length > 0) commitStrokes(() => []);
                 }}
-                className="px-2 py-1 rounded border border-white/[0.08] bg-[#101214] text-slate-300 hover:text-rose-300"
+                className="min-h-[36px] px-2.5 py-1 rounded border border-white/[0.08] bg-[#101214] text-slate-300 hover:text-rose-300"
               >
                 Clear Canvas
               </button>
@@ -745,45 +797,52 @@ export const PlaybookPage: React.FC = () => {
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={(e) => {
+              activePointersRef.current.delete(e.pointerId);
+              pinchRef.current = null;
               if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
                 e.currentTarget.releasePointerCapture?.(e.pointerId);
               }
               drawingRef.current = "none";
               setDraftPts([]);
             }}
-            onPointerLeave={() => {
+            onPointerLeave={(e) => {
+              activePointersRef.current.delete(e.pointerId);
               if (drawingRef.current === "pan" || drawingRef.current === "erase") {
                 drawingRef.current = "none";
               }
             }}
-            className="w-full h-auto block cursor-crosshair"
+            className="w-full h-auto block cursor-crosshair touch-none overscroll-none select-none"
           />
 
-          <div className="flex items-center justify-between px-3 py-1.5 border-t border-white/[0.08] bg-[#08090a] text-[11px] text-slate-400">
-            <span>Wheel to zoom · Shift+Drag to pan</span>
-            <div className="flex items-center gap-1 font-mono tabular-nums">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-white/[0.08] bg-[#08090a] text-[11px] text-slate-400">
+            <span className="truncate">
+              {coarsePointer
+                ? "Pinch to zoom · Two-finger drag to pan"
+                : "Wheel to zoom · Shift+Drag to pan"}
+            </span>
+            <div className="flex items-center gap-1 font-mono tabular-nums shrink-0">
               <button
                 type="button"
                 aria-label="Zoom out playbook"
                 onClick={() => setCamera((c) => ({ ...c, zoom: Math.max(1, +(c.zoom - 0.35).toFixed(2)), panX: c.zoom - 0.35 <= 1 ? 0 : c.panX, panY: c.zoom - 0.35 <= 1 ? 0 : c.panY }))}
-                className="p-1 rounded hover:bg-white/[0.06] text-slate-300"
+                className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded hover:bg-white/[0.06] text-slate-300"
               >
-                <Minus className="w-3 h-3" />
+                <Minus className="w-3.5 h-3.5" />
               </button>
               <span className="px-1.5 text-slate-300">{camera.zoom.toFixed(1)}×</span>
               <button
                 type="button"
                 aria-label="Zoom in playbook"
                 onClick={() => setCamera((c) => ({ ...c, zoom: Math.min(5, +(c.zoom + 0.35).toFixed(2)) }))}
-                className="p-1 rounded hover:bg-white/[0.06] text-slate-300"
+                className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded hover:bg-white/[0.06] text-slate-300"
               >
-                <Plus className="w-3 h-3" />
+                <Plus className="w-3.5 h-3.5" />
               </button>
               {camera.zoom > 1 && (
                 <button
                   type="button"
                   onClick={() => setCamera({ zoom: 1, panX: 0, panY: 0 })}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-white/[0.08] text-slate-300 hover:text-white"
+                  className="inline-flex items-center gap-1 min-h-[32px] px-2 rounded border border-white/[0.08] text-slate-300 hover:text-white"
                 >
                   <RotateCcw className="w-3 h-3" />
                   Reset
@@ -793,7 +852,7 @@ export const PlaybookPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="xl:col-span-4 space-y-4">
+        <div className="lg:col-span-4 space-y-4">
           <form onSubmit={handleSaveStrat} className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 text-xs">
             <div className="font-semibold text-slate-100 flex items-center gap-1.5">
               <BookmarkPlus className="w-4 h-4 text-prism" />
@@ -976,7 +1035,7 @@ export const PlaybookPage: React.FC = () => {
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !savingEdit) setEditingStrat(null);
           }}
@@ -1006,7 +1065,7 @@ export const PlaybookPage: React.FC = () => {
                 setSavingEdit(false);
               }
             }}
-            className="w-full max-w-md rounded-xl border border-white/10 bg-[#101214] p-5 space-y-4 shadow-2xl text-xs"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-[14px] md:rounded-xl border-t border-x md:border border-white/10 bg-[#101214] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 space-y-4 shadow-2xl text-xs"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-[#f4f5f7]">Edit playbook strat</h2>
@@ -1089,7 +1148,7 @@ export const PlaybookPage: React.FC = () => {
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !savingEdit) setEditingCallout(null);
           }}

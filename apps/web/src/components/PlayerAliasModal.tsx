@@ -76,12 +76,12 @@ export const PlayerAliasModal: React.FC<PlayerAliasModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="prism-alias-modal-title"
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-xl border border-white/10 bg-[#101214] p-6 space-y-5 shadow-2xl">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-[14px] md:rounded-xl border-t border-x md:border border-white/10 bg-[#101214] p-5 md:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-6 space-y-5 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg border border-prism/30 bg-prism/10 flex items-center justify-center text-prism shrink-0">
