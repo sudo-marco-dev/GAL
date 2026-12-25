@@ -40,6 +40,8 @@ import {
   type TeamAuditLogEntry,
 } from "../lib/cloudApi";
 import { supabase } from "../lib/supabaseClient";
+import { PrismSelect } from "../components/PrismSelect";
+import { usePrismDialog } from "../components/PrismDialog";
 
 interface RosterMemberRow {
   user_id: string;
@@ -96,6 +98,7 @@ function actionTone(action: string): string {
 
 export const TeamAdminPage: React.FC = () => {
   const { authEnabled, activeTeam, profile, redeemInviteCode, refreshAuth } = useAuth();
+  const { confirm } = usePrismDialog();
   const canManage =
     !authEnabled ||
     Boolean(profile?.isPlatformAdmin) ||
@@ -367,7 +370,13 @@ export const TeamAdminPage: React.FC = () => {
 
   const handleRemoveMember = async (member: RosterMemberRow) => {
     if (!activeTeam) return;
-    if (!window.confirm(`Remove ${member.display_name} from ${activeTeam.name}?`)) return;
+    const ok = await confirm({
+      title: "Remove member",
+      message: `Remove ${member.display_name} from ${activeTeam.name}?`,
+      confirmLabel: "Remove",
+      tone: "danger",
+    });
+    if (!ok) return;
     setErrorMsg(null);
     try {
       await removeTeamMember(activeTeam.teamId, member.user_id);
@@ -552,7 +561,7 @@ export const TeamAdminPage: React.FC = () => {
                       <div className="flex items-center gap-1.5 shrink-0">
                         {isCaptainOrAdmin && !isSelf ? (
                           <>
-                            <select
+                            <PrismSelect
                               aria-label={`Role for ${m.display_name}`}
                               value={m.role}
                               onChange={(e) =>
@@ -563,7 +572,7 @@ export const TeamAdminPage: React.FC = () => {
                               <option value="player">Player</option>
                               <option value="coach">Coach</option>
                               <option value="captain">Captain</option>
-                            </select>
+                            </PrismSelect>
                             <button
                               type="button"
                               onClick={() => void handleRemoveMember(m)}
@@ -596,7 +605,7 @@ export const TeamAdminPage: React.FC = () => {
                   Links your account to your permanent in-game UID so My Stats opens straight to you and you can update your own current IGN.
                 </p>
                 <div className="flex gap-2">
-                  <select
+                  <PrismSelect
                     aria-label="My CODM player UID"
                     value={selectedOwnUid}
                     onChange={(e) => setSelectedOwnUid(e.target.value)}
@@ -608,7 +617,7 @@ export const TeamAdminPage: React.FC = () => {
                         {p.ign} (UID …{p.id.slice(-6)} · {p.matchesCount}m)
                       </option>
                     ))}
-                  </select>
+                  </PrismSelect>
                   <button
                     type="button"
                     disabled={linkingUid}
@@ -679,7 +688,7 @@ export const TeamAdminPage: React.FC = () => {
               <form onSubmit={(e) => void handleCreateInvite(e)} className="flex flex-wrap items-end gap-2.5">
                 <div className="space-y-1">
                   <label className="text-[11px] text-[#a0a6b2] block">Role</label>
-                  <select
+                  <PrismSelect
                     value={newRole}
                     onChange={(e) => setNewRole(e.target.value as "player" | "coach" | "captain")}
                     className="h-8 rounded-md border border-white/10 bg-[#08090a] px-2.5 text-xs text-[#f4f5f7]"
@@ -687,7 +696,7 @@ export const TeamAdminPage: React.FC = () => {
                     <option value="player">Player</option>
                     <option value="coach">Coach</option>
                     <option value="captain">Captain</option>
-                  </select>
+                  </PrismSelect>
                 </div>
                 <div className="space-y-1">
                   <label className="text-[11px] text-[#a0a6b2] block">Max Uses</label>
@@ -949,7 +958,7 @@ export const TeamAdminPage: React.FC = () => {
 
                       {isPending && !isRejecting && (
                         <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                          <select
+                          <PrismSelect
                             aria-label={`Approve role for ${app.ign}`}
                             value={roleValue}
                             disabled={isBusy}
@@ -964,7 +973,7 @@ export const TeamAdminPage: React.FC = () => {
                             <option value="player">Player</option>
                             <option value="coach">Coach</option>
                             {isCaptainOrAdmin && <option value="captain">Captain</option>}
-                          </select>
+                          </PrismSelect>
                           <button
                             type="button"
                             disabled={isBusy}
@@ -1182,7 +1191,7 @@ export const TeamAdminPage: React.FC = () => {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <PrismSelect
                 aria-label="Filter audit category"
                 value={auditEntityFilter}
                 onChange={(e) => setAuditEntityFilter(e.target.value)}
@@ -1194,7 +1203,7 @@ export const TeamAdminPage: React.FC = () => {
                     {lbl}
                   </option>
                 ))}
-              </select>
+              </PrismSelect>
               <div className="relative w-48">
                 <Search className="w-3.5 h-3.5 text-[#6c7382] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input

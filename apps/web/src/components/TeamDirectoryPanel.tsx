@@ -20,6 +20,7 @@ import {
   type MyTeamApplicationRecord,
   type TeamDirectoryEntry,
 } from "../lib/cloudApi";
+import { PrismSelect } from "./PrismSelect";
 
 interface TeamDirectoryPanelProps {
   /** Compact mode when embedded inside TeamAdminPage */
@@ -380,7 +381,7 @@ export const TeamDirectoryPanel: React.FC<TeamDirectoryPanelProps> = ({
               <label htmlFor="apply-role" className="text-xs text-slate-300">
                 Requested role
               </label>
-              <select
+              <PrismSelect
                 id="apply-role"
                 value={roleDraft}
                 onChange={(e) => setRoleDraft(e.target.value === "coach" ? "coach" : "player")}
@@ -388,7 +389,7 @@ export const TeamDirectoryPanel: React.FC<TeamDirectoryPanelProps> = ({
               >
                 <option value="player">Player</option>
                 <option value="coach">Coach / Analyst</option>
-              </select>
+              </PrismSelect>
             </div>
 
             <div className="space-y-1">

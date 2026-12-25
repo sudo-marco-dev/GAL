@@ -56,6 +56,7 @@ import {
 } from "../components/DebriefPrintReport";
 import { formatDebriefDiscordBrief } from "../lib/discordBrief";
 import { formatModeLabel } from "../lib/telemetry";
+import { PrismSelect } from "../components/PrismSelect";
 
 export interface DebriefPageProps {
   onOpenReplay: (replayId: string, tMs?: number) => void;
@@ -466,7 +467,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 text-xs no-print">
           <div className="md:col-span-5">
             <label className="block text-[11px] text-slate-400 mb-1">Scrim / Session Block</label>
-            <select
+            <PrismSelect
               aria-label="Session block"
               value={selectedSessionKey}
               onChange={(e) => {
@@ -484,12 +485,12 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                   </option>
                 ))
               )}
-            </select>
+            </PrismSelect>
           </div>
 
           <div className="md:col-span-4">
             <label className="block text-[11px] text-slate-400 mb-1">Perspective (Player / Coach Overview)</label>
-            <select
+            <PrismSelect
               aria-label="Focus perspective"
               value={focusPlayerId}
               onChange={(e) => {
@@ -503,7 +504,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
                   {p.ign} {p.isPov ? "★ POV" : ""} ({p.maps} maps)
                 </option>
               ))}
-            </select>
+            </PrismSelect>
           </div>
 
           <div className="md:col-span-3">

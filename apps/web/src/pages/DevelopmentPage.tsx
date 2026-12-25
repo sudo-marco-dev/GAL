@@ -20,6 +20,8 @@ import {
   type MentalDashboardResponse,
   type ObjectiveMetricKey,
 } from "../lib/api";
+import { PrismSelect } from "../components/PrismSelect";
+import { PrismDatePicker } from "../components/PrismDatePicker";
 
 const METRIC_LABELS: Record<ObjectiveMetricKey, string> = {
   untraded_isolated_pct: "Untraded Isolated Deaths (%)",
@@ -191,7 +193,7 @@ export const DevelopmentPage: React.FC = () => {
             onChange={(e) => setObjTitle(e.target.value)}
             className="md:col-span-2 rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200"
           />
-          <select
+          <PrismSelect
             aria-label="Objective metric"
             value={metricKey}
             onChange={(e) => {
@@ -211,9 +213,9 @@ export const DevelopmentPage: React.FC = () => {
                 {label}
               </option>
             ))}
-          </select>
+          </PrismSelect>
           <div className="flex gap-1">
-            <select
+            <PrismSelect
               aria-label="Comparator"
               value={comparator}
               onChange={(e) => setComparator(e.target.value as "lte" | "gte")}
@@ -221,7 +223,7 @@ export const DevelopmentPage: React.FC = () => {
             >
               <option value="lte">&lt;=</option>
               <option value="gte">&gt;=</option>
-            </select>
+            </PrismSelect>
             <input
               type="number"
               step="0.1"
@@ -231,7 +233,7 @@ export const DevelopmentPage: React.FC = () => {
               className="flex-1 rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200 font-mono"
             />
           </div>
-          <select
+          <PrismSelect
             aria-label="Scope mode"
             value={scopeMode}
             onChange={(e) => setScopeMode(e.target.value as typeof scopeMode)}
@@ -241,7 +243,7 @@ export const DevelopmentPage: React.FC = () => {
             <option value="hardpoint">Hardpoint</option>
             <option value="snd">S&amp;D</option>
             <option value="control">Control</option>
-          </select>
+          </PrismSelect>
           <button
             type="submit"
             disabled={submittingObj || !objTitle.trim()}
@@ -348,12 +350,13 @@ export const DevelopmentPage: React.FC = () => {
               <Brain className="w-4 h-4 text-amber-400" />
               Daily Mental Check-in
             </h2>
-            <input
-              type="date"
+            <PrismDatePicker
               aria-label="Check-in date"
+              sheetTitle="Check-in date"
+              allowClear={false}
               value={loggedDate}
               onChange={(e) => setLoggedDate(e.target.value)}
-              className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200 font-mono"
+              className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200 font-mono min-w-[132px]"
             />
           </div>
 

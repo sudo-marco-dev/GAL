@@ -73,6 +73,8 @@ import {
   setMemoryCache,
 } from "../lib/clientCache";
 import { formatModeLabel } from "../lib/telemetry";
+import { PrismSelect } from "../components/PrismSelect";
+import { PrismDatePicker } from "../components/PrismDatePicker";
 
 export type StatsSubTab = "overview" | "heatmaps" | "profile" | "utility" | "spawns" | "scouting";
 
@@ -1247,7 +1249,7 @@ export const StatsPage: React.FC = () => {
                 {perspective.playerId || rosters.length > 0 ? "Edit IGN/Roster" : "Set My IGN"}
               </button>
             </div>
-            <select
+            <PrismSelect
               aria-label="Filter by team"
               value={draftFilters.teamTag}
               onChange={(e) => setDraftFilters((prev) => ({ ...prev, teamTag: e.target.value }))}
@@ -1272,12 +1274,12 @@ export const StatsPage: React.FC = () => {
                   ))}
                 </optgroup>
               )}
-            </select>
+            </PrismSelect>
           </div>
 
           <label className="space-y-1">
             <span className="text-slate-400">Map</span>
-            <select
+            <PrismSelect
               aria-label="Filter by map"
               value={draftFilters.mapId}
               onChange={(e) => setDraftFilters((prev) => ({ ...prev, mapId: e.target.value }))}
@@ -1289,12 +1291,12 @@ export const StatsPage: React.FC = () => {
                   {m.mapName}
                 </option>
               ))}
-            </select>
+            </PrismSelect>
           </label>
 
           <label className="space-y-1">
             <span className="text-slate-400">Mode</span>
-            <select
+            <PrismSelect
               aria-label="Filter by mode"
               value={draftFilters.mode}
               onChange={(e) => setDraftFilters((prev) => ({ ...prev, mode: e.target.value }))}
@@ -1304,12 +1306,12 @@ export const StatsPage: React.FC = () => {
               <option value="hardpoint">Hardpoint</option>
               <option value="snd">Search &amp; Destroy</option>
               <option value="control">Control</option>
-            </select>
+            </PrismSelect>
           </label>
 
           <label className="space-y-1">
             <span className="text-slate-400">Scrim</span>
-            <select
+            <PrismSelect
               aria-label="Filter by scrim"
               value={draftFilters.scrimId}
               onChange={(e) => setDraftFilters((prev) => ({ ...prev, scrimId: e.target.value }))}
@@ -1321,7 +1323,7 @@ export const StatsPage: React.FC = () => {
                   {s.name}
                 </option>
               ))}
-            </select>
+            </PrismSelect>
           </label>
 
           <label className="space-y-1">
@@ -1335,23 +1337,23 @@ export const StatsPage: React.FC = () => {
             />
           </label>
 
-          <label className="space-y-1 min-w-0">
+          <label className="space-y-1 min-w-0 block">
             <span className="text-slate-400">From Date</span>
-            <input
-              type="date"
+            <PrismDatePicker
               value={draftFilters.fromDate}
+              sheetTitle="From Date"
               onChange={(e) => setDraftFilters((prev) => ({ ...prev, fromDate: e.target.value }))}
-              className="w-full min-w-0 rounded border border-white/[0.08] bg-[#08090a] px-1.5 py-1.5 text-[11px] text-slate-200 font-mono"
+              className="w-full min-w-0 rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-[11px] text-slate-200 font-mono"
             />
           </label>
 
-          <label className="space-y-1 min-w-0">
+          <label className="space-y-1 min-w-0 block">
             <span className="text-slate-400">To Date</span>
-            <input
-              type="date"
+            <PrismDatePicker
               value={draftFilters.toDate}
+              sheetTitle="To Date"
               onChange={(e) => setDraftFilters((prev) => ({ ...prev, toDate: e.target.value }))}
-              className="w-full min-w-0 rounded border border-white/[0.08] bg-[#08090a] px-1.5 py-1.5 text-[11px] text-slate-200 font-mono"
+              className="w-full min-w-0 rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-[11px] text-slate-200 font-mono"
             />
           </label>
         </div>
@@ -1510,8 +1512,9 @@ export const StatsPage: React.FC = () => {
         {/* Mobile player cards (< 640px) */}
         <div className="sm:hidden divide-y divide-white/[0.06]">
           <div className="px-3 py-2 flex items-center justify-between gap-2 bg-[#0c0e11] text-xs">
-            <select
+            <PrismSelect
               aria-label="Sort player stats on mobile"
+              sheetTitle="Sort player stats"
               value={playerSort.key}
               onChange={(e) =>
                 setPlayerSort((prev) => ({ key: e.target.value as PlayerSortKey, dir: prev.dir }))
@@ -1529,7 +1532,7 @@ export const StatsPage: React.FC = () => {
               <option value="trades">Sort: Trades</option>
               <option value="untraded">Sort: Untraded</option>
               <option value="ign">Sort: Player</option>
-            </select>
+            </PrismSelect>
             <button
               type="button"
               onClick={() =>
@@ -1840,7 +1843,7 @@ export const StatsPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <select
+            <PrismSelect
               aria-label="Heatmap map"
               value={draftHeatmap.mapId}
               onChange={(e) => setDraftHeatmap((prev) => ({ ...prev, mapId: e.target.value }))}
@@ -1851,7 +1854,7 @@ export const StatsPage: React.FC = () => {
                   {m.mapName}
                 </option>
               ))}
-            </select>
+            </PrismSelect>
             {Number(draftHeatmap.mapId) > 0 &&
               (mapOptions.find((m) => String(m.mapId) === draftHeatmap.mapId)?.mapName.startsWith("Map #") ??
                 false) && (
@@ -1904,7 +1907,7 @@ export const StatsPage: React.FC = () => {
               ))}
             </div>
 
-            <select
+            <PrismSelect
               aria-label="Heatmap team filter"
               value={draftHeatmap.team}
               onChange={(e) =>
@@ -1915,7 +1918,7 @@ export const StatsPage: React.FC = () => {
               <option value="">All Teams</option>
               <option value="0">Us (Teal)</option>
               <option value="1">Opponent (Coral)</option>
-            </select>
+            </PrismSelect>
 
             {isHeatmapDirty && (
               <span className="px-2 py-0.5 rounded border border-amber-500/40 bg-amber-500/15 text-amber-200">
@@ -2088,8 +2091,9 @@ export const StatsPage: React.FC = () => {
         {/* Mobile utility cards (< 640px) */}
         <div className="sm:hidden divide-y divide-white/[0.06]">
           <div className="px-3 py-2 flex items-center justify-between gap-2 bg-[#0c0e11] text-xs">
-            <select
+            <PrismSelect
               aria-label="Sort utility specialists on mobile"
+              sheetTitle="Sort utility specialists"
               value={utilSort.key}
               onChange={(e) =>
                 setUtilSort((prev) => ({ key: e.target.value as UtilSortKey, dir: prev.dir }))
@@ -2103,7 +2107,7 @@ export const StatsPage: React.FC = () => {
               <option value="wasted">Sort: Wasted</option>
               <option value="trophy">Sort: Trophies</option>
               <option value="ign">Sort: Player</option>
-            </select>
+            </PrismSelect>
             <button
               type="button"
               onClick={() =>
@@ -2229,7 +2233,7 @@ export const StatsPage: React.FC = () => {
               Hardpoint Spawn Probability Map
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <PrismSelect
                 aria-label="Spawn map"
                 value={draftHeatmap.mapId}
                 onChange={(e) => setDraftHeatmap((prev) => ({ ...prev, mapId: e.target.value }))}
@@ -2240,8 +2244,8 @@ export const StatsPage: React.FC = () => {
                     {m.mapName}
                   </option>
                 ))}
-              </select>
-              <select
+              </PrismSelect>
+              <PrismSelect
                 aria-label="Spawn hill filter"
                 value={draftSpawn.hillFilter}
                 onChange={(e) => setDraftSpawn((prev) => ({ ...prev, hillFilter: e.target.value }))}
@@ -2253,8 +2257,8 @@ export const StatsPage: React.FC = () => {
                     P{h}
                   </option>
                 ))}
-              </select>
-              <select
+              </PrismSelect>
+              <PrismSelect
                 aria-label="Spawn timing filter"
                 value={draftSpawn.timing}
                 onChange={(e) =>
@@ -2266,7 +2270,7 @@ export const StatsPage: React.FC = () => {
                 <option value="first_15s">First 15s</option>
                 <option value="mid">Mid Hill</option>
                 <option value="last_15s">Last 15s (Anchor Window)</option>
-              </select>
+              </PrismSelect>
               {isSpawnDirty && (
                 <span className="px-2 py-0.5 rounded border border-amber-500/40 bg-amber-500/15 text-amber-200">
                   Pending
@@ -2340,7 +2344,7 @@ export const StatsPage: React.FC = () => {
               <Shield className="w-4 h-4 text-amber-400" />
               Opponent Scouting Engine
             </div>
-            <select
+            <PrismSelect
               aria-label="Select opponent squad"
               value={activeOpponent?.opponentKey ?? ""}
               onChange={(e) => setSelectedOpponentKey(e.target.value)}
@@ -2351,7 +2355,7 @@ export const StatsPage: React.FC = () => {
                   {o.displayName} ({o.matchesAnalyzed} maps)
                 </option>
               ))}
-            </select>
+            </PrismSelect>
           </div>
 
           {!scouting && loadingSubTab ? (
@@ -2421,7 +2425,7 @@ export const StatsPage: React.FC = () => {
                         className="w-44 pl-7 pr-2 py-1 rounded border border-white/10 bg-[#08090a] text-xs text-[#f4f5f7] placeholder-[#6c7382] focus:outline-none focus:border-prism/60"
                       />
                     </div>
-                    <select
+                    <PrismSelect
                       aria-label="Sort standout enemy players"
                       value={scoutSort.key}
                       onChange={(e) =>
@@ -2437,7 +2441,7 @@ export const StatsPage: React.FC = () => {
                       <option value="kd">Sort: K/D</option>
                       <option value="kills">Sort: Kills</option>
                       <option value="deaths">Sort: Deaths</option>
-                    </select>
+                    </PrismSelect>
                     <button
                       type="button"
                       onClick={() =>

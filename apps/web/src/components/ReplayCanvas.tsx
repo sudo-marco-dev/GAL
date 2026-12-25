@@ -99,6 +99,7 @@ import { MobileSheet } from "./MotionPrimitives";
 import { ReplayLegendPopover } from "./ReplayLegendPopover";
 import { TelestratorToolbar, TELESTRATOR_COLORS, type DrawToolMode } from "./TelestratorToolbar";
 import { TimelineScrubber } from "./TimelineScrubber";
+import { PrismSelect } from "./PrismSelect";
 
 export type MapLayerMode = "v2" | "v1" | "tactical" | "ingame" | "blueprint" | "local_image" | "svg" | "schematic";
 
@@ -3368,7 +3369,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                       />
                     </label>
                     {showHeatmap && (
-                      <select
+                      <PrismSelect
                         aria-label="Heatmap overlay kind"
                         value={heatmapKind}
                         onChange={(e) => setHeatmapKind(e.target.value as HeatmapKind)}
@@ -3377,7 +3378,7 @@ export const ReplayCanvas: React.FC<ReplayCanvasProps> = ({
                         <option value="deaths">Deaths</option>
                         <option value="kills">Kills</option>
                         <option value="positions">Positions</option>
-                      </select>
+                      </PrismSelect>
                     )}
                   </div>
                   </div>

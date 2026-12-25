@@ -40,10 +40,13 @@ import {
 } from "../lib/api";
 import { loadMapImageWithFallback } from "../lib/mapAssets";
 import { isCoarsePointer } from "../lib/pwa";
+import { PrismSelect } from "../components/PrismSelect";
+import { usePrismDialog } from "../components/PrismDialog";
 
 const COLORS = ["#d4ff3b", "#ef4444", "#eab308", "#38bdf8"] as const;
 
 export const PlaybookPage: React.FC = () => {
+  const { confirm } = usePrismDialog();
   const staticMaps = useMemo(() => listTacticalMaps(), []);
   const [maps, setMaps] = useState<CatalogMapEntry[]>([]);
   const [selectedMapId, setSelectedMapId] = useState<string>(
@@ -648,7 +651,7 @@ export const PlaybookPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {loadingMapData && hasLoadedMapData && <UpdatingBadge label="Loading map data..." />}
-          <select
+          <PrismSelect
             aria-label="Playbook map"
             value={selectedMapId}
             onChange={(e) => {
@@ -662,7 +665,7 @@ export const PlaybookPage: React.FC = () => {
                 {m.displayName}
               </option>
             ))}
-          </select>
+          </PrismSelect>
 
           <button
             type="button"
@@ -866,7 +869,7 @@ export const PlaybookPage: React.FC = () => {
               className="w-full rounded border border-white/[0.08] bg-[#08090a] px-2.5 py-1.5 text-slate-200"
             />
             <div className="grid grid-cols-2 gap-2">
-              <select
+              <PrismSelect
                 value={modeFilter}
                 onChange={(e) => setModeFilter(e.target.value as typeof modeFilter)}
                 className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1.5 text-slate-200"
@@ -875,7 +878,7 @@ export const PlaybookPage: React.FC = () => {
                 <option value="hardpoint">Hardpoint</option>
                 <option value="control">Control</option>
                 <option value="general">General</option>
-              </select>
+              </PrismSelect>
               <input
                 type="text"
                 placeholder="Side / Phase (ATK, P2)"
@@ -964,7 +967,13 @@ export const PlaybookPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!window.confirm(`Delete strat "${s.title}"?`)) return;
+                          const ok = await confirm({
+                            title: "Delete strat",
+                            message: `Delete strat "${s.title}"?`,
+                            confirmLabel: "Delete",
+                            tone: "danger",
+                          });
+                          if (!ok) return;
                           await deleteStrat(s.id);
                           if (activeStratId === s.id) setActiveStratId(undefined);
                           await loadMapData();
@@ -1014,7 +1023,13 @@ export const PlaybookPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={async () => {
-                        if (!window.confirm(`Delete callout "${c.name}"?`)) return;
+                        const ok = await confirm({
+                          title: "Delete callout",
+                          message: `Delete callout "${c.name}"?`,
+                          confirmLabel: "Delete",
+                          tone: "danger",
+                        });
+                        if (!ok) return;
                         await deleteCallout(c.id);
                         await loadMapData();
                       }}
@@ -1087,7 +1102,7 @@ export const PlaybookPage: React.FC = () => {
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block space-y-1">
                   <span className="text-[#a0a6b2]">Mode</span>
-                  <select
+                  <PrismSelect
                     value={stratEditDraft.mode}
                     onChange={(e) =>
                       setStratEditDraft((d) => ({
@@ -1101,7 +1116,7 @@ export const PlaybookPage: React.FC = () => {
                     <option value="hardpoint">Hardpoint</option>
                     <option value="control">Control</option>
                     <option value="general">General</option>
-                  </select>
+                  </PrismSelect>
                 </label>
                 <label className="block space-y-1">
                   <span className="text-[#a0a6b2]">Side</span>
