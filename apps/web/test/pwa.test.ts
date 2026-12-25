@@ -65,7 +65,8 @@ describe("PWA manifest & icon assets", () => {
     expect(manifest.start_url).toBe("/");
     expect(manifest.icons.some((i) => i.purpose === "maskable")).toBe(true);
     for (const icon of manifest.icons) {
-      const iconPath = path.join(PUBLIC_DIR, icon.src.replace(/^\//, ""));
+      const cleanSrc = icon.src.split("?")[0];
+      const iconPath = path.join(PUBLIC_DIR, cleanSrc.replace(/^\//, ""));
       expect(fs.existsSync(iconPath), `${icon.src} should exist`).toBe(true);
       expect(fs.statSync(iconPath).size).toBeGreaterThan(1000);
     }
@@ -86,7 +87,7 @@ describe("PWA manifest & icon assets", () => {
     expect(classify(`${origin}/maps/tactical/standoff.webp`, "GET", "image/webp", origin, false)).toBe("map-lru");
     expect(classify(`${origin}/maps/ingame/raid.png`, "GET", "image/png", origin, false)).toBe("map-lru");
     expect(classify(`${origin}/assets/index-abc123.js`, "GET", "*/*", origin, false)).toBe("shell-static");
-    expect(classify(`${origin}/icons/icon-192.png`, "GET", "image/png", origin, false)).toBe("shell-static");
+    expect(classify(`${origin}/icons/icon-192.png?v=2`, "GET", "image/png", origin, false)).toBe("shell-static");
     expect(classify(`${origin}/replays/abc?t=1000`, "GET", "text/html,application/xhtml+xml", origin, false)).toBe("navigation");
   });
 });
