@@ -98,6 +98,8 @@ import {
   setMemoryCache,
 } from "../lib/clientCache";
 import { formatClockMs, formatModeLabel } from "../lib/telemetry";
+import { PrismSelect } from "../components/PrismSelect";
+import { usePrismDialog } from "../components/PrismDialog";
 
 export type ReplayTab = "players" | "kills" | "zones" | "stuff" | "notes" | "forensics";
 export type ReplayViewMode = "replay" | "analysis";
@@ -120,6 +122,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   onBackToLibrary,
 }) => {
   const { authEnabled, activeTeam, profile } = useAuth();
+  const { confirm, prompt } = usePrismDialog();
   const isDeveloper = !authEnabled || Boolean(profile?.isPlatformAdmin);
   const [detail, setDetail] = useState<ReplayDetailResponse | null>(null);
   const [analytics, setAnalytics] = useState<ReplayAnalyticsResponse | null>(null);
@@ -477,16 +480,25 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
   };
 
   const handleDeleteAnnotation = async (annotationId: string) => {
-    if (!window.confirm("Delete this timestamped note/drawing?")) return;
+    const ok = await confirm({
+      title: "Delete annotation",
+      message: "Delete this timestamped note/drawing?",
+      confirmLabel: "Delete",
+      tone: "danger",
+    });
+    if (!ok) return;
     await deleteAnnotation(replayId, annotationId);
     setAnnotations((prev) => prev.filter((a) => a.id !== annotationId));
   };
 
   const handleRenameAnnotation = async (ann: AnnotationRecord) => {
-    const nextLabel = window.prompt(
-      "Edit note label (leave blank to clear):",
-      ann.label ?? "",
-    );
+    const nextLabel = await prompt({
+      title: "Edit note label",
+      message: "Update the label for this annotation (leave blank to clear).",
+      defaultValue: ann.label ?? "",
+      placeholder: "Optional label...",
+      confirmLabel: "Save label",
+    });
     if (nextLabel === null) return;
     const res = await updateAnnotation(replayId, ann.id, {
       label: nextLabel.trim() || null,
@@ -845,8 +857,9 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
       {onSelectReplay && switcherReplays.length > 0 && (
         <label className="block space-y-1">
           <span className="text-[11px] font-mono text-ink-3">Switch match</span>
-          <select
+          <PrismSelect
             aria-label="Switch match (mobile)"
+            sheetTitle="Switch match"
             value={replayId}
             onChange={(e) => {
               if (e.target.value && e.target.value !== replayId) {
@@ -867,13 +880,14 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 </option>
               );
             })}
-          </select>
+          </PrismSelect>
         </label>
       )}
       <label className="block space-y-1">
         <span className="text-[11px] font-mono text-ink-3">Ghost overlay match</span>
-        <select
+        <PrismSelect
           aria-label="Ghost comparison match (mobile)"
+          sheetTitle="Ghost overlay match"
           value={ghostReplayId}
           onChange={(e) => handleSelectGhost(e.target.value)}
           className="w-full h-9 rounded-[6px] border border-white/10 bg-[#08090a] px-2.5 text-xs text-slate-200"
@@ -886,7 +900,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                 {getTacticalMapById(r.mapId)?.displayName ?? r.mapName} ({r.finalScore[0]}–{r.finalScore[1]})
               </option>
             ))}
-        </select>
+        </PrismSelect>
       </label>
     </>
   );
@@ -1085,7 +1099,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
             </div>
           </div>
           {onSelectReplay && switcherReplays.length > 0 && (
-            <select
+            <PrismSelect
               aria-label="Switch match"
               value={replayId}
               onChange={(e) => {
@@ -1114,7 +1128,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                   </option>
                 );
               })}
-            </select>
+            </PrismSelect>
           )}
         </div>
 
@@ -1152,7 +1166,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
           {viewMode === "replay" && (
             <div className="flex items-center gap-1.5 text-xs">
               <Ghost className="w-3.5 h-3.5 text-slate-400" />
-              <select
+              <PrismSelect
                 aria-label="Ghost comparison match"
                 value={ghostReplayId}
                 onChange={(e) => handleSelectGhost(e.target.value)}
@@ -1166,7 +1180,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                       {getTacticalMapById(r.mapId)?.displayName ?? r.mapName} ({r.finalScore[0]}–{r.finalScore[1]})
                     </option>
                   ))}
-              </select>
+              </PrismSelect>
             </div>
           )}
 
@@ -1218,7 +1232,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <select
+              <PrismSelect
                 aria-label="Select library replay to merge"
                 value={mergeSecondaryId}
                 onChange={(e) => setMergeSecondaryId(e.target.value)}
@@ -1230,7 +1244,7 @@ export const ReplayPage: React.FC<ReplayPageProps> = ({
                     {getTacticalMapById(r.mapId)?.displayName ?? r.mapName} · {r.finalScore[0]}–{r.finalScore[1]}
                   </option>
                 ))}
-              </select>
+              </PrismSelect>
               <button
                 type="button"
                 disabled={busyMerge || !mergeSecondaryId}

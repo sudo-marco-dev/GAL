@@ -16,6 +16,7 @@ import {
   type MapCalibrationRecord,
 } from "../lib/api";
 import { adjustAffineMatrix } from "../lib/telemetry";
+import { PrismSelect } from "./PrismSelect";
 
 export interface MapCalibratorProps {
   mapId: number | string;
@@ -515,7 +516,7 @@ export const MapCalibrator: React.FC<MapCalibratorProps> = ({
               </label>
             </div>
             {landmarks.length > 0 && (
-              <select
+              <PrismSelect
                 aria-label="Select landmark for W1"
                 value=""
                 onChange={(e) => {
@@ -530,7 +531,7 @@ export const MapCalibrator: React.FC<MapCalibratorProps> = ({
                     {l.label}
                   </option>
                 ))}
-              </select>
+              </PrismSelect>
             )}
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">
@@ -580,7 +581,7 @@ export const MapCalibrator: React.FC<MapCalibratorProps> = ({
               </label>
             </div>
             {landmarks.length > 0 && (
-              <select
+              <PrismSelect
                 aria-label="Select landmark for W2"
                 value=""
                 onChange={(e) => {
@@ -595,7 +596,7 @@ export const MapCalibrator: React.FC<MapCalibratorProps> = ({
                     {l.label}
                   </option>
                 ))}
-              </select>
+              </PrismSelect>
             )}
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">

@@ -10,6 +10,7 @@ import {
   type PerspectiveSettings,
   type TeamRosterRecord,
 } from "../lib/api";
+import { PrismSelect } from "./PrismSelect";
 
 export interface TeamRosterModalProps {
   open: boolean;
@@ -177,7 +178,7 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
                 Apply My IGN
               </button>
             </div>
-            <select
+            <PrismSelect
               aria-label="My primary player"
               value={myPlayerId}
               onChange={(e) => {
@@ -195,7 +196,7 @@ export const TeamRosterModal: React.FC<TeamRosterModalProps> = ({
                   {p.ign} · {p.customCount} custom · {p.matchesCount} total
                 </option>
               ))}
-            </select>
+            </PrismSelect>
           </div>
 
           {/* Step 2: Combined Teammates + Subs Roster */}

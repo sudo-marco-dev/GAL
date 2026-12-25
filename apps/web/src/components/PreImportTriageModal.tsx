@@ -19,6 +19,7 @@ import {
 import type { TeamMembership } from "../context/AuthContext";
 import { supabase } from "../lib/supabaseClient";
 import { formatDurationCompact, formatModeLabel } from "../lib/telemetry";
+import { PrismSelect } from "./PrismSelect";
 
 export interface PreImportItem {
   key: string;
@@ -560,7 +561,7 @@ export const PreImportTriageModal: React.FC<PreImportTriageModalProps> = ({
                             {isOk && teams.length > 1 && (
                               <label className="flex items-center gap-1.5 text-[11px] shrink-0">
                                 <span className="text-slate-500">Send to</span>
-                                <select
+                                <PrismSelect
                                   aria-label={`Target team for ${item.file.name}`}
                                   value={item.targetTeamId}
                                   onChange={(e) => setItemTargetTeam(item.key, e.target.value)}
@@ -572,7 +573,7 @@ export const PreImportTriageModal: React.FC<PreImportTriageModalProps> = ({
                                       {t.name}
                                     </option>
                                   ))}
-                                </select>
+                                </PrismSelect>
                               </label>
                             )}
                           </div>

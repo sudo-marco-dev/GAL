@@ -28,6 +28,8 @@ import {
   type CloudInviteRecord,
   type CloudTeamRecord,
 } from "../lib/cloudApi";
+import { PrismSelect } from "../components/PrismSelect";
+import { usePrismDialog } from "../components/PrismDialog";
 
 export interface PlatformAdminPageProps {
   onOpenPointStudio?: () => void;
@@ -35,6 +37,7 @@ export interface PlatformAdminPageProps {
 
 export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPointStudio }) => {
   const { authEnabled, profile, refreshAuth } = useAuth();
+  const { confirm } = usePrismDialog();
   const [teams, setTeams] = useState<CloudTeamRecord[]>([]);
   const [retainRawBin, setRetainRawBin] = useState(false);
   const [totalMatches, setTotalMatches] = useState(0);
@@ -190,7 +193,13 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
   };
 
   const handleRevokeInvite = async (teamId: string, inv: CloudInviteRecord) => {
-    if (!window.confirm(`Revoke invite code ${inv.code}?`)) return;
+    const ok = await confirm({
+      title: "Revoke invite code",
+      message: `Revoke invite code ${inv.code}?`,
+      confirmLabel: "Revoke",
+      tone: "danger",
+    });
+    if (!ok) return;
     setErrorMsg(null);
     try {
       await revokeTeamInvite(teamId, inv.id);
@@ -466,7 +475,7 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
                           onSubmit={(e) => void handleCreateInvite(e, t.id)}
                           className="grid grid-cols-2 sm:grid-cols-4 gap-2"
                         >
-                          <select
+                          <PrismSelect
                             aria-label={`Invite role for ${t.name}`}
                             value={inviteRole}
                             onChange={(e) => setInviteRole(e.target.value as "player" | "coach" | "captain")}
@@ -475,7 +484,7 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
                             <option value="player">Player</option>
                             <option value="coach">Coach</option>
                             <option value="captain">Captain</option>
-                          </select>
+                          </PrismSelect>
                           <input
                             type="number"
                             min={1}

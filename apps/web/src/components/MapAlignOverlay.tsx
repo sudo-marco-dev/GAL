@@ -1,6 +1,7 @@
 import React, { useRef } from "react";
 import type { TacticalMapMeta } from "@codm/maps";
 import { Check, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Upload, X } from "lucide-react";
+import { PrismSelect } from "./PrismSelect";
 
 export interface MapAlignOverlayProps {
   open: boolean;
@@ -194,7 +195,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <select
+          <PrismSelect
             aria-label="Assign map blueprint preset"
             value={activePresetSlug}
             onChange={(e) => onSelectPreset(e.target.value)}
@@ -205,7 +206,7 @@ export const MapAlignOverlay: React.FC<MapAlignOverlayProps> = ({
                 {m.displayName}
               </option>
             ))}
-          </select>
+          </PrismSelect>
 
           <div className="flex rounded border border-white/10 bg-[#08090a] p-0.5 text-[11px]">
             {hasV2Map && (

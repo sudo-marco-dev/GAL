@@ -39,6 +39,8 @@ import { PlayerAliasModal } from "./PlayerAliasModal";
 import { fetchKnownPlayers, type KnownPlayerRecord } from "../lib/api";
 import { formatClockMs } from "../lib/telemetry";
 import { downloadPlayerStatsXlsx } from "../lib/xlsxExport";
+import { PrismSelect } from "./PrismSelect";
+import { PrismDatePicker } from "./PrismDatePicker";
 
 export interface PlayerProfilePanelProps {
   mapOptions: Array<{ mapId: number; mapName: string }>;
@@ -403,7 +405,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2 text-xs">
           <div className="lg:col-span-2">
             <label className="block text-[11px] text-slate-400 mb-1">Focus Player</label>
-            <select
+            <PrismSelect
               aria-label="Focus Player"
               value={playerId}
               onChange={(e) => setPlayerId(e.target.value)}
@@ -418,7 +420,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                   </option>
                 ))
               )}
-            </select>
+            </PrismSelect>
           </div>
 
           <div className="flex items-end">
@@ -429,7 +431,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
 
           <div>
             <label className="block text-[11px] text-slate-400 mb-1">Map</label>
-            <select
+            <PrismSelect
               aria-label="Filter by map"
               value={mapId}
               onChange={(e) => setMapId(e.target.value)}
@@ -441,12 +443,12 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                   {m.mapName}
                 </option>
               ))}
-            </select>
+            </PrismSelect>
           </div>
 
           <div>
             <label className="block text-[11px] text-slate-400 mb-1">Mode</label>
-            <select
+            <PrismSelect
               aria-label="Filter by mode"
               value={mode}
               onChange={(e) => setMode(e.target.value)}
@@ -456,12 +458,12 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               <option value="hardpoint">Hardpoint</option>
               <option value="snd">S&amp;D</option>
               <option value="control">Control</option>
-            </select>
+            </PrismSelect>
           </div>
 
           <div>
             <label className="block text-[11px] text-slate-400 mb-1">Last N Maps</label>
-            <select
+            <PrismSelect
               aria-label="Last N maps"
               value={lastN}
               onChange={(e) => setLastN(e.target.value)}
@@ -472,12 +474,12 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
               <option value="10">Last 10</option>
               <option value="15">Last 15</option>
               <option value="30">Last 30</option>
-            </select>
+            </PrismSelect>
           </div>
 
           <div>
             <label className="block text-[11px] text-slate-400 mb-1">Team / Roster</label>
-            <select
+            <PrismSelect
               aria-label="Team or roster"
               value={teamTag}
               onChange={(e) => setTeamTag(e.target.value)}
@@ -494,27 +496,27 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                   {tm}
                 </option>
               ))}
-            </select>
+            </PrismSelect>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
           <label className="inline-flex items-center gap-1.5">
             Stats from
-            <input
-              type="date"
+            <PrismDatePicker
               value={fromDate}
+              sheetTitle="Stats from"
               onChange={(e) => setFromDate(e.target.value)}
-              className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200"
+              className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200 min-w-[126px]"
             />
           </label>
           <label className="inline-flex items-center gap-1.5">
             to
-            <input
-              type="date"
+            <PrismDatePicker
               value={toDate}
+              sheetTitle="Stats to"
               onChange={(e) => setToDate(e.target.value)}
-              className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200"
+              className="rounded border border-white/[0.08] bg-[#08090a] px-2 py-1 text-slate-200 min-w-[126px]"
             />
           </label>
           {(mapId || mode || lastN || teamTag || fromDate || toDate) && (
@@ -1299,7 +1301,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                   <Activity className="w-4 h-4 text-prism" />
                   Progression on One Stat
                 </h2>
-                <select
+                <PrismSelect
                   aria-label="Progression stat"
                   value={progressionMetric}
                   onChange={(e) => setProgressionMetric(e.target.value as ObjectiveMetricKey)}
@@ -1310,7 +1312,7 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                       {def.label}
                     </option>
                   ))}
-                </select>
+                </PrismSelect>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 <span className="px-2 py-0.5 rounded bg-[#08090a] border border-white/[0.08] text-slate-300">

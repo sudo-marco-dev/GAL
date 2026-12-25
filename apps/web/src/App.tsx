@@ -50,6 +50,8 @@ import { PointDrawerStudio } from "./components/PointDrawerStudio";
 import { ReplayPage } from "./pages/ReplayPage";
 import { StatsPage } from "./pages/StatsPage";
 import { TeamAdminPage } from "./pages/TeamAdminPage";
+import { PrismSelect } from "./components/PrismSelect";
+import { PrismDialogProvider } from "./components/PrismDialog";
 
 export type AppView =
   | "library"
@@ -470,7 +472,7 @@ const AppShell: React.FC = () => {
                 </span>
               </div>
               {teams.length > 1 ? (
-                <select
+                <PrismSelect
                   aria-label="Switch team workspace"
                   value={activeTeam.teamId}
                   onChange={(e) => setActiveTeam(e.target.value)}
@@ -482,7 +484,7 @@ const AppShell: React.FC = () => {
                       {t.name}
                     </option>
                   ))}
-                </select>
+                </PrismSelect>
               ) : (
                 <div className="text-xs font-medium text-slate-200 truncate">
                   {activeTeam.clanTag ? `[${activeTeam.clanTag}] ` : ""}
@@ -769,8 +771,9 @@ const AppShell: React.FC = () => {
               <label htmlFor="mobile-team-switch" className="text-xs font-medium text-ink-3">
                 Team workspace
               </label>
-              <select
+              <PrismSelect
                 id="mobile-team-switch"
+                sheetTitle="Team workspace"
                 value={activeTeam.teamId}
                 onChange={(e) => {
                   setActiveTeam(e.target.value);
@@ -784,7 +787,7 @@ const AppShell: React.FC = () => {
                     {t.name}
                   </option>
                 ))}
-              </select>
+              </PrismSelect>
             </div>
           )}
 
@@ -1007,9 +1010,11 @@ export const App: React.FC = () => {
   return (
     <MotionConfig reducedMotion="user">
       <PrismToastProvider>
-        <GlobalLoadingProvider>
-          <AppShell />
-        </GlobalLoadingProvider>
+        <PrismDialogProvider>
+          <GlobalLoadingProvider>
+            <AppShell />
+          </GlobalLoadingProvider>
+        </PrismDialogProvider>
       </PrismToastProvider>
     </MotionConfig>
   );

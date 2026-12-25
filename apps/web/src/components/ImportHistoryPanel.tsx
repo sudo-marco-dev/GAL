@@ -12,6 +12,7 @@ import {
   type ImportHistoryActor,
   type TeamAuditLogEntry,
 } from "../lib/cloudApi";
+import { PrismSelect } from "./PrismSelect";
 
 export interface ImportHistoryPanelProps {
   isCloudRuntime: boolean;
@@ -229,7 +230,7 @@ export const ImportHistoryPanel: React.FC<ImportHistoryPanelProps> = ({ isCloudR
             />
           </div>
           {actors.length > 0 && (
-            <select
+            <PrismSelect
               aria-label="Filter by uploader"
               value={actorFilter}
               onChange={(e) => setActorFilter(e.target.value)}
@@ -241,7 +242,7 @@ export const ImportHistoryPanel: React.FC<ImportHistoryPanelProps> = ({ isCloudR
                   {a.name} ({a.role})
                 </option>
               ))}
-            </select>
+            </PrismSelect>
           )}
         </div>
       </div>

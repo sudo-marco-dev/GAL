@@ -90,6 +90,8 @@ import {
   setMemoryCache,
 } from "../lib/clientCache";
 import { formatDurationCompact, formatModeLabel } from "../lib/telemetry";
+import { PrismSelect } from "../components/PrismSelect";
+import { usePrismDialog } from "../components/PrismDialog";
 
 interface LibraryFilterState {
   teamTag: string;
@@ -124,6 +126,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   onOpenAnalysis,
 }) => {
   const { authEnabled, activeTeam, teams: authTeams, profile } = useAuth();
+  const { confirm } = usePrismDialog();
   const pwaInstall = usePwaInstall();
   const [installSheetOpen, setInstallSheetOpen] = useState(false);
   const canManageMatches =
@@ -878,9 +881,13 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
 
   const handleDeleteReplayConfirm = async (r: ReplaySummary) => {
     const label = getTacticalMapById(r.mapId)?.displayName ?? r.mapName;
-    if (!window.confirm(`Delete match "${label}" (${formatModeLabel(r.mode)})? This cannot be undone.`)) {
-      return;
-    }
+    const ok = await confirm({
+      title: "Delete match",
+      message: `Delete match "${label}" (${formatModeLabel(r.mode)})? This cannot be undone.`,
+      confirmLabel: "Delete",
+      tone: "danger",
+    });
+    if (!ok) return;
     try {
       if (authEnabled && activeTeam && cloudBackendReady) {
         await deleteCloudReplay(r.id);
@@ -1194,7 +1201,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                   <label className="space-y-1">
                     <span className="text-slate-400">Region</span>
-                    <select
+                    <PrismSelect
                       aria-label="Upload region override"
                       value={uploadRegion}
                       onChange={(e) => setUploadRegion(e.target.value as "auto" | ReplayRegion)}
@@ -1203,11 +1210,11 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       <option value="auto">Auto-detect</option>
                       <option value="garena">Garena</option>
                       <option value="global">Global</option>
-                    </select>
+                    </PrismSelect>
                   </label>
                   <label className="space-y-1">
                     <span className="text-slate-400">Scrim Set</span>
-                    <select
+                    <PrismSelect
                       aria-label="Target scrim for imports"
                       value={uploadScrimId}
                       onChange={(e) => setUploadScrimId(e.target.value)}
@@ -1220,7 +1227,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                           {s.name}
                         </option>
                       ))}
-                    </select>
+                    </PrismSelect>
                   </label>
                   <label className="space-y-1">
                     <span className="text-slate-400">Team Tag</span>
@@ -1321,7 +1328,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 </p>
                 <label className="block space-y-1 text-xs">
                   <span className="text-slate-400">CODM Package</span>
-                  <select
+                  <PrismSelect
                     aria-label="CODM Android package"
                     value={selectedPackage}
                     onChange={(e) => setSelectedPackage(e.target.value as SupportedCodmPackage)}
@@ -1332,7 +1339,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                         {pkg} {pkg === DEFAULT_CODM_PACKAGE ? "(Garena)" : "(Global)"}
                       </option>
                     ))}
-                  </select>
+                  </PrismSelect>
                 </label>
               </div>
               <div className="pt-3">
@@ -1565,14 +1572,17 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (!window.confirm(`Delete scrim "${s.name}"? Matches will be kept and unlinked.`)) {
-                          return;
-                        }
-                        deleteScrim(s.id).then(() => {
-                          invalidateClientCache("all");
-                          return refreshAll();
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: "Delete scrim",
+                          message: `Delete scrim "${s.name}"? Matches will be kept and unlinked.`,
+                          confirmLabel: "Delete",
+                          tone: "danger",
                         });
+                        if (!ok) return;
+                        await deleteScrim(s.id);
+                        invalidateClientCache("all");
+                        await refreshAll();
                       }}
                       aria-label={`Delete scrim ${s.name}`}
                       title="Delete scrim session"
@@ -1592,7 +1602,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-2.5">
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <div className="flex items-center gap-1.5">
-              <select
+              <PrismSelect
                 aria-label="Filter matches by team"
                 value={draftFilters.teamTag}
                 onChange={(e) => setDraftFilters((prev) => ({ ...prev, teamTag: e.target.value }))}
@@ -1617,7 +1627,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                     ))}
                   </optgroup>
                 )}
-              </select>
+              </PrismSelect>
               <button
                 type="button"
                 onClick={() => setRosterModalOpen(true)}
@@ -1733,8 +1743,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
         {/* Mobile card list (< 640px) */}
         <div className={`sm:hidden divide-y divide-white/[0.06] ${!initialLoading && isRefreshing ? "opacity-60" : ""}`}>
           <div className="px-3 py-2 flex items-center justify-between gap-2 bg-[#08090a]/70 text-xs">
-            <select
+            <PrismSelect
               aria-label="Sort matches on mobile"
+              sheetTitle="Sort matches"
               value={tableSort.key}
               onChange={(e) =>
                 setTableSort((prev) => ({
@@ -1749,7 +1760,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               <option value="mode">Sort: Mode</option>
               <option value="result">Sort: Result</option>
               <option value="duration">Sort: Duration</option>
-            </select>
+            </PrismSelect>
             <button
               type="button"
               onClick={() =>
@@ -2028,7 +2039,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       </td>
                       <td className="px-4 py-3">
                         {canManageMatches ? (
-                          <select
+                          <PrismSelect
                             aria-label={`Assign scrim for ${r.filename}`}
                             value={r.scrimId ?? ""}
                             disabled={scrims.length === 0}
@@ -2051,7 +2062,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                                 {s.name}
                               </option>
                             ))}
-                          </select>
+                          </PrismSelect>
                         ) : (
                           <span className="text-xs text-[#6c7382]">
                             {scrims.find((s) => s.id === r.scrimId)?.name ?? "—"}
@@ -2227,7 +2238,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             <div className="space-y-2.5 text-xs">
               <label className="block space-y-1">
                 <span className="text-[#a0a6b2]">Scrim session</span>
-                <select
+                <PrismSelect
                   value={matchDraft.scrimId}
                   onChange={(e) => setMatchDraft((d) => ({ ...d, scrimId: e.target.value }))}
                   className="w-full rounded border border-white/10 bg-[#08090a] px-2.5 py-2 text-[#f4f5f7]"
@@ -2238,7 +2249,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       {s.name}
                     </option>
                   ))}
-                </select>
+                </PrismSelect>
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label className="block space-y-1">
@@ -2262,7 +2273,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
               </div>
               <label className="block space-y-1">
                 <span className="text-[#a0a6b2]">Quality status override</span>
-                <select
+                <PrismSelect
                   aria-label="Quality status override"
                   value={matchDraft.flagOverride}
                   onChange={(e) =>
@@ -2278,7 +2289,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   </option>
                   <option value="keep">Keep as valid scrim (always show in Matches &amp; Stats)</option>
                   <option value="flagged">Flag as non-scrim (hide from default Matches &amp; Stats)</option>
-                </select>
+                </PrismSelect>
               </label>
               <label className="block space-y-1">
                 <span className="text-[#a0a6b2]">Match notes</span>
