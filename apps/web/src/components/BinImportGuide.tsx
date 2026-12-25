@@ -301,7 +301,7 @@ export const BinImportGuide: React.FC = () => {
                     <span className="absolute top-1 left-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded bg-[#08090a]/90 border border-white/15 font-mono text-[10px] font-semibold text-prism tabular-nums">
                       {item.step}
                     </span>
-                    <span className="absolute bottom-1 right-1 p-1 rounded bg-[#08090a]/80 text-[#a0a6b2] opacity-0 group-hover:opacity-100 transition-opacity">
+                    <span className="absolute bottom-1 right-1 p-1 rounded bg-[#08090a]/85 text-[#f4f5f7] opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
                       <Maximize2 className="w-3 h-3" />
                     </span>
                   </div>
@@ -350,11 +350,11 @@ export const BinImportGuide: React.FC = () => {
           aria-modal="true"
           aria-label={`ZArchiver step ${activeStep.step}: ${activeStep.title}`}
           onClick={() => setActiveStepIdx(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/80 p-0 md:p-4"
         >
           <div
             onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-lg border border-white/15 bg-[#101214] overflow-hidden shadow-2xl"
+            className="w-full max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-[14px] md:rounded-lg border-t border-x md:border border-white/15 bg-[#101214] shadow-2xl prism-safe-bottom md:pb-0"
           >
             <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10">
               <div className="flex items-center gap-2 min-w-0">
@@ -369,7 +369,7 @@ export const BinImportGuide: React.FC = () => {
                 type="button"
                 onClick={() => setActiveStepIdx(null)}
                 aria-label="Close screenshot preview"
-                className="p-1 rounded text-[#a0a6b2] hover:text-[#f4f5f7] hover:bg-white/10"
+                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded text-[#a0a6b2] hover:text-[#f4f5f7] hover:bg-white/10"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -378,7 +378,7 @@ export const BinImportGuide: React.FC = () => {
               <img
                 src={activeStep.src}
                 alt={activeStep.alt}
-                className="w-full aspect-[6/7] max-h-[65vh] object-contain mx-auto"
+                className="w-full aspect-[6/7] max-h-[60dvh] object-contain mx-auto"
               />
             </div>
             <div className="px-3 py-2.5 space-y-2 border-t border-white/10">

@@ -50,12 +50,12 @@ export const PngChunksModal: React.FC<PngChunksModalProps> = ({ chunks, onClose 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 no-print"
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/75 p-0 md:p-4 no-print"
       role="dialog"
       aria-modal="true"
       aria-label="Messenger PNG Chunks Export"
     >
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-xl border border-white/15 bg-[#101214] shadow-2xl overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[90dvh] flex flex-col rounded-t-[14px] md:rounded-xl border-t border-x md:border border-white/15 bg-[#101214] shadow-2xl overflow-hidden prism-safe-bottom md:pb-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#08090a] px-4 py-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
@@ -63,7 +63,7 @@ export const PngChunksModal: React.FC<PngChunksModalProps> = ({ chunks, onClose 
               Messenger HD PNG Chunks ({chunks.length} parts)
             </h2>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              Each part stays under 2048px so Messenger won&apos;t crush text readability. Copy and press Ctrl+V straight into chat, or save all files.
+              Each part stays under 2048px so Messenger keeps text sharp. Copy and paste into chat, or save all files.
             </p>
           </div>
           <div className="flex items-center gap-2">

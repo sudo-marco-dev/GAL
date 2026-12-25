@@ -671,7 +671,7 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
               </div>
             </div>
             <p className="text-xs text-slate-200 leading-relaxed">{debrief.verdict.summaryLine}</p>
-            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5 pt-1">
+            <div className="grid grid-cols-3 sm:grid-cols-5 xl:grid-cols-9 gap-1.5 pt-1">
               {FACTOR_DISPLAY.map(({ key, label }) => {
                 const v = debrief.kpis.ratingFactors[key];
                 const tone =
@@ -961,7 +961,100 @@ export const DebriefPage: React.FC<DebriefPageProps> = ({ onOpenReplay }) => {
           {/* Map-by-Map Breakdown + Expandable Rotation Grid */}
           <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-3 print-section">
             <h2 className="text-xs font-semibold text-slate-100">Map-by-Map Session Log</h2>
-            <div className="overflow-x-auto">
+            <div className="sm:hidden divide-y divide-white/[0.06] no-print">
+              {debrief.mapByMap.map((m) => {
+                const expanded = Boolean(expandedMaps[m.replayId]);
+                const hasRot = m.rotationGrid.length > 0;
+                return (
+                  <div key={m.replayId} className="py-3 space-y-2 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-100 truncate">{m.mapName}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {formatModeLabel(m.mode)}{m.opponent ? ` · vs ${m.opponent}` : ""}
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded font-semibold text-[11px] shrink-0 tabular-nums ${
+                          m.outcome === "W"
+                            ? "bg-prism/20 text-prism-soft"
+                            : m.outcome === "L"
+                              ? "bg-rose-500/20 text-rose-300"
+                              : "bg-slate-600/30 text-slate-300"
+                        }`}
+                      >
+                        {m.outcome} {m.scoreLabel}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 font-mono tabular-nums text-[11px]">
+                      <div>
+                        <div className="text-slate-500 font-sans">Rating</div>
+                        <div className="text-slate-100 font-semibold">{m.rating.toFixed(2)}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500 font-sans">K / D</div>
+                        <div className="text-slate-200">{m.kills}/{m.deaths}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500 font-sans">Dmg</div>
+                        <div className="text-slate-300">{Math.round(m.damage)}</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      {hasRot ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedMaps((prev) => ({
+                              ...prev,
+                              [m.replayId]: !prev[m.replayId],
+                            }))
+                          }
+                          className="inline-flex items-center gap-1 h-9 px-2.5 rounded border border-white/10 bg-[#08090a] text-[11px] text-slate-300"
+                        >
+                          {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                          Rotations
+                        </button>
+                      ) : <span />}
+                      <button
+                        type="button"
+                        onClick={() => onOpenReplay(m.replayId)}
+                        className="inline-flex items-center gap-1 h-9 px-3 rounded bg-prism/15 border border-prism/35 text-[11px] font-medium text-prism-hi"
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                        Watch
+                      </button>
+                    </div>
+                    {expanded && hasRot && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {m.rotationGrid.map((cell, cIdx) => {
+                          const cls =
+                            cell.status === "ok"
+                              ? "bg-prism/20 border-prism/50 text-prism-hi"
+                              : cell.status === "late"
+                                ? "bg-amber-500/20 border-amber-500/50 text-amber-200"
+                                : cell.status === "died"
+                                  ? "bg-rose-500/20 border-rose-500/50 text-rose-200"
+                                  : cell.status === "deep"
+                                    ? "bg-purple-500/20 border-purple-500/50 text-purple-200"
+                                    : "bg-slate-800/60 border-white/[0.08] text-slate-400";
+                          return (
+                            <span
+                              key={`${cell.label}-${cell.cycle}-${cIdx}`}
+                              className={`px-2 py-1 rounded border text-[11px] font-mono ${cls}`}
+                            >
+                              {cell.label}
+                              {cell.arrivalSec !== null ? ` ${cell.arrivalSec.toFixed(1)}s` : ""}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden sm:block print:block overflow-x-auto">
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
                   <tr className="border-b border-white/[0.08] text-slate-400 text-[11px]">

@@ -100,8 +100,54 @@ export const CoachingInsightsPanel: React.FC<CoachingInsightsPanelProps> = ({
           })}
         </div>
 
-        {/* Per-Player Interactive Table */}
-        <div className="overflow-x-auto">
+        {/* Mobile (<sm) stacked player cards */}
+        <div className="sm:hidden divide-y divide-white/[0.06]">
+          {coaching.players.map((pl) => {
+            const isSelected = pl.playerId === selected.playerId;
+            const isUs = pl.team === usTeam;
+            return (
+              <button
+                key={pl.playerId}
+                type="button"
+                onClick={() => setSelectedId(pl.playerId)}
+                className={`w-full text-left px-3 py-3 space-y-2 transition-colors ${
+                  isSelected ? "bg-prism/10" : "active:bg-white/[0.04]"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className={`text-xs font-semibold ${isUs ? "text-prism-soft" : "text-rose-300"}`}>
+                      {pl.ign}
+                    </span>
+                    <span className="ml-2 text-[11px] text-slate-400">{pl.archetype}</span>
+                  </div>
+                  {pl.leaks.length > 0 && (
+                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 font-mono">
+                      {pl.leaks.length} leak{pl.leaks.length === 1 ? "" : "s"}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-2 font-mono tabular-nums text-[11px]">
+                  <div>
+                    <div className="text-slate-500 font-sans">1st-Shot</div>
+                    <div className="text-slate-200">{fmtPct(pl.firstShotWinPct)}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 font-sans">Acc / Bubble</div>
+                    <div className="text-slate-200">{fmtPct(pl.accuracyPct)} · {pl.avgCombatSpacingM !== null ? `${pl.avgCombatSpacingM}m` : "—"}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 font-sans">Unready / Trd</div>
+                    <div className="text-amber-300">{pl.unreadyDeathsPct}% / {pl.missedTrades}</div>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Per-Player Interactive Table (sm+) */}
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-left">
             <thead className="border-b border-white/10 bg-[#08090a] text-slate-400">
               <tr>

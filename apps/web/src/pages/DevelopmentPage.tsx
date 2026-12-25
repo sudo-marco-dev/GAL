@@ -413,7 +413,7 @@ export const DevelopmentPage: React.FC = () => {
 
           {initialLoading ? (
             <div className="space-y-3">
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
                 <SkeletonBlock className="h-14 w-full" />
                 <SkeletonBlock className="h-14 w-full" />
                 <SkeletonBlock className="h-14 w-full" />
@@ -423,7 +423,7 @@ export const DevelopmentPage: React.FC = () => {
               <SkeletonBlock className="h-24 w-full" />
             </div>
           ) : mental?.rolling7d ? (
-            <div className="grid grid-cols-5 gap-2 font-mono tabular-nums">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 font-mono tabular-nums">
               <div className="rounded bg-[#171a1f] border border-white/[0.08] p-2">
                 <div className="text-[10px] text-slate-400">Readiness</div>
                 <div className="text-base font-bold text-prism-soft">{mental.rolling7d.avgReadiness}</div>

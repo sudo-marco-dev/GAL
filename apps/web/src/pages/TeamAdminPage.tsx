@@ -721,7 +721,60 @@ export const TeamAdminPage: React.FC = () => {
                 </button>
               </form>
 
-              <div className="overflow-x-auto">
+              <div className="sm:hidden divide-y divide-white/[0.06]">
+                {invites.length === 0 ? (
+                  <div className="py-4 text-xs text-[#6c7382]">No invite codes yet.</div>
+                ) : (
+                  invites.map((inv) => {
+                    const expired = Boolean(inv.expires_at && new Date(inv.expires_at) <= new Date());
+                    const exhausted = inv.max_uses !== null && inv.uses_count >= inv.max_uses;
+                    const active = !inv.revoked && !expired && !exhausted;
+                    return (
+                      <div key={inv.id} className="py-3 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[#f4f5f7] font-medium truncate">{inv.code}</span>
+                          <span
+                            className={`inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium border shrink-0 ${
+                              active
+                                ? "bg-prism/10 border-prism/30 text-prism-soft"
+                                : "bg-white/5 border-white/10 text-[#6c7382]"
+                            }`}
+                          >
+                            {inv.revoked ? "Revoked" : expired ? "Expired" : exhausted ? "Full" : "Active"}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-[#a0a6b2] capitalize">
+                            {inv.role} · <span className="font-mono tabular-nums">{inv.uses_count}{inv.max_uses !== null ? `/${inv.max_uses}` : ""} uses</span>
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleCopy(inv.code)}
+                              className="inline-flex items-center gap-1 h-9 rounded border border-white/10 bg-[#171a1f] px-3 text-[11px] text-[#f4f5f7]"
+                            >
+                              {copiedCode === inv.code ? <Check className="w-3.5 h-3.5 text-prism" /> : <Copy className="w-3.5 h-3.5" />}
+                              {copiedCode === inv.code ? "Copied" : "Copy"}
+                            </button>
+                            {!inv.revoked && (
+                              <button
+                                type="button"
+                                aria-label={`Revoke invite ${inv.code}`}
+                                onClick={() => void handleRevoke(inv.id)}
+                                className="inline-flex items-center justify-center h-9 w-9 rounded border border-rose-500/30 bg-rose-500/10 text-rose-200"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="text-[11px] text-[#a0a6b2] border-b border-white/[0.08]">
                     <tr>
@@ -1005,7 +1058,55 @@ export const TeamAdminPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="sm:hidden divide-y divide-white/[0.06]">
+            {sortedPlayersForIgn.map((p) => {
+              const canEdit =
+                canManage || Boolean(profile?.codmPlayerUid && profile.codmPlayerUid === p.id);
+              const hasMultiple = p.allIgns.length > 1;
+              return (
+                <div key={p.id} className="px-4 py-3 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-[#f4f5f7]">{p.ign}</span>
+                        {p.aliasOverride && (
+                          <span className="px-1.5 py-0.5 rounded bg-prism/10 border border-prism/30 text-[11px] font-mono text-prism-soft">
+                            Custom
+                          </span>
+                        )}
+                        {hasMultiple && !p.aliasOverride && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-[11px] font-mono text-amber-300">
+                            {p.allIgns.length} IGNs
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-mono text-[11px] text-[#6c7382] mt-0.5">UID {p.id}</div>
+                    </div>
+                    <span className="font-mono text-[11px] text-[#a0a6b2] tabular-nums shrink-0">
+                      {p.matchesCount}m
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] text-[#a0a6b2] truncate">{p.allIgns.join(" · ")}</div>
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() => setAliasTarget(p)}
+                        className="inline-flex items-center gap-1 h-9 px-3 rounded border border-white/10 bg-[#171a1f] text-[11px] text-[#f4f5f7] shrink-0"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        Edit
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-[#6c7382] shrink-0">Staff only</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-white/[0.08] bg-[#0c0e11] text-[#a0a6b2]">
                 <tr>
@@ -1176,7 +1277,7 @@ export const TeamAdminPage: React.FC = () => {
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !savingTeam) setEditTeamOpen(false);
           }}

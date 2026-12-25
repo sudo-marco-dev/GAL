@@ -831,7 +831,38 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                 </div>
               )}
 
-              <div className="overflow-x-auto">
+              <div className="sm:hidden divide-y divide-white/[0.06] text-[11px]">
+                {profile.youVsLobbies.rows.map((r) => {
+                  const diff = r.rawDiff ?? Math.round((r.mine - r.lobby) * 100) / 100;
+                  const favorable = r.hiBetter ? diff >= 0 : diff <= 0;
+                  return (
+                    <div key={r.key} className="py-2.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-slate-200 font-medium">{r.label}</div>
+                        <div className="font-mono tabular-nums text-slate-400">
+                          You {r.mine.toFixed(1)}{r.unit} · Avg {r.lobby.toFixed(1)}{r.unit}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className={`font-mono tabular-nums ${favorable ? "text-prism-soft" : "text-rose-300"}`}>
+                          {diff >= 0 ? "+" : ""}{diff.toFixed(1)}{r.unit}
+                        </span>
+                        {r.metricKey && (
+                          <button
+                            type="button"
+                            onClick={() => handleMakeObjective(r.metricKey!)}
+                            className="h-8 px-2 rounded border border-white/[0.1] bg-[#08090a] text-[11px] text-slate-300"
+                          >
+                            Goal
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-[11px] text-left border-collapse">
                   <thead>
                     <tr className="border-b border-white/[0.08] text-slate-400">
@@ -1023,7 +1054,23 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-2.5">
               <h2 className="text-xs font-semibold text-slate-100">By Mode</h2>
-              <div className="overflow-x-auto">
+              <div className="sm:hidden divide-y divide-white/[0.06] text-[11px]">
+                {profile.byMode.map((m) => (
+                  <div key={m.mode} className="py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-100">{m.modeLabel}</div>
+                      <div className="text-slate-400 font-mono tabular-nums">
+                        {m.matches}m · FK–FD {m.firstKills}–{m.firstDeaths}
+                      </div>
+                    </div>
+                    <div className="text-right font-mono tabular-nums shrink-0">
+                      <div className="text-prism-soft">{m.winRatePct.toFixed(0)}% W</div>
+                      <div className="text-slate-200">{m.kd.toFixed(2)} K/D</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-xs text-left border-collapse">
                   <thead>
                     <tr className="border-b border-white/[0.08] text-slate-400 text-[11px]">
@@ -1056,8 +1103,27 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
             </div>
 
             <div className="rounded-lg border border-white/[0.08] bg-[#101214] p-4 space-y-2.5">
-              <h2 className="text-xs font-semibold text-slate-100">By Map (Click row to filter Spot Map)</h2>
-              <div className="overflow-x-auto max-h-64 overflow-y-auto">
+              <h2 className="text-xs font-semibold text-slate-100">By Map (Tap row to filter Spot Map)</h2>
+              <div className="sm:hidden divide-y divide-white/[0.06] max-h-64 overflow-y-auto text-[11px]">
+                {profile.byMap.map((m) => (
+                  <button
+                    key={`${m.mapId}-${m.mode}`}
+                    type="button"
+                    onClick={() => setMapId(String(m.mapId))}
+                    className="w-full py-2 flex items-center justify-between gap-2 text-left active:bg-white/[0.04]"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-medium text-prism-hi truncate">{m.mapName}</div>
+                      <div className="text-slate-400">{m.mode} · {m.matches}m · {m.trades} trd</div>
+                    </div>
+                    <div className="text-right font-mono tabular-nums shrink-0">
+                      <div className="text-slate-100">{m.winRatePct.toFixed(0)}% W</div>
+                      <div className="text-slate-300">{m.kd.toFixed(2)} K/D</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+              <div className="hidden sm:block overflow-x-auto max-h-64 overflow-y-auto">
                 <table className="w-full text-xs text-left border-collapse">
                   <thead>
                     <tr className="border-b border-white/[0.08] text-slate-400 text-[11px]">
@@ -1111,7 +1177,21 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                   ))}
                 </div>
               )}
-              <div className="overflow-x-auto max-h-56 overflow-y-auto">
+              <div className="sm:hidden divide-y divide-white/[0.06] max-h-56 overflow-y-auto text-[11px]">
+                {profile.weaponsAndEquipment.perWeaponTable.slice(0, 14).map((w) => (
+                  <div key={w.weaponId} className="py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-100 truncate">{w.name}</div>
+                      <div className="text-slate-400">{w.category} · {w.shotsHit} hits · {w.headshotPct.toFixed(1)}% HS</div>
+                    </div>
+                    <div className="text-right font-mono tabular-nums shrink-0">
+                      <div className="text-prism-soft">{w.kills}K / <span className="text-rose-300">{w.deathsFromWeapon}D</span></div>
+                      <div className="text-slate-400">{Math.round(w.weaponDamage)} dmg</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden sm:block overflow-x-auto max-h-56 overflow-y-auto">
                 <table className="w-full text-[11px] text-left border-collapse">
                   <thead>
                     <tr className="border-b border-white/[0.08] text-slate-400">
@@ -1305,7 +1385,16 @@ export const PlayerProfilePanel: React.FC<PlayerProfilePanelProps> = ({
                 <div className="text-xs text-slate-500">Not enough session dates yet.</div>
               ) : (
                 <div className="space-y-2">
-                  <div className="overflow-x-auto max-h-40 overflow-y-auto">
+                  <div className="sm:hidden divide-y divide-white/[0.06] max-h-40 overflow-y-auto text-[11px]">
+                    {profile.formOverTime.sessions.slice(-10).map((s) => (
+                      <div key={s.date} className="py-1.5 flex items-center justify-between gap-2 font-mono tabular-nums">
+                        <span className="font-sans text-slate-200">{s.dateLabel} · {s.maps}m</span>
+                        <span className="text-prism-soft">{s.kd.toFixed(2)} K/D</span>
+                        <span className="text-amber-300">{s.readiness !== null ? `${s.readiness.toFixed(1)}/10` : "—"}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden sm:block overflow-x-auto max-h-40 overflow-y-auto">
                     <table className="w-full text-[11px] text-left border-collapse">
                       <thead>
                         <tr className="border-b border-white/[0.08] text-slate-400">
