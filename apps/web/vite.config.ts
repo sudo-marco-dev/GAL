@@ -30,10 +30,10 @@ function prismSwPlugin(): Plugin {
         "/index.html",
         "/offline.html",
         "/manifest.webmanifest",
-        "/apple-touch-icon.png",
-        "/icons/icon-192.png",
-        "/icons/icon-512.png",
-        "/icons/icon-maskable-512.png",
+        "/apple-touch-icon.png?v=2",
+        "/icons/icon-192.png?v=2",
+        "/icons/icon-512.png?v=2",
+        "/icons/icon-maskable-512.png?v=2",
         ...assetUrls,
       ];
       const version = crypto
