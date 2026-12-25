@@ -77,7 +77,7 @@ export function registerServiceWorker(handlers: SwUpdateHandlers = {}): () => vo
   let cancelled = false;
   const onLoad = () => {
     navigator.serviceWorker
-      .register("/sw.js", { scope: "/" })
+      .register("/sw.js", { scope: "/", updateViaCache: "none" })
       .then((reg) => {
         if (cancelled) return;
         const promptForWorker = (worker: ServiceWorker | null) => {

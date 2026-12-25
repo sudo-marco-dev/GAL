@@ -72,6 +72,8 @@ describe("PWA manifest & icon assets", () => {
     }
     expect(fs.existsSync(path.join(PUBLIC_DIR, "apple-touch-icon.png"))).toBe(true);
     expect(fs.existsSync(path.join(PUBLIC_DIR, "offline.html"))).toBe(true);
+    const indexHtml = fs.readFileSync(path.join(WEB_ROOT, "index.html"), "utf8");
+    expect(indexHtml).toContain('href="/manifest.webmanifest?v=2"');
   });
 
   it("classifies service worker requests safely (bypasses /api/* and cross-origin)", () => {
@@ -86,6 +88,8 @@ describe("PWA manifest & icon assets", () => {
 
     expect(classify(`${origin}/maps/tactical/standoff.webp`, "GET", "image/webp", origin, false)).toBe("map-lru");
     expect(classify(`${origin}/maps/ingame/raid.png`, "GET", "image/png", origin, false)).toBe("map-lru");
+    expect(classify(`${origin}/manifest.webmanifest`, "GET", "*/*", origin, false)).toBe("manifest");
+    expect(classify(`${origin}/manifest.webmanifest?v=2`, "GET", "*/*", origin, false)).toBe("manifest");
     expect(classify(`${origin}/assets/index-abc123.js`, "GET", "*/*", origin, false)).toBe("shell-static");
     expect(classify(`${origin}/icons/icon-192.png?v=2`, "GET", "image/png", origin, false)).toBe("shell-static");
     expect(classify(`${origin}/replays/abc?t=1000`, "GET", "text/html,application/xhtml+xml", origin, false)).toBe("navigation");
