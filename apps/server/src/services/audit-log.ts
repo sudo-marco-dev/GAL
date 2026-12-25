@@ -23,6 +23,8 @@ export type AuditAction =
   | "member.role_update"
   | "member.remove"
   | "team.update"
+  | "team.logo_update"
+  | "team.logo_remove"
   | "application.submit"
   | "application.approve"
   | "application.reject"

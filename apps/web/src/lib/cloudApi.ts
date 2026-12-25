@@ -84,6 +84,7 @@ export interface CloudTeamRecord {
   slug: string;
   name: string;
   clan_tag: string | null;
+  logo_url?: string | null;
   created_at: string;
   member_count?: number;
   match_count?: number;
@@ -551,11 +552,32 @@ export async function resetPlayerAlias(playerUid: string): Promise<{ deleted: bo
 export async function updateTeamWorkspace(
   teamId: string,
   input: { name?: string; clanTag?: string | null },
-): Promise<{ team: { teamId: string; slug: string; name: string; clanTag: string | null } }> {
+): Promise<{
+  team: { teamId: string; slug: string; name: string; clanTag: string | null; logoUrl: string | null };
+}> {
   return cloudJson(`/api/teams/${encodeURIComponent(teamId)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
+  });
+}
+
+export async function uploadTeamLogo(
+  teamId: string,
+  input: { mimeType: "image/png" | "image/jpeg" | "image/webp"; dataBase64: string },
+): Promise<{ logoUrl: string }> {
+  return cloudJson(`/api/teams/${encodeURIComponent(teamId)}/logo`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function removeTeamLogo(
+  teamId: string,
+): Promise<{ ok: boolean; logoUrl: null }> {
+  return cloudJson(`/api/teams/${encodeURIComponent(teamId)}/logo`, {
+    method: "DELETE",
   });
 }
 
@@ -571,7 +593,7 @@ export interface PublicPrismStats {
   replaysImported: number;
   teamsCount: number;
   playersTracked: number;
-  teams: Array<{ name: string; clanTag: string | null }>;
+  teams: Array<{ name: string; clanTag: string | null; logoUrl?: string | null }>;
   updatedAt: string;
 }
 
@@ -605,6 +627,7 @@ export interface TeamDirectoryEntry {
   name: string;
   slug: string;
   clanTag: string | null;
+  logoUrl?: string | null;
   memberCount: number;
   captainNames: string[];
   myRole: "captain" | "coach" | "player" | null;

@@ -56,8 +56,8 @@ export const JoinTeamPage: React.FC = () => {
       >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg border border-prism/40 bg-prism/15 flex items-center justify-center text-prism shrink-0">
-              <PrismLogoMark className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-lg border border-white/12 bg-[#08090a] p-1.5 flex items-center justify-center shrink-0">
+              <PrismLogoMark className="w-full h-full" />
             </div>
             <div className="min-w-0">
               <h1 className="text-base font-semibold text-white leading-none">Join a PRISM Team</h1>

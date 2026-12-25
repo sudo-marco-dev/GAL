@@ -21,6 +21,7 @@ export interface TeamMembership {
   slug: string;
   name: string;
   clanTag: string | null;
+  logoUrl: string | null;
   defaultRosterId: string | null;
   role: TeamRole;
 }
@@ -197,7 +198,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             .maybeSingle(),
           supabase
             .from("team_members")
-            .select("role, team_id, teams!inner(id, slug, name, clan_tag, default_roster_id)")
+            .select("role, team_id, teams!inner(id, slug, name, clan_tag, logo_url, default_roster_id)")
             .eq("user_id", uid),
         ]);
 
@@ -228,8 +229,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           role: string;
           team_id: string;
           teams:
-            | { id: string; slug: string; name: string; clan_tag: string | null; default_roster_id: string | null }
-            | Array<{ id: string; slug: string; name: string; clan_tag: string | null; default_roster_id: string | null }>;
+            | { id: string; slug: string; name: string; clan_tag: string | null; logo_url: string | null; default_roster_id: string | null }
+            | Array<{ id: string; slug: string; name: string; clan_tag: string | null; logo_url: string | null; default_roster_id: string | null }>;
         }>) {
           const team = Array.isArray(row.teams) ? row.teams[0] : row.teams;
           if (!team) continue;
@@ -240,6 +241,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             slug: team.slug,
             name: team.name,
             clanTag: team.clan_tag ?? null,
+            logoUrl: team.logo_url ?? null,
             defaultRosterId: team.default_roster_id ?? null,
             role,
           });

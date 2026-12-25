@@ -25,18 +25,12 @@ import { detectIosDevice, detectStandalone } from "../lib/pwa";
 const VOID_PORTFOLIO_URL = "https://void-builds.vercel.app/";
 const VOID_GITHUB_URL = "https://github.com/sudo-marco-dev";
 
-/** Obsidian Zero (O3 Classic) faceted split-triangle PRISM mark */
+/** Snell's Core (Obsidian Lime) optical refraction prism mark */
 export const PrismLogoMark: React.FC<{ className?: string }> = ({ className = "w-5 h-5" }) => (
-  <svg viewBox="0 0 28 28" fill="none" className={className} aria-hidden="true">
-    <path
-      d="M14 3L25 22.5H3L14 3Z"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinejoin="miter"
-    />
-    <line x1="14" y1="3" x2="14" y2="22.5" stroke="currentColor" strokeWidth="1" strokeOpacity="0.45" />
-    <line x1="9" y1="15.5" x2="19" y2="15.5" stroke="#f4f5f7" strokeWidth="1.2" />
-    <circle cx="14" cy="15.5" r="1.8" fill="currentColor" />
+  <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+    <path d="M32 10L19.6 32.5H30.8L41.8 27.8L32 10Z" fill="#f4f5f7" />
+    <path d="M14.3 42.2L10 50H54L46.3 36.0L32.4 42.2H14.3Z" fill="#9ca4b4" />
+    <path d="M6 35.4H31.0L57.5 23.6V27.9L31.9 39.3H6V35.4Z" fill="#d4ff3b" />
   </svg>
 );
 
@@ -131,11 +125,11 @@ export const AuthGatePage: React.FC = () => {
           className="prism-ticks relative z-10 w-full max-w-md rounded-[10px] border border-white/[0.12] bg-surface p-7 space-y-6 shadow-2xl"
         >
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg border border-prism/40 bg-prism/15 flex items-center justify-center text-prism shrink-0">
-              <PrismLogoMark className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-lg border border-white/12 bg-[#08090a] p-1.5 flex items-center justify-center shrink-0">
+              <PrismLogoMark className="w-full h-full" />
             </div>
             <div>
-              <h1 className="text-lg font-semibold tracking-tight text-white leading-none">PRISM</h1>
+              <h1 className="text-lg font-bold tracking-[-0.04em] text-white leading-none">prism</h1>
               <p className="text-xs text-slate-400 mt-1 leading-none">
                 Packet Replay Intel &amp; Scrim Metrics
               </p>
@@ -297,11 +291,11 @@ export const AuthGatePage: React.FC = () => {
       <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-canvas/85 backdrop-blur-md pt-[env(safe-area-inset-top)]">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-[6px] border border-prism/40 bg-prism/10 flex items-center justify-center text-prism shrink-0">
-              <PrismLogoMark className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-[6px] border border-white/12 bg-[#08090a] p-1 flex items-center justify-center shrink-0">
+              <PrismLogoMark className="w-full h-full" />
             </div>
             <div className="flex items-baseline gap-2 min-w-0">
-              <span className="text-sm font-semibold tracking-tight text-bone">PRISM</span>
+              <span className="text-sm font-bold tracking-[-0.04em] text-bone">prism</span>
               <span className="hidden sm:inline font-mono text-[10px] uppercase tracking-[0.1em] text-ink-3 truncate">
                 CODM Replay Intel
               </span>
@@ -427,8 +421,8 @@ export const AuthGatePage: React.FC = () => {
             className="order-3 lg:col-start-2 lg:row-start-1 scroll-mt-20 prism-ticks w-full max-w-md mx-auto lg:max-w-none rounded-[10px] border border-white/[0.12] bg-surface p-6 sm:p-7 space-y-5 shadow-2xl"
           >
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg border border-prism/40 bg-prism/15 flex items-center justify-center text-prism shrink-0">
-                <PrismLogoMark className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-lg border border-white/12 bg-[#08090a] p-1.5 flex items-center justify-center shrink-0">
+                <PrismLogoMark className="w-full h-full" />
               </div>
               <div>
                 <h2 className="text-lg font-semibold tracking-tight text-white leading-none">
@@ -738,7 +732,7 @@ export const AuthGatePage: React.FC = () => {
               void
             </a>
             <span className="text-white/15 px-1">·</span>
-            <span className="font-mono text-[11px] text-ink-3">PRISM</span>
+            <span className="font-mono text-[11px] font-semibold tracking-tight text-ink-3">prism</span>
           </div>
 
           <div className="flex items-center gap-2">

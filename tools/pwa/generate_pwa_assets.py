@@ -21,13 +21,13 @@ ICONS_DIR = PUBLIC / "icons"
 MAPS_DIR = PUBLIC / "maps"
 
 BG_HEX = (8, 9, 10, 255)          # #08090a canvas
-LIME_HEX = (212, 255, 59, 255)    # #d4ff3b prism accent
-LIME_MID = (212, 255, 59, 115)    # 0.45 opacity center axis
-BONE_HEX = (244, 245, 247, 255)   # #f4f5f7 crosshair horizon
+BONE_HEX = (244, 245, 247, 255)   # #f4f5f7 upper crown
+SLATE_HEX = (156, 164, 180, 255)  # #9ca4b4 lower base
+LIME_HEX = (212, 255, 59, 255)    # #d4ff3b bent refraction beam
 
 
-def render_prism_icon(size: int, mark_ratio: float = 0.68, rounded_bg: bool = False) -> Image.Image:
-    """Render PRISM mark supersampled at 4x and Lanczos-downsampled for crisp edges."""
+def render_prism_icon(size: int, mark_ratio: float = 0.72, rounded_bg: bool = False) -> Image.Image:
+    """Render Snell's Core PRISM mark supersampled at 4x and Lanczos-downsampled for crisp edges."""
     scale = 4
     hi = size * scale
     img = Image.new("RGBA", (hi, hi), BG_HEX)
@@ -41,44 +41,27 @@ def render_prism_icon(size: int, mark_ratio: float = 0.68, rounded_bg: bool = Fa
         draw.rounded_rectangle(
             [pad, pad, hi - pad, hi - pad],
             radius=r,
-            outline=(212, 255, 59, 64),
-            width=max(2, int(hi * 0.01)),
+            outline=(212, 255, 59, 54),
+            width=max(2, int(hi * 0.008)),
         )
 
-    # Map SVG viewBox (0..28, 0..28) centered within mark_ratio of icon size
+    # Map SVG viewBox (0..64, 0..64) centered within mark_ratio of icon size
     mark_box = hi * mark_ratio
     ox = (hi - mark_box) / 2.0
-    oy = (hi - mark_box) / 2.0 + hi * 0.01  # optical centering for triangle base
-    s = mark_box / 28.0
+    oy = (hi - mark_box) / 2.0 + hi * 0.015  # subtle optical balance for triangle base
+    s = mark_box / 64.0
 
     def pt(x: float, y: float) -> tuple[float, float]:
         return (ox + x * s, oy + y * s)
 
-    # Soft inner tint fill behind triangle for visual weight at small sizes
-    tri = [pt(14, 3), pt(25, 22.5), pt(3, 22.5)]
-    draw.polygon(tri, fill=(212, 255, 59, 22))
+    # Snell's Core exact zero-overlap polygons (verified Round 2 geometry)
+    crown = [pt(32, 10), pt(19.6, 32.5), pt(30.8, 32.5), pt(41.8, 27.8)]
+    base = [pt(14.3, 42.2), pt(10, 50), pt(54, 50), pt(46.3, 36.0), pt(32.4, 42.2)]
+    beam = [pt(6, 35.4), pt(31.0, 35.4), pt(57.5, 23.6), pt(57.5, 27.9), pt(31.9, 39.3), pt(6, 39.3)]
 
-    # Center vertical spine (opacity 0.45)
-    spine_w = max(2, int(round(1.1 * s)))
-    draw.line([pt(14, 3), pt(14, 22.5)], fill=LIME_MID, width=spine_w)
-
-    # Horizontal crosshair line in bone white
-    bar_w = max(2, int(round(1.35 * s)))
-    draw.line([pt(9, 15.5), pt(19, 15.5)], fill=BONE_HEX, width=bar_w)
-
-    # Main triangle outline in acid lime with miter-like crisp corners
-    stroke_w = max(3, int(round(1.9 * s)))
-    draw.line([tri[0], tri[1], tri[2], tri[0]], fill=LIME_HEX, width=stroke_w, joint="curve")
-
-    # Sharp apex/vertex circles to prevent bevel clipping on thick strokes
-    vr = stroke_w / 2.0
-    for px, py in tri:
-        draw.ellipse([px - vr, py - vr, px + vr, py + vr], fill=LIME_HEX)
-
-    # Center focal reticle dot
-    cx, cy = pt(14, 15.5)
-    dot_r = 2.0 * s
-    draw.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=LIME_HEX)
+    draw.polygon(crown, fill=BONE_HEX)
+    draw.polygon(base, fill=SLATE_HEX)
+    draw.polygon(beam, fill=LIME_HEX)
 
     out = Image.alpha_composite(img, overlay).convert("RGB")
     return out.resize((size, size), Image.Resampling.LANCZOS)
