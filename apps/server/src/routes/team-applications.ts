@@ -61,7 +61,7 @@ export const teamApplicationsRoutes: FastifyPluginAsync = async (fastify) => {
 
     let teamsQuery = admin
       .from("teams")
-      .select("id, name, slug, clan_tag")
+      .select("id, name, slug, clan_tag, logo_url")
       .order("name", { ascending: true })
       .limit(50);
 
@@ -77,6 +77,7 @@ export const teamApplicationsRoutes: FastifyPluginAsync = async (fastify) => {
       name: string;
       slug: string;
       clan_tag: string | null;
+      logo_url: string | null;
     }>;
 
     if (teamRows.length === 0) {
@@ -151,6 +152,7 @@ export const teamApplicationsRoutes: FastifyPluginAsync = async (fastify) => {
           name: t.name,
           slug: t.slug,
           clanTag: t.clan_tag,
+          logoUrl: t.logo_url ?? null,
           memberCount: memberCountByTeam.get(t.id) ?? 0,
           captainNames: captainsByTeam.get(t.id) ?? [],
           myRole: myRoleByTeam.get(t.id) ?? null,

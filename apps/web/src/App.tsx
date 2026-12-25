@@ -52,6 +52,7 @@ import { StatsPage } from "./pages/StatsPage";
 import { TeamAdminPage } from "./pages/TeamAdminPage";
 import { PrismSelect } from "./components/PrismSelect";
 import { PrismDialogProvider } from "./components/PrismDialog";
+import { TeamLogoBadge } from "./components/TeamLogoBadge";
 
 export type AppView =
   | "library"
@@ -379,9 +380,9 @@ const AppShell: React.FC = () => {
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Open navigation menu"
             title="Expand menu"
-            className="w-11 h-11 rounded-[8px] border border-prism/35 bg-prism/12 flex items-center justify-center text-prism hover:bg-prism/20 transition-colors"
+            className="w-11 h-11 rounded-[8px] border border-white/12 bg-[#08090a] p-2 flex items-center justify-center hover:border-prism/50 transition-colors"
           >
-            <PrismLogoMark className="w-4 h-4" />
+            <PrismLogoMark className="w-full h-full" />
           </button>
           <div className="w-8 h-px bg-white/[0.08] my-1" />
           <div className="flex flex-col items-center gap-1.5 w-full px-2">
@@ -440,12 +441,12 @@ const AppShell: React.FC = () => {
         <div className="p-4 space-y-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-md border border-prism/40 bg-prism/15 flex items-center justify-center shrink-0 text-prism">
-                <PrismLogoMark className="w-4 h-4" />
+              <div className="w-7 h-7 rounded-md border border-white/10 bg-[#08090a] p-1 flex items-center justify-center shrink-0">
+                <PrismLogoMark className="w-full h-full" />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-semibold tracking-tight text-slate-100 leading-none">
-                  PRISM
+                <div className="text-sm font-bold tracking-[-0.04em] text-slate-100 leading-none">
+                  prism
                 </div>
                 <div className="text-[10px] text-slate-400 mt-1 leading-tight truncate">
                   Packet Replay Intel &amp; Scrim Metrics
@@ -472,23 +473,39 @@ const AppShell: React.FC = () => {
                 </span>
               </div>
               {teams.length > 1 ? (
-                <PrismSelect
-                  aria-label="Switch team workspace"
-                  value={activeTeam.teamId}
-                  onChange={(e) => setActiveTeam(e.target.value)}
-                  className="w-full h-8 rounded border border-white/10 bg-[#101214] px-2 text-xs text-slate-100 focus:outline-none focus:border-prism/60"
-                >
-                  {teams.map((t) => (
-                    <option key={t.teamId} value={t.teamId}>
-                      {t.clanTag ? `[${t.clanTag}] ` : ""}
-                      {t.name}
-                    </option>
-                  ))}
-                </PrismSelect>
+                <div className="flex items-center gap-2 min-w-0">
+                  <TeamLogoBadge
+                    name={activeTeam.name}
+                    clanTag={activeTeam.clanTag}
+                    logoUrl={activeTeam.logoUrl}
+                    size="sm"
+                  />
+                  <PrismSelect
+                    aria-label="Switch team workspace"
+                    value={activeTeam.teamId}
+                    onChange={(e) => setActiveTeam(e.target.value)}
+                    className="flex-1 min-w-0 h-8 rounded border border-white/10 bg-[#101214] px-2 text-xs text-slate-100 focus:outline-none focus:border-prism/60"
+                  >
+                    {teams.map((t) => (
+                      <option key={t.teamId} value={t.teamId}>
+                        {t.clanTag ? `[${t.clanTag}] ` : ""}
+                        {t.name}
+                      </option>
+                    ))}
+                  </PrismSelect>
+                </div>
               ) : (
-                <div className="text-xs font-medium text-slate-200 truncate">
-                  {activeTeam.clanTag ? `[${activeTeam.clanTag}] ` : ""}
-                  {activeTeam.name}
+                <div className="flex items-center gap-2 min-w-0">
+                  <TeamLogoBadge
+                    name={activeTeam.name}
+                    clanTag={activeTeam.clanTag}
+                    logoUrl={activeTeam.logoUrl}
+                    size="sm"
+                  />
+                  <span className="text-xs font-medium text-slate-200 truncate">
+                    {activeTeam.clanTag ? `[${activeTeam.clanTag}] ` : ""}
+                    {activeTeam.name}
+                  </span>
                 </div>
               )}
             </div>
@@ -589,12 +606,12 @@ const AppShell: React.FC = () => {
           <header className="no-print sticky top-0 z-20 md:hidden shrink-0 border-b border-white/[0.08] bg-[#0c0e11]/95 backdrop-blur-md prism-safe-top">
             <div className="h-12 px-3 flex items-center justify-between gap-2">
               <div className="inline-flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-[6px] border border-prism/35 bg-prism/12 flex items-center justify-center shrink-0 text-prism">
-                  <PrismLogoMark className="w-3.5 h-3.5" />
+                <div className="w-7 h-7 rounded-[6px] border border-white/10 bg-[#08090a] p-1 flex items-center justify-center shrink-0">
+                  <PrismLogoMark className="w-full h-full" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold tracking-tight text-bone leading-none truncate">
-                    PRISM{activeTeam ? ` · ${activeTeam.clanTag ?? activeTeam.name}` : ""}
+                  <div className="text-xs font-bold tracking-[-0.03em] text-bone leading-none truncate">
+                    prism{activeTeam ? ` · ${activeTeam.clanTag ?? activeTeam.name}` : ""}
                   </div>
                   <div className="text-[11px] text-ink-3 leading-none mt-1 truncate">
                     {flatNavItems.find((n) => n.id === route.view)?.label ?? "Matches"}
@@ -771,23 +788,31 @@ const AppShell: React.FC = () => {
               <label htmlFor="mobile-team-switch" className="text-xs font-medium text-ink-3">
                 Team workspace
               </label>
-              <PrismSelect
-                id="mobile-team-switch"
-                sheetTitle="Team workspace"
-                value={activeTeam.teamId}
-                onChange={(e) => {
-                  setActiveTeam(e.target.value);
-                  setMoreSheetOpen(false);
-                }}
-                className="w-full h-11 rounded-[8px] border border-white/12 bg-[#08090a] px-3 text-sm text-bone"
-              >
-                {teams.map((t) => (
-                  <option key={t.teamId} value={t.teamId}>
-                    {t.clanTag ? `[${t.clanTag}] ` : ""}
-                    {t.name}
-                  </option>
-                ))}
-              </PrismSelect>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <TeamLogoBadge
+                  name={activeTeam.name}
+                  clanTag={activeTeam.clanTag}
+                  logoUrl={activeTeam.logoUrl}
+                  size="md"
+                />
+                <PrismSelect
+                  id="mobile-team-switch"
+                  sheetTitle="Team workspace"
+                  value={activeTeam.teamId}
+                  onChange={(e) => {
+                    setActiveTeam(e.target.value);
+                    setMoreSheetOpen(false);
+                  }}
+                  className="flex-1 min-w-0 h-11 rounded-[8px] border border-white/12 bg-[#08090a] px-3 text-sm text-bone"
+                >
+                  {teams.map((t) => (
+                    <option key={t.teamId} value={t.teamId}>
+                      {t.clanTag ? `[${t.clanTag}] ` : ""}
+                      {t.name}
+                    </option>
+                  ))}
+                </PrismSelect>
+              </div>
             </div>
           )}
 
@@ -992,7 +1017,7 @@ export const App: React.FC = () => {
     return (
       <div className="min-h-screen bg-[#08090a] text-slate-100 flex flex-col items-center justify-center gap-3">
         <Loader2 className="w-6 h-6 text-prism animate-spin" />
-        <div className="text-sm font-semibold tracking-tight">PRISM</div>
+        <div className="text-sm font-bold tracking-[-0.04em]">prism</div>
         <div className="text-xs text-slate-400">Loading workspace &amp; session...</div>
       </div>
     );

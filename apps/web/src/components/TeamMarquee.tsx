@@ -1,8 +1,10 @@
 import React from "react";
+import { TeamLogoBadge } from "./TeamLogoBadge";
 
 export interface MarqueeTeamItem {
   name: string;
   clanTag: string | null;
+  logoUrl?: string | null;
 }
 
 interface TeamMarqueeProps {
@@ -43,9 +45,13 @@ export const TeamMarquee: React.FC<TeamMarqueeProps> = ({ teams, loading }) => {
     <span
       key={key}
       aria-hidden={duplicate ? true : undefined}
-      className="inline-flex items-center gap-2 shrink-0 rounded-full border border-white/[0.1] bg-raised/90 px-3.5 py-1.5 text-xs text-bone whitespace-nowrap"
+      className="inline-flex items-center gap-2 shrink-0 rounded-full border border-white/[0.1] bg-raised/90 pl-2 pr-3.5 py-1.5 text-xs text-bone whitespace-nowrap"
     >
-      <span className="w-1.5 h-1.5 rounded-full bg-prism shrink-0" />
+      {team.logoUrl ? (
+        <TeamLogoBadge name={team.name} clanTag={team.clanTag} logoUrl={team.logoUrl} size="xs" />
+      ) : (
+        <span className="w-1.5 h-1.5 ml-1.5 rounded-full bg-prism shrink-0" />
+      )}
       {team.clanTag && (
         <span className="font-mono text-[10px] font-semibold tracking-wider text-prism">
           {team.clanTag}

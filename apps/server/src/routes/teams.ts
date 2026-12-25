@@ -3,10 +3,15 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { recordTeamAuditLog } from "../services/audit-log.js";
 import {
+  decodeAndValidateTeamLogo,
+} from "../services/team-logo.js";
+import {
   getAdminSupabaseClient,
   isCloudSupabaseEnabled,
   verifySupabaseRequestUser,
 } from "../services/supabase.js";
+
+const TEAM_LOGOS_BUCKET = "team-logos";
 
 const createTeamSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -51,7 +56,7 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
         .maybeSingle(),
       admin
         .from("team_members")
-        .select("role, team_id, teams!inner(id, slug, name, clan_tag, default_roster_id)")
+        .select("role, team_id, teams!inner(id, slug, name, clan_tag, logo_url, default_roster_id)")
         .eq("user_id", user.userId),
     ]);
 
@@ -97,7 +102,7 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
 
     const admin = getAdminSupabaseClient();
     const [teamsRes, membersRes, matchesRes, invitesRes] = await Promise.all([
-      admin.from("teams").select("id, slug, name, clan_tag, created_at").order("created_at", { ascending: true }),
+      admin.from("teams").select("id, slug, name, clan_tag, logo_url, created_at").order("created_at", { ascending: true }),
       admin.from("team_members").select("team_id"),
       admin.from("matches").select("team_id"),
       admin.from("team_invites").select("team_id, revoked, max_uses, uses_count, expires_at"),
@@ -146,7 +151,7 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
         clan_tag: body.clanTag ?? null,
         created_by: user.userId,
       })
-      .select("id, slug, name, clan_tag, created_at")
+      .select("id, slug, name, clan_tag, logo_url, created_at")
       .single();
 
     if (tErr || !team) return reply.code(400).send({ error: tErr?.message ?? "Failed to create team" });
@@ -525,7 +530,7 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
       .from("teams")
       .update(patch)
       .eq("id", teamId)
-      .select("id, slug, name, clan_tag")
+      .select("id, slug, name, clan_tag, logo_url")
       .maybeSingle();
     if (error) return reply.code(500).send({ error: error.message });
     if (!data) return reply.code(404).send({ error: "Team not found" });
@@ -545,8 +550,149 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
         slug: data.slug,
         name: data.name,
         clanTag: data.clan_tag,
+        logoUrl: data.logo_url ?? null,
       },
     };
+  });
+
+  const uploadTeamLogoSchema = z.object({
+    mimeType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    dataBase64: z.string().min(1),
+  });
+
+  fastify.post<{ Params: { teamId: string } }>("/api/teams/:teamId/logo", async (request, reply) => {
+    if (!isCloudSupabaseEnabled()) return reply.code(503).send({ error: "Supabase not configured" });
+    const user = await verifySupabaseRequestUser(request.headers.authorization);
+    if (!user) return reply.code(401).send({ error: "Authentication required" });
+    const teamId = z.string().uuid().parse(request.params.teamId);
+    const body = uploadTeamLogoSchema.parse(request.body ?? {});
+
+    const admin = getAdminSupabaseClient();
+    const { data: membership } = await admin
+      .from("team_members")
+      .select("role")
+      .eq("team_id", teamId)
+      .eq("user_id", user.userId)
+      .maybeSingle();
+    const canManageLogo =
+      user.isPlatformAdmin || membership?.role === "captain" || membership?.role === "coach";
+    if (!canManageLogo) {
+      return reply.code(403).send({ error: "Captain or coach role required to update team logo" });
+    }
+
+    let decoded;
+    try {
+      decoded = decodeAndValidateTeamLogo(body.mimeType, body.dataBase64);
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : "Invalid logo image" });
+    }
+
+    const { data: existingTeam } = await admin
+      .from("teams")
+      .select("id, name")
+      .eq("id", teamId)
+      .maybeSingle();
+    if (!existingTeam) return reply.code(404).send({ error: "Team not found" });
+
+    const { data: priorObjects } = await admin.storage
+      .from(TEAM_LOGOS_BUCKET)
+      .list(teamId, { limit: 100 });
+
+    const storagePath = `${teamId}/logo-${Date.now()}.${decoded.ext}`;
+    const { error: uploadErr } = await admin.storage
+      .from(TEAM_LOGOS_BUCKET)
+      .upload(storagePath, decoded.buffer, {
+        contentType: decoded.mimeType,
+        cacheControl: "31536000",
+        upsert: false,
+      });
+    if (uploadErr) return reply.code(500).send({ error: uploadErr.message });
+
+    const { data: publicUrlData } = admin.storage.from(TEAM_LOGOS_BUCKET).getPublicUrl(storagePath);
+    const logoUrl = publicUrlData.publicUrl;
+
+    const { error: updateErr } = await admin
+      .from("teams")
+      .update({ logo_url: logoUrl })
+      .eq("id", teamId);
+    if (updateErr) {
+      await admin.storage.from(TEAM_LOGOS_BUCKET).remove([storagePath]).catch(() => {});
+      return reply.code(500).send({ error: updateErr.message });
+    }
+
+    const stalePaths = (priorObjects ?? [])
+      .map((obj) => `${teamId}/${obj.name}`)
+      .filter((p) => p !== storagePath);
+    if (stalePaths.length > 0) {
+      await admin.storage.from(TEAM_LOGOS_BUCKET).remove(stalePaths).catch(() => {});
+    }
+
+    await recordTeamAuditLog(admin, {
+      teamId,
+      user,
+      actorRole: user.isPlatformAdmin ? "admin" : membership?.role ?? "captain",
+      action: "team.logo_update",
+      entityType: "team",
+      entityId: teamId,
+      summary: `Updated logo for ${existingTeam.name}`,
+      metadata: { mimeType: decoded.mimeType, sizeBytes: decoded.buffer.length },
+    });
+
+    return { logoUrl };
+  });
+
+  fastify.delete<{ Params: { teamId: string } }>("/api/teams/:teamId/logo", async (request, reply) => {
+    if (!isCloudSupabaseEnabled()) return reply.code(503).send({ error: "Supabase not configured" });
+    const user = await verifySupabaseRequestUser(request.headers.authorization);
+    if (!user) return reply.code(401).send({ error: "Authentication required" });
+    const teamId = z.string().uuid().parse(request.params.teamId);
+
+    const admin = getAdminSupabaseClient();
+    const { data: membership } = await admin
+      .from("team_members")
+      .select("role")
+      .eq("team_id", teamId)
+      .eq("user_id", user.userId)
+      .maybeSingle();
+    const canManageLogo =
+      user.isPlatformAdmin || membership?.role === "captain" || membership?.role === "coach";
+    if (!canManageLogo) {
+      return reply.code(403).send({ error: "Captain or coach role required to remove team logo" });
+    }
+
+    const { data: existingTeam } = await admin
+      .from("teams")
+      .select("id, name")
+      .eq("id", teamId)
+      .maybeSingle();
+    if (!existingTeam) return reply.code(404).send({ error: "Team not found" });
+
+    const { data: objects } = await admin.storage
+      .from(TEAM_LOGOS_BUCKET)
+      .list(teamId, { limit: 100 });
+    const objectPaths = (objects ?? []).map((obj) => `${teamId}/${obj.name}`);
+    if (objectPaths.length > 0) {
+      await admin.storage.from(TEAM_LOGOS_BUCKET).remove(objectPaths).catch(() => {});
+    }
+
+    const { error: updateErr } = await admin
+      .from("teams")
+      .update({ logo_url: null })
+      .eq("id", teamId);
+    if (updateErr) return reply.code(500).send({ error: updateErr.message });
+
+    await recordTeamAuditLog(admin, {
+      teamId,
+      user,
+      actorRole: user.isPlatformAdmin ? "admin" : membership?.role ?? "captain",
+      action: "team.logo_remove",
+      entityType: "team",
+      entityId: teamId,
+      summary: `Removed logo for ${existingTeam.name}`,
+      metadata: { removedObjects: objectPaths.length },
+    });
+
+    return { ok: true, logoUrl: null };
   });
 
   fastify.delete<{ Params: { teamId: string } }>("/api/teams/:teamId", async (request, reply) => {
@@ -564,9 +710,10 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
       .maybeSingle();
     if (!existing) return reply.code(404).send({ error: "Team not found" });
 
-    const [matchesRes, povsRes] = await Promise.all([
+    const [matchesRes, povsRes, logosRes] = await Promise.all([
       admin.from("matches").select("crep_storage_path").eq("team_id", teamId),
       admin.from("match_povs").select("raw_storage_path").eq("team_id", teamId),
+      admin.storage.from(TEAM_LOGOS_BUCKET).list(teamId, { limit: 100 }),
     ]);
     const crepPaths = (matchesRes.data ?? [])
       .map((m) => m.crep_storage_path)
@@ -574,6 +721,7 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
     const rawPaths = (povsRes.data ?? [])
       .map((p) => p.raw_storage_path)
       .filter((p): p is string => Boolean(p));
+    const logoPaths = (logosRes.data ?? []).map((obj) => `${teamId}/${obj.name}`);
 
     const { error } = await admin.from("teams").delete().eq("id", teamId);
     if (error) return reply.code(500).send({ error: error.message });
@@ -583,6 +731,9 @@ export const teamsRoutes: FastifyPluginAsync = async (fastify) => {
     }
     for (let i = 0; i < rawPaths.length; i += 100) {
       await admin.storage.from("replays-raw").remove(rawPaths.slice(i, i + 100)).catch(() => {});
+    }
+    if (logoPaths.length > 0) {
+      await admin.storage.from(TEAM_LOGOS_BUCKET).remove(logoPaths).catch(() => {});
     }
 
     return { ok: true, deletedTeamId: teamId, deletedName: existing.name };

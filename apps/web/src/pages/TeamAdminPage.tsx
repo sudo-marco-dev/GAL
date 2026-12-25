@@ -42,6 +42,8 @@ import {
 import { supabase } from "../lib/supabaseClient";
 import { PrismSelect } from "../components/PrismSelect";
 import { usePrismDialog } from "../components/PrismDialog";
+import { TeamLogoBadge } from "../components/TeamLogoBadge";
+import { TeamLogoManager } from "../components/TeamLogoManager";
 
 interface RosterMemberRow {
   user_id: string;
@@ -438,37 +440,61 @@ export const TeamAdminPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight text-[#f4f5f7] flex items-center gap-2 flex-wrap">
-            <Users className="w-5 h-5 text-prism shrink-0" />
-            <span>
-              {activeTeam.clanTag ? `[${activeTeam.clanTag}] ` : ""}
-              {activeTeam.name}
-            </span>
-            {isCaptainOrAdmin && (
-              <button
-                type="button"
-                onClick={() => {
-                  setTeamNameDraft(activeTeam.name);
-                  setTeamTagDraft(activeTeam.clanTag ?? "");
-                  setEditTeamOpen(true);
-                }}
-                aria-label="Edit team name and clan tag"
-                title="Edit team name and clan tag"
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-white/10 bg-[#101214] text-[11px] font-medium text-[#a0a6b2] hover:text-prism-soft"
-              >
-                <Pencil className="w-3 h-3" />
-                Edit
-              </button>
-            )}
-          </h1>
-          <p className="text-xs text-[#a0a6b2] mt-1">
-            Role: <span className="text-prism-soft font-medium capitalize">{activeTeam.role}</span> · Manage members, canonical player IGNs, and immutable audit trail
-          </p>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex items-center gap-3">
+            <TeamLogoBadge
+              name={activeTeam.name}
+              clanTag={activeTeam.clanTag}
+              logoUrl={activeTeam.logoUrl}
+              size="lg"
+            />
+            <div className="min-w-0">
+              <h1 className="text-lg font-semibold tracking-tight text-[#f4f5f7] flex items-center gap-2 flex-wrap">
+                <span>
+                  {activeTeam.clanTag ? `[${activeTeam.clanTag}] ` : ""}
+                  {activeTeam.name}
+                </span>
+                {isCaptainOrAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTeamNameDraft(activeTeam.name);
+                      setTeamTagDraft(activeTeam.clanTag ?? "");
+                      setEditTeamOpen(true);
+                    }}
+                    aria-label="Edit team name and clan tag"
+                    title="Edit team name and clan tag"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-white/10 bg-[#101214] text-[11px] font-medium text-[#a0a6b2] hover:text-prism-soft"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    Edit
+                  </button>
+                )}
+              </h1>
+              <p className="text-xs text-[#a0a6b2] mt-1">
+                Role: <span className="text-prism-soft font-medium capitalize">{activeTeam.role}</span> · Manage members, canonical player IGNs, and immutable audit trail
+              </p>
+            </div>
+          </div>
         </div>
 
-        <div className="flex flex-wrap rounded-md border border-white/10 bg-[#0c0e11] p-0.5 text-xs gap-0.5">
+        {canManage && (
+          <TeamLogoManager
+            teamId={activeTeam.teamId}
+            teamName={activeTeam.name}
+            clanTag={activeTeam.clanTag}
+            logoUrl={activeTeam.logoUrl}
+            onChanged={async (nextLogoUrl) => {
+              await refreshAuth();
+              setStatusMsg(nextLogoUrl ? "Team logo updated." : "Team logo removed.");
+              void loadAuditLogs();
+            }}
+          />
+        )}
+      </div>
+
+      <div className="flex flex-wrap rounded-md border border-white/10 bg-[#0c0e11] p-0.5 text-xs gap-0.5">
           {[
             { id: "roster" as TeamTab, label: "Roster & Invites", Icon: Users, badge: 0 },
             ...(canManage
@@ -512,7 +538,6 @@ export const TeamAdminPage: React.FC = () => {
             );
           })}
         </div>
-      </div>
 
       {errorMsg && (
         <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">

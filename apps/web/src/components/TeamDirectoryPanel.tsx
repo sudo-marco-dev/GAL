@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { TeamLogoBadge } from "./TeamLogoBadge";
 import {
   CheckCircle2,
   Clock,
@@ -259,6 +260,12 @@ export const TeamDirectoryPanel: React.FC<TeamDirectoryPanelProps> = ({
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
+                    <TeamLogoBadge
+                      name={team.name}
+                      clanTag={team.clanTag}
+                      logoUrl={team.logoUrl}
+                      size="sm"
+                    />
                     {team.clanTag && (
                       <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded border border-prism/30 bg-prism/10 text-prism">
                         {team.clanTag}

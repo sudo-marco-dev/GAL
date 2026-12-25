@@ -30,6 +30,8 @@ import {
 } from "../lib/cloudApi";
 import { PrismSelect } from "../components/PrismSelect";
 import { usePrismDialog } from "../components/PrismDialog";
+import { TeamLogoBadge } from "../components/TeamLogoBadge";
+import { TeamLogoManager } from "../components/TeamLogoManager";
 
 export interface PlatformAdminPageProps {
   onOpenPointStudio?: () => void;
@@ -414,16 +416,24 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
                 return (
                   <div key={t.id} className="p-3 sm:p-3.5 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
-                      <div className="min-w-0">
-                        <div className="font-medium text-sm text-slate-100 flex items-center gap-2 flex-wrap">
-                          <span>
-                            {t.clan_tag ? `[${t.clan_tag}] ` : ""}
-                            {t.name}
-                          </span>
-                          <span className="font-mono text-[10px] text-slate-500">{t.slug}</span>
-                        </div>
-                        <div className="text-[11px] font-mono tabular-nums text-slate-400 mt-0.5">
-                          {t.member_count ?? 0} members · {t.match_count ?? 0} matches · {t.active_invite_count ?? 0} active invites
+                      <div className="min-w-0 flex items-center gap-2.5">
+                        <TeamLogoBadge
+                          name={t.name}
+                          clanTag={t.clan_tag}
+                          logoUrl={t.logo_url}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-medium text-sm text-slate-100 flex items-center gap-2 flex-wrap">
+                            <span>
+                              {t.clan_tag ? `[${t.clan_tag}] ` : ""}
+                              {t.name}
+                            </span>
+                            <span className="font-mono text-[10px] text-slate-500">{t.slug}</span>
+                          </div>
+                          <div className="text-[11px] font-mono tabular-nums text-slate-400 mt-0.5">
+                            {t.member_count ?? 0} members · {t.match_count ?? 0} matches · {t.active_invite_count ?? 0} active invites
+                          </div>
                         </div>
                       </div>
 
@@ -610,6 +620,22 @@ export const PlatformAdminPage: React.FC<PlatformAdminPageProps> = ({ onOpenPoin
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <TeamLogoManager
+              compact
+              teamId={editingTeam.id}
+              teamName={editingTeam.name}
+              clanTag={editingTeam.clan_tag}
+              logoUrl={editingTeam.logo_url}
+              onChanged={async (nextLogoUrl) => {
+                setEditingTeam((prev) => (prev ? { ...prev, logo_url: nextLogoUrl } : prev));
+                setTeams((prev) =>
+                  prev.map((row) =>
+                    row.id === editingTeam.id ? { ...row, logo_url: nextLogoUrl } : row,
+                  ),
+                );
+                setStatusMsg(nextLogoUrl ? `Updated logo for ${editingTeam.name}.` : `Removed logo for ${editingTeam.name}.`);
+              }}
+            />
             <label className="block space-y-1">
               <span className="text-slate-400">Team name</span>
               <input
