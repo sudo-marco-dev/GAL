@@ -29,7 +29,7 @@ function prismSwPlugin(): Plugin {
         "/",
         "/index.html",
         "/offline.html",
-        "/manifest.webmanifest",
+        "/manifest.webmanifest?v=2",
         "/apple-touch-icon.png?v=2",
         "/icons/icon-192.png?v=2",
         "/icons/icon-512.png?v=2",

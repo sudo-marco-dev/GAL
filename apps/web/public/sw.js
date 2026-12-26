@@ -25,11 +25,13 @@ function classifyRequest(reqUrl, method, acceptHeader, origin, hasRange) {
   if (acceptHeader && acceptHeader.includes("text/html")) {
     return "navigation";
   }
+  if (parsed.pathname === "/manifest.webmanifest") {
+    return "manifest";
+  }
   if (
     parsed.pathname.startsWith("/assets/") ||
     parsed.pathname.startsWith("/icons/") ||
     parsed.pathname === "/apple-touch-icon.png" ||
-    parsed.pathname === "/manifest.webmanifest" ||
     parsed.pathname === "/offline.html"
   ) {
     return "shell-static";
@@ -85,6 +87,30 @@ async function handleShellStatic(request) {
     }
   }
   return response;
+}
+
+async function handleManifest(request) {
+  try {
+    const response = await fetch(request, { cache: "no-cache" });
+    if (response && response.ok && response.type === "basic") {
+      const cache = await caches.open(SHELL_CACHE);
+      try {
+        await cache.put(request, response.clone());
+      } catch {
+        // Ignore quota errors
+      }
+    }
+    return response;
+  } catch {
+    const cache = await caches.open(SHELL_CACHE);
+    const cached =
+      (await cache.match(request)) || (await cache.match("/manifest.webmanifest"));
+    if (cached) return cached;
+    return new Response("{}", {
+      status: 503,
+      headers: { "Content-Type": "application/manifest+json; charset=utf-8" },
+    });
+  }
 }
 
 async function handleNavigation(request) {
@@ -154,6 +180,10 @@ self.addEventListener("fetch", (event) => {
   if (strategy === "bypass") return;
   if (strategy === "map-lru") {
     event.respondWith(handleMapLru(request));
+    return;
+  }
+  if (strategy === "manifest") {
+    event.respondWith(handleManifest(request));
     return;
   }
   if (strategy === "shell-static") {
